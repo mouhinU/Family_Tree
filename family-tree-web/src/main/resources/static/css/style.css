@@ -727,14 +727,15 @@ body.toolbar-hidden .tree-container {
 /* ========== 模态框 ========== */
 .modal-overlay {
     position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
+    top: var(--modal-viewport-top, 0px);
+    left: var(--modal-viewport-left, 0px);
+    width: var(--modal-viewport-width, 100vw);
+    height: var(--modal-viewport-height, 100vh);
     background: rgba(43, 38, 34, 0.45);
     display: flex;
     align-items: center;
     justify-content: center;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
     z-index: 2000;
 }
 
@@ -746,8 +747,10 @@ body.toolbar-hidden .tree-container {
     padding: 28px;
     width: 420px;
     max-width: 90vw;
-    max-height: 80vh;
+    max-height: calc(var(--modal-viewport-height, 100vh) - env(safe-area-inset-bottom, 0px) - 16px);
     overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
     box-shadow: 0 20px 60px rgba(43, 38, 34, 0.3);
 }
 
@@ -3401,7 +3404,7 @@ body.toolbar-hidden .tree-container {
     .modal {
         width: 96vw !important;
         max-width: 96vw !important;
-        max-height: 80vh;
+        max-height: calc(var(--modal-viewport-height, 100vh) - env(safe-area-inset-bottom, 0px) - 16px);
         overflow-y: auto;
         padding: 14px !important;
     }
@@ -3778,7 +3781,7 @@ body.toolbar-hidden .tree-container {
         width: 100vw !important;
         max-width: 100vw !important;
         border-radius: 0 !important;
-        max-height: 100vh;
+        max-height: calc(var(--modal-viewport-height, 100vh) - env(safe-area-inset-bottom, 0px) - 16px);
     }
 
     /* 确认弹窗：仍保持紧凑居中，不铺满全屏 */
@@ -3786,7 +3789,7 @@ body.toolbar-hidden .tree-container {
         width: 320px !important;
         max-width: 88vw !important;
         border-radius: 8px !important;
-        max-height: 80vh;
+        max-height: calc(var(--modal-viewport-height, 100vh) - env(safe-area-inset-bottom, 0px) - 16px);
     }
 
     .mobile-drawer {

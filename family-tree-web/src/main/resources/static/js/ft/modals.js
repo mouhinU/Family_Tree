@@ -10,6 +10,26 @@
     'use strict';
 
     var FT = window.FT;
+    var visualViewport = window.visualViewport;
+
+    function syncModalViewport() {
+        var viewportWidth = visualViewport ? visualViewport.width : window.innerWidth;
+        var viewportHeight = visualViewport ? visualViewport.height : window.innerHeight;
+        var viewportTop = visualViewport ? visualViewport.offsetTop : 0;
+        var viewportLeft = visualViewport ? visualViewport.offsetLeft : 0;
+        var rootStyle = document.documentElement.style;
+        rootStyle.setProperty('--modal-viewport-width', viewportWidth + 'px');
+        rootStyle.setProperty('--modal-viewport-height', viewportHeight + 'px');
+        rootStyle.setProperty('--modal-viewport-top', viewportTop + 'px');
+        rootStyle.setProperty('--modal-viewport-left', viewportLeft + 'px');
+    }
+
+    syncModalViewport();
+    window.addEventListener('resize', syncModalViewport);
+    if (visualViewport) {
+        visualViewport.addEventListener('resize', syncModalViewport);
+        visualViewport.addEventListener('scroll', syncModalViewport);
+    }
 
     // ========== 模态框基座 ==========
     function showModal(html, wide) {
