@@ -17,6 +17,52 @@
 
 ---
 
+## v98 — 菜单 RBAC 后端下发与前端动态渲染
+
+| 项目 | 内容 |
+|---|---|
+| 发布时间 | 2026-11-29 11:29:37 CST / 2026-11-29 03:29:37 UTC |
+| 发布内容 | 菜单改由数据库有序下发：平台管理员可维护角色菜单授权，当前用户按家族角色与平台角色并集获取可见菜单；服务端保留代码能力上限、越权失败关闭、导出/导入平台开关与操作审计。前端使用同一有序数组渲染桌面顶栏、More、移动抽屉和底部候选，菜单接口失败时清空数据驱动菜单，不回退硬编码授权 |
+| 代码版本 | `6f2b248d9af7100b05c5b019642ea67559d89001`（`实现菜单 RBAC 后端下发与前端动态渲染`） |
+| 发布镜像 | `family-tree:v98-local`；镜像 ID `sha256:017bc8db86a7df67841613ec1c3e314eb85ada131ffecf636f3318e043869b6f`；329,814,454 字节；`FROM family-tree:app-base`，层数 2 |
+| jar 校验 | SHA256 `cb2339c86cd6f2034332fdfd4f3fc185aab302e876078b9e9b7011d919d33532`；138,071,697 字节；本地 target、实例 `/root/ft-build-v98/app.jar`、镜像内 `/app/app.jar` 三处一致 |
+| containerd 清单 | `sha256:f01bc1771a324b17825e2f199f55dc25ec4f88910b96a471d32230f31c5914ca`（约 314.6 MiB） |
+| 数据库备份 | `/opt/family-tree/backup/pre-v98_20261129_112325.sql.gz`；75,891 字节；SHA256 `f03cbfdeb7a362d778878f0191b3c470cb41d0fecad16bb117211c0848654891`；`gzip -t` 通过，`CREATE TABLE` 计数 33 |
+| 数据库变更 | V43 双库迁移正常应用，`success=1`、checksum `1436372546`，无需 `repair`；新增 `menu`/`role_menu`，迁移后 35 表。种子为 23 个菜单、5 个角色、66 条默认授权，孤儿授权 0 |
+| 部署槽位 | 蓝槽 `127.0.0.1:8091`；Pod `family-tree-app-blue-d6b5d8b55-cf52j` 于 `2026-11-29T03:26:09Z` 启动；nginx 六处上游由 8092 切换为 8091（旧引用 0、新引用 6） |
+| 在任版本 | `family-tree-app-blue`：`v98-local`，replicas=1、Ready=1/1 |
+| 回滚锚 | 绿槽 `family-tree-app-green`：`v97-local`，replicas=0；docker `14e7cb12bed72a` 与 containerd `sha256:52c0aff030481552b517ff8ea36ca8c2becb1a47cf6636ee9cd388e12ad0c944` 均保留 |
+| nginx 备份 | `/etc/nginx/conf.d/family-tree.conf.bak.pre-v98-20261129_112935+0800`（切流前原件，含 6 处 `8092`） |
+
+### 发布内容明细
+
+- V43 新建 `menu`、`role_menu`：菜单键、名称、图标、分组、所需能力、启用/锁定状态、排序均入库；`role_menu` 只保存角色到菜单的可见授权，不新建 `user_role`。
+- 家族轴仍取 `family_member.role`，平台轴仍取 `platformAdminUsernames` 白名单；无家族账号补 `FAMILY_GUEST`，当前菜单取两轴角色并集。
+- `MenuKeyEnum` 是代码能力上限真源，DB 的 `required_capability` 必须与代码一致；未知角色/菜单、能力不匹配和越权授权均 WARN 后跳过。HOME、PROFILE、FAMILY_SWITCH 对非平台角色锁定。
+- 新增 `GET /api/menu/current` 与平台角色菜单管理 API；保存/恢复默认在事务内按角色行加锁，记录 `PLATFORM_ROLE_MENU_SAVE` / `PLATFORM_ROLE_MENU_RESET` 审计。
+- 新增 `MENU_WITHOUT_ROLE_GRANT`、`ROLE_GRANT_ORPHAN` 巡检项；前端 `menu.js` 缓存菜单固有宽度，布局仅切换 `hidden`，容器级事件委托统一处理四个菜单面。
+
+### 验收结果
+
+- 全量测试：`./mvnw -B clean package` 五模块 surefire 汇总 **792** 用例（common 19 / domain 121 / infrastructure 39 / application 473 / web 140），0 失败、0 错误、0 跳过；菜单专项 40 项通过。
+- 本地 H2/浏览器验证：删除 `FAMILY_MEMBER/TIMELINE` 后当前菜单由 18 降为 17；桌面溢出、移动抽屉、底部候选、事件委托、刷新、接口失败关闭与恢复均通过，未触碰生产。
+- 旁路验收（蓝槽 8091，切流前）：V43/菜单/角色/授权读数准确，匿名 `/api/menu/current` 与两个平台菜单管理端点均 401，`Cache-Control: private, no-store`，静态资源引用与 SHA256 一致；切流前蓝槽 ERROR 0 条。
+- 授权分布：FAMILY_ADMIN 22 / FAMILY_GUEST 3 / FAMILY_MEMBER 18 / FAMILY_OWNER 22 / PLATFORM_ADMIN 1，总计 66；业务读数 family/account/node/member/link = `19/205/246/211/29`，发布前后不变。
+- 切流：11:29:37 CST 备份 conf → 六处 8092→8091 → `nginx -t` 成功 → reload；切流后 8092 引用 0、8091 引用 6。
+- 会话连续性：切流前后及绿槽缩容后 Redis 会话键数量均为 1，排序键 SHA256 均为 `ccbceadc2b918f6ec2694e0a8e88e5ecdfdcd5fe62289d81b8ff929ded16098a`；证明会话数据跨槽存活，未作真实用户端到端不掉线结论。
+- 哨兵：`mode=k3s base=http://127.0.0.1:8091`，MySQL / Redis / health / 假凭据登录四行 OK，`sentinel rc=0`。
+- 入口复验：实例内 `/`、`/api/auth/config` 200，匿名 `/api/menu/current` 401；实例内访问 `https://msjzp.xyz/` 与 `/api/auth/config` 200、匿名菜单 401，公网 `menu.js?v=20261129b` 哈希与本地一致。
+- 运行时资产 SHA256：menu.js `8cf0545a8b00702609b3cbcccc21f6bf48711d937d17524c46bf09c39a082e5d`、style.css `5e1837e0db756c2de47a428334379901b34f27802f4c5fbf59ad5f213ce6fd4c`、main.js `ac9c4d47bcde993589a9c4b43caaf2383d0c7f1aeadb6b17cfe4c9ce6481dd34`。
+- 最终拓扑：蓝槽 1/1、绿槽 0/0；未清理历史镜像或回滚锚。
+
+### 遗留事项
+
+- 生产未使用真实账号密码执行已登录菜单 UI 操作；已登录逻辑由 H2 集成测试和本地浏览器 harness 验证，生产侧验证了迁移、种子、匿名保护、静态资产和会话数据连续性。
+- 切流后有一条既有 `favicon.ico` 404 ERROR（`2026-11-29 03:29:44.558`），与菜单、Flyway 或数据面无关；其余验收日志无新增应用异常。
+- 本机 curl `https://msjzp.xyz/` 返回 `000`（exit 35），同一域名在实例内返回 200 且菜单资产哈希一致；本机网络失败不作为生产故障结论。
+
+---
+
 ## v97 — 手机导航栏不再遮挡弹窗关闭按钮
 
 | 项目 | 内容 |
