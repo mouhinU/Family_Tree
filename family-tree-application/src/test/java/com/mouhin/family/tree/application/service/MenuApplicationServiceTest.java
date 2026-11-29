@@ -97,7 +97,7 @@ class MenuApplicationServiceTest {
     }
 
     @Test
-    void memberReceivesNineteenDefaultMenusInDatabaseOrder() {
+    void memberReceivesEighteenDefaultMenusInDatabaseOrder() {
         when(familyApplicationService.getCurrentFamily(USER_ID)).thenReturn(family("MEMBER"));
         grantRoleMenus(RoleKeyEnum.FAMILY_MEMBER,
                 Arrays.stream(MenuKeyEnum.values()).map(MenuKeyEnum::getCode)
@@ -123,7 +123,8 @@ class MenuApplicationServiceTest {
 
         List<String> keys = menuKeys();
 
-        assertEquals(22, keys.size());
+        assertEquals(21, keys.size());
+        assertEquals(List.of("HOME", "FAMILY_PORTAL", "FAMILY_SWITCH"), keys.subList(0, 3));
         verify(familySettingApplicationService, times(1))
                 .isEnabled(FAMILY_ID, FamilySettingKeyEnum.DATA_EXPORT_ENABLED);
         verify(familySettingApplicationService, times(1))
@@ -135,7 +136,7 @@ class MenuApplicationServiceTest {
         when(familyApplicationService.getCurrentFamily(USER_ID)).thenReturn(family("ADMIN"));
         grantAll(RoleKeyEnum.FAMILY_ADMIN);
 
-        assertEquals(22, menuKeys().size());
+        assertEquals(21, menuKeys().size());
     }
 
     @Test
@@ -143,7 +144,7 @@ class MenuApplicationServiceTest {
         when(familyApplicationService.getCurrentFamily(USER_ID)).thenReturn(null);
         grantRoleMenus(RoleKeyEnum.FAMILY_GUEST, List.of("HOME", "PROFILE", "FAMILY_SWITCH"));
 
-        assertEquals(List.of("PROFILE", "FAMILY_SWITCH", "HOME"), menuKeys());
+        assertEquals(List.of("HOME", "FAMILY_SWITCH", "PROFILE"), menuKeys());
         verifyNoInteractions(familySettingApplicationService);
     }
 
@@ -222,7 +223,7 @@ class MenuApplicationServiceTest {
 
         List<String> keys = menuKeys();
 
-        assertEquals(19, keys.size());
+        assertEquals(18, keys.size());
         assertFalse(keys.contains("EXPORT_PDF"));
         assertFalse(keys.contains("GEDCOM_EXPORT"));
         assertFalse(keys.contains("GEDCOM_IMPORT"));
@@ -261,7 +262,7 @@ class MenuApplicationServiceTest {
         when(familyApplicationService.getCurrentFamily(USER_ID)).thenReturn(family);
         grantAll(RoleKeyEnum.FAMILY_OWNER);
 
-        assertEquals(22, menuKeys().size());
+        assertEquals(21, menuKeys().size());
         verifyNoInteractions(familySettingApplicationService);
     }
 
@@ -296,6 +297,6 @@ class MenuApplicationServiceTest {
     }
 
     private List<String> excludedMemberMenus() {
-        return List.of("GEDCOM_EXPORT", "GEDCOM_IMPORT", "OPERATION_LOG", "ADD_ROOT");
+        return List.of("GEDCOM_EXPORT", "GEDCOM_IMPORT", "OPERATION_LOG");
     }
 }

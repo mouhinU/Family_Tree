@@ -40,7 +40,7 @@ public class RoleMenuDomainService {
         return switch (role) {
             case FAMILY_OWNER, FAMILY_ADMIN -> true;
             case FAMILY_MEMBER -> !EnumSet.of(MenuKeyEnum.GEDCOM_EXPORT, MenuKeyEnum.GEDCOM_IMPORT,
-                    MenuKeyEnum.OPERATION_LOG, MenuKeyEnum.ADD_ROOT).contains(menu);
+                    MenuKeyEnum.OPERATION_LOG).contains(menu);
             case PLATFORM_ADMIN -> menu == MenuKeyEnum.ADMIN;
             case FAMILY_GUEST -> menu == MenuKeyEnum.HOME || menu == MenuKeyEnum.PROFILE
                     || menu == MenuKeyEnum.FAMILY_SWITCH;

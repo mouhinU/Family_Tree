@@ -32,7 +32,6 @@
         export: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><path d="M12 15V3"/>',
         import: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><path d="M12 3v15"/>',
         log: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13h8M8 17h8"/>',
-        add: '<path d="M12 5v14M5 12h14"/>',
         admin: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 11v6"/>',
         more: '<circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/>'
     };
@@ -58,7 +57,6 @@
         GEDCOM_EXPORT: function () { FT.exportGedcom(); },
         GEDCOM_IMPORT: function () { FT.showGedcomImportModal(); },
         OPERATION_LOG: function () { FT.showOperationLogModal(); },
-        ADD_ROOT: function () { FT.showNodeModal('添加始祖', {}); },
         ADMIN: function () { window.location.href = '/admin.html'; }
     };
 

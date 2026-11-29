@@ -173,7 +173,7 @@
                 .attr('text-anchor', 'middle')
                 .attr('fill', '#9a968c')
                 .attr('font-size', '16px')
-                .text(FT.state.hideDeceased ? '当前没有健在的成员可显示' : '暂无族谱数据，点击右上角「添加始祖」开始');
+                .text(FT.state.hideDeceased ? '当前没有健在的成员可显示' : '暂无族谱数据，请联系家族管理员完善成员信息');
             return;
         }
 

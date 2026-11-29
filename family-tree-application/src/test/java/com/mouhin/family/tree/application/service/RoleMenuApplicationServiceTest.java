@@ -99,7 +99,7 @@ class RoleMenuApplicationServiceTest {
         Role role = role(RoleKeyEnum.FAMILY_OWNER);
         when(roleRepository.findAll()).thenReturn(List.of(role));
 
-        assertEquals(23, service.listMenus().size());
+        assertEquals(22, service.listMenus().size());
         List<RoleVO> roles = service.listRoles();
 
         assertEquals(1, roles.size());
@@ -217,7 +217,7 @@ class RoleMenuApplicationServiceTest {
         BusinessException exception = assertThrows(BusinessException.class,
                 () -> service.saveRoleMenu(save("FAMILY_OWNER", List.of("TIMELINE")), OPERATOR_ID, IP_ADDRESS));
 
-        assertEquals("锁定菜单不能移除：PROFILE", exception.getMessage());
+        assertEquals("锁定菜单不能移除：HOME", exception.getMessage());
         verify(roleMenuRepository, never()).removeByRoleKey(any());
     }
 

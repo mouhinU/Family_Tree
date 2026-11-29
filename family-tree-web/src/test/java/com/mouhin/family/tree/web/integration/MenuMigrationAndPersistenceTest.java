@@ -54,8 +54,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 class MenuMigrationAndPersistenceTest {
 
-    private static final int MENU_COUNT = 23;
-    private static final int GRANT_COUNT = 66;
+    private static final int MENU_COUNT = 22;
+    private static final int GRANT_COUNT = 64;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -83,8 +83,8 @@ class MenuMigrationAndPersistenceTest {
         assertEquals(MENU_COUNT, count("SELECT COUNT(*) FROM menu"));
         assertEquals(GRANT_COUNT, count("SELECT COUNT(*) FROM role_menu"));
         assertEquals(5, count("SELECT COUNT(*) FROM role"));
-        assertRoleGrantCount("FAMILY_OWNER", 22);
-        assertRoleGrantCount("FAMILY_ADMIN", 22);
+        assertRoleGrantCount("FAMILY_OWNER", 21);
+        assertRoleGrantCount("FAMILY_ADMIN", 21);
         assertRoleGrantCount("FAMILY_MEMBER", 18);
         assertRoleGrantCount("PLATFORM_ADMIN", 1);
         assertRoleGrantCount("FAMILY_GUEST", 3);
@@ -98,6 +98,8 @@ class MenuMigrationAndPersistenceTest {
             assertEquals(menu.getCapability().getCode(), grant.get("required_capability"));
             assertTrue(menu.getCapability().allows(role), role + " -> " + menu);
         }
+        assertEquals(0, count("SELECT COUNT(*) FROM menu WHERE menu_key = 'ADD_ROOT'"));
+        assertEquals(0, count("SELECT COUNT(*) FROM role_menu WHERE menu_key = 'ADD_ROOT'"));
         assertTrue(inspectionMapper.listMenuWithoutRoleGrant(10).isEmpty());
         assertTrue(inspectionMapper.listRoleGrantOrphan(10).isEmpty());
     }
@@ -116,7 +118,9 @@ class MenuMigrationAndPersistenceTest {
                 .andExpect(header().string("Cache-Control", "no-store, private"))
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.length()").value(18))
-                .andExpect(jsonPath("$.data[0].menuKey").value("TIMELINE"))
+                .andExpect(jsonPath("$.data[0].menuKey").value("HOME"))
+                .andExpect(jsonPath("$.data[1].menuKey").value("FAMILY_PORTAL"))
+                .andExpect(jsonPath("$.data[2].menuKey").value("FAMILY_SWITCH"))
                 .andExpect(jsonPath("$.data[0].enabled").value(true));
 
         int removed = jdbcTemplate.update(
@@ -132,17 +136,23 @@ class MenuMigrationAndPersistenceTest {
     }
 
     @Test
-    void mysqlAndH2GrantSeedsAreIdentical() throws IOException {
+    void mysqlAndH2MenuMigrationsAreIdentical() throws IOException {
         String mysqlSeed = readMigration("db/migration/mysql/V43__add_menu.sql");
         String h2Seed = readMigration("db/migration/h2/V43__add_menu.sql");
         assertEquals(grantSeed(mysqlSeed), grantSeed(h2Seed));
+
+        String mysqlAdjustment = readMigration("db/migration/mysql/V44__adjust_menu_order.sql");
+        String h2Adjustment = readMigration("db/migration/h2/V44__adjust_menu_order.sql");
+        assertEquals(adjustmentSql(mysqlAdjustment), adjustmentSql(h2Adjustment));
     }
 
     @Test
     void repositoriesReturnOrderedDomainObjectsAndReplaceGrants() {
         List<Menu> menus = menuRepository.findAllEnabled();
         assertEquals(MENU_COUNT, menus.size());
-        assertEquals(MenuKeyEnum.TIMELINE.getCode(), menus.getFirst().getMenuKey());
+        assertEquals(MenuKeyEnum.HOME.getCode(), menus.getFirst().getMenuKey());
+        assertEquals(MenuKeyEnum.FAMILY_PORTAL.getCode(), menus.get(1).getMenuKey());
+        assertEquals(MenuKeyEnum.FAMILY_SWITCH.getCode(), menus.get(2).getMenuKey());
         assertEquals(MenuKeyEnum.ADMIN.getCode(), menus.getLast().getMenuKey());
         assertTrue(menus.stream().allMatch(Menu::getEnabled));
 
@@ -151,7 +161,7 @@ class MenuMigrationAndPersistenceTest {
         assertNotNull(roleRepository.findByKey("FAMILY_OWNER"));
         assertNotNull(roleRepository.findByKeyForUpdate("FAMILY_MEMBER"));
         assertTrue(roleMenuRepository.findByRoleKeys(List.of()).isEmpty());
-        assertEquals(44, roleMenuRepository.findByRoleKeys(
+        assertEquals(42, roleMenuRepository.findByRoleKeys(
                 List.of("FAMILY_OWNER", "FAMILY_ADMIN")).size());
 
         roleMenuRepository.removeByRoleKey("PLATFORM_ADMIN");
@@ -200,5 +210,9 @@ class MenuMigrationAndPersistenceTest {
 
     private String grantSeed(String migration) {
         return migration.substring(migration.indexOf("INSERT INTO role_menu")).strip();
+    }
+
+    private String adjustmentSql(String migration) {
+        return migration.substring(migration.indexOf("DELETE FROM role_menu")).strip();
     }
 }
