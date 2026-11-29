@@ -319,7 +319,7 @@ docker exec family-tree-redis redis-cli ttl "$(docker exec family-tree-redis red
 
 ## 8. 回滚
 
-> 本节是 **compose 应用面**的回滚路线（2026-11-24 起应用面在 k3s，见 §11.3）。它仍然管用的是因为 `.env` + `ecs-setup.sh app` 这条链没拆——但要注意实例上的 docker 镜像现为 `app-base`（发版基座）、`v86-local`（在任）/`v85-local`（蓝槽锚，同镜像）、`v81-local`（仅因 Exited 急锚容器 `family-tree-app` 的父镜像而保留）；`v82~v84` 与更早版本已不在（2026-11-26 点名清理，§9 末行），回滚到 v81 之前得先用归档 jar（`backup/jars-pre-prune-20261124|20261126`、`jars-pre-retire-20261124`）走 §4c `FROM app-base` 重建镜像。
+> 本节是 **compose 应用面**的回滚路线（2026-11-24 起应用面在 k3s，见 §11.3）。它仍然管用的是因为 `.env` + `ecs-setup.sh app` 这条链没拆——但要注意实例上当前发版链保留的 docker 镜像为 `app-base`（发版基座）、`v97-local`（在任）、`v96b-local`（蓝槽休眠锚）、`v81-local`（仅因 Exited 容器 `family-tree-app` 的父镜像而保留）。历史镜像不假定齐全，回滚前先按 [`RELEASE-LOG.md`](RELEASE-LOG.md) 与 §9 核对；回滚到 v81 之前得先用归档 jar（`backup/jars-pre-prune-20261124|20261126`、`jars-pre-retire-20261124`）走 §4c `FROM app-base` 重建镜像。
 
 改回 `FT_IMAGE` 再 `./ecs-setup.sh app` 就行——**但第 5 步做过 `repair` 的话，旧镜像对不上被改写后的历史表，回滚同样是「起不来」**。所以：
 
@@ -333,6 +333,7 @@ docker exec family-tree-redis redis-cli ttl "$(docker exec family-tree-redis red
 
 | 日期 | 镜像 | 代码 | repair | 备注 |
 |---|---|---|---|---|
+| 2026-11-29 | `family-tree:v97-local` | `1797007`（功能）+ `e830871`（V42 字典） | 否（新增 V42 正常迁移，V41 checksum 未变） | 08:44:11 CST 切绿槽 8092；752 用例、旁路/哨兵/公网验收通过；V42 写入 5 个角色，33 表；蓝槽 `v96b-local` replicas=0 回滚锚；完整摘要见 [`RELEASE-LOG.md`](RELEASE-LOG.md) v97 |
 | 2026-11-21 | `family-tree:v71-local` | 初次落地（`docker save` 上传，不走 ghcr） | — | profile `mysql`，命名卷 |
 | 2026-11-22 | `family-tree:v73-local` | HEAD `02b5b5c` + 工作区脏（含 V7 修复、`application-ecs.yml`/`application-h2.yml`、跨家族关联监听）；本机 `./mvnw -B test` 607 用例全绿后打包 | 是（V7 `-781586466` → `465406669`，走了第 5 节 SQL 兜底） | 基座镜像拉不动，用 4b 路线二换 jar 层；顺带装上网桥自愈 guard + 哨兵 |
 | 2026-11-22 | `family-tree:v74-local` | 同 v73 工作树 + 亲族口径改造（`AffinityFamilyDomainService` 统一出身家族）；本机全量单测绿；4b 路线二换 jar 层（基座继承 v73-local） | 否（实例 V7 已是 `465406669`，历史表未动） | k8s prod 蓝绿先发同名镜像，再走本 SOP 切 ECS；17:03 停 app → 17:03:56 `200 OK`（约 48s）；哨兵四行 OK、读数与 v73 基线一致；两侧库同批补订正数据（同人链 5 条 + 母边 3 条，见 §9 附注） |
@@ -399,9 +400,9 @@ v73 一层的实测数（下次发版拿它当对照，别看旧文档里的数�
 
 ## 11. ECS 单机 k3s 蓝绿发版（2026-11-24 起新增部署面）
 
-ECS 上另装了单机 k3s v1.30.14（cgroup v1 主机锁 1.30；严禁升 1.31+）。compose 栈继续承担 MySQL(:3308)/Redis(:6381) 数据面（2026-11-28 起两者的数据目录已落数据盘，见 §13）；应用层在 k3s 蓝绿双槽（蓝 :8091 / 绿 :8092）间零停机互切。当前在任=**蓝槽 8091（`v96b-local`，2026-11-28 22:03:17 CST 切流；退出登录落地页改为公开 Home）**，绿槽 `v95-local` replicas=0 休眠锚（docker `be3ba6fa83e1` 与 containerd 两侧镜像都在）。v91~v95 的功能基线已于 2026-11-28 发布后统一入库：功能 commit `f0ccb6a`、登记 commit `e07b1d6`，均在 `origin/main`。**compose app 已于 2026-11-24 退役**（容器 Exited 保留、其父镜像 `v81-local` 暂保留）。
+ECS 上另装了单机 k3s v1.30.14（cgroup v1 主机锁 1.30；严禁升 1.31+）。compose 栈继续承担 MySQL(:3308)/Redis(:6381) 数据面（2026-11-28 起两者的数据目录已落数据盘，见 §13）；应用层在 k3s 蓝绿双槽（蓝 :8091 / 绿 :8092）间零停机互切。当前在任=**绿槽 8092（`v97-local`，2026-11-29 08:44:11 CST 切流；手机可见视口与底部安全区修复，首次应用 V42 role 字典）**，蓝槽 `v96b-local` replicas=0 休眠锚（docker `1ff25d28fcd4` 与 containerd `sha256:de9d2a941d710991b1b9c1188e58360c4be25328f5edea753815222f0f379b79` 均保留）。v97 功能 commit `1797007`、V42 字典 commit `e830871`，均在 `origin/main`；镜像摘要与验收见 [`RELEASE-LOG.md`](RELEASE-LOG.md) v97。**compose app 已于 2026-11-24 退役**（容器 Exited 保留、其父镜像 `v81-local` 暂保留）。
 
-> ⚠️ 退役后的 compose app **不是版本回滚锚**：它的镜像已经是 `family-tree:v81-local`，`docker start family-tree-app` + nginx 切回 8090 只是把「应用跑在哪个面」换回去（拓扑回滚），代码版本仍是当前版。要回旧版本得按 §9 的镜像/jar 记录重建（v79/v80 镜像已 prune，只有归档 jar）。
+> ⚠️ 退役后的 compose app **不是版本回滚锚**：它的镜像已经是 `family-tree:v81-local`，`docker start family-tree-app` + nginx 切回 8090 只是把「应用跑在哪个面」换回去（拓扑回滚），代码版本仍是当前版。要回旧版本得按 [`RELEASE-LOG.md`](RELEASE-LOG.md) 的镜像/jar 记录重建（v79/v80 镜像已 prune，只有归档 jar）。
 
 ### 11.1 一次性环境（已就绪，重建实例才需要重跑）
 
@@ -418,7 +419,7 @@ ECS 上另装了单机 k3s v1.30.14（cgroup v1 主机锁 1.30；严禁升 1.31+
 2. 导入 k3s：`docker save family-tree:vNN-local | k3s ctr -n k8s.io images import -`
 3. 起**空闲槽**（当前在任的反面）：`sed 's/green/blue/g; s/8092/8091/g' deployment-green.yaml > deployment-blue.yaml`（反向同理），改 image tag 后 `k3s kubectl -n prod apply -f` + `rollout status --timeout=180s`（实测 ~87s）。
 4. 旁路验收打空闲槽端口（8091/8092）：health UP、`/api/auth/config`、`login.html ?v=`、读数。日志按 §9 的口径读**宿主文件**（`/opt/family-tree/logs/family-tree-error.log` 切启动时间戳之后的切片），**不要用 `k3s kubectl logs` 的 stdout 判 ERROR**——profile 是 `mysql`，stdout 里只有启动横幅，`grep " ERROR "` 恒 0 属假绿。
-5. 切流：备份 conf → `sed -i 's|127.0.0.1:809X|127.0.0.1:809Y|g' /etc/nginx/conf.d/family-tree.conf`（6 处全量，sed 后要拿 `grep -c 127.0.0.1:809X` 复确认 =0、新端口 =6）→ `nginx -t && systemctl reload nginx` → 入口复验（root80/config/login.html/公网）。会话在 Redis，切流不掉线——**但这条要能验才有意义**：`docker exec family-tree-redis redis-cli --scan --pattern "spring:session:sessions:*" | wc -l` 得 >0 才有活会话可对照；用户空闲（会话 TTL 30m）时键数本来就是 0，既不能当证据也不能当反证，那种窗口只能靠「流量确实落到新槽」间接判：`grep -oE "http-nio-809[12]" /opt/family-tree/logs/family-tree.log | tail -400 | sort | uniq -c` 看线程名（2026-11-25 20:48 那次切流即属此类：入口四项 200、末 400 行里 351 行是 `8092`，`spring:session` 0 键是因为最后一次真实 LOGIN 在 09:45 CST）。
+5. 切流：备份 conf → `sed -i 's|127.0.0.1:809X|127.0.0.1:809Y|g' /etc/nginx/conf.d/family-tree.conf`（6 处全量，sed 后要拿 `grep -c 127.0.0.1:809X` 复确认 =0、新端口 =6）→ `nginx -t && systemctl reload nginx` → 入口复验（root80/config/login.html/公网）。会话在 Redis，切流本身不销毁会话数据——**但「用户端不掉线」要能验才有意义**：`docker exec family-tree-redis redis-cli --scan --pattern "spring:session:sessions:*" | wc -l` 得 >0 才有活会话可对照；用户空闲（会话 TTL 30m）时键数本来就是 0，既不能当证据也不能当反证，那种窗口只能靠「流量确实落到新槽」间接判：`grep -oE "http-nio-809[12]" /opt/family-tree/logs/family-tree.log | tail -400 | sort | uniq -c` 看线程名（2026-11-25 20:48 那次切流即属此类：入口四项 200、末 400 行里 351 行是 `8092`，`spring:session` 0 键是因为最后一次真实 LOGIN 在 09:45 CST）。
 6. 旧槽 `scale --replicas=0` 转休眠锚（内存即回 ~700MB）。compose 数据面全程不动。
 7. 登记 [`RELEASE-LOG.md`](RELEASE-LOG.md)：记录实际切流完成的 **CST/UTC 发布时间**、用户可读的 **发布内容**、commit、镜像/jar 摘要、备份、验收结果、在任槽位与回滚锚；台账与 SOP 同步上传实例后按 ECS 发版约定 commit+push。
 

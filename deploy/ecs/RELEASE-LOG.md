@@ -17,6 +17,54 @@
 
 ---
 
+## v97 — 手机导航栏不再遮挡弹窗关闭按钮
+
+| 项目 | 内容 |
+|---|---|
+| 发布时间 | 2026-11-29 08:44:11 CST / 2026-11-29 00:44:11 UTC |
+| 发布内容 | 共享模态框按手机可见视口与底部安全区动态约束位置和最大高度，长内容在弹窗内部滚动，修复浏览器/系统底部导航栏遮挡关闭按钮；六页启用 `viewport-fit=cover` 并同步静态资源缓存版本。首次应用既有 V42 `role` 字典迁移，写入 5 个角色定义，不改变现有权限真源 |
+| 代码版本 | `1797007`（`修复手机导航栏遮挡弹窗关闭按钮`），已 push `origin/main`；V42 迁移来自前序提交 `e830871` |
+| 发布镜像 | `family-tree:v97-local`；镜像 ID `sha256:14e7cb12bed72abf97606f87b5514e18879be38f6e53c1215b672724a95634d4`；329,759,594 字节；`FROM family-tree:app-base`，层数 2，Config 与基座逐字一致 |
+| jar 校验 | SHA256 `485cddb71e65cd8b37c80268624927bb485d19adaabb9fcf98f5e4bb2f348a8d`；138,016,837 字节；本地 target、实例 `/root/ft-build-v97/app.jar`、镜像内 `/app/app.jar` 三处一致 |
+| containerd 清单 | `sha256:52c0aff030481552b517ff8ea36ca8c2becb1a47cf6636ee9cd388e12ad0c944`（316.1 MiB） |
+| 数据库备份 | `/opt/family-tree/backups/family_tree_20261129_083539.sql.gz`；75,105 字节；SHA256 `60890c326fa7cbd07ec55cc0d05478089d22ece04c2e1e9033bcef812e9a2b2c`；`gzip -t` 通过，备份含 V42 前 32 张表，中文可读 |
+| 数据库变更 | V42 正常迁移：新增 `role` 表与 `uk_role_key`、`idx_role_scope`，种子为 `PLATFORM_ADMIN`/`FAMILY_OWNER`/`FAMILY_ADMIN`/`FAMILY_MEMBER`/`FAMILY_GUEST`。迁移后 33 表、Flyway 顶版 `42`（42 条 `success=1`、0 失败），V41 checksum `-2117314451` 未变；无需 `repair` |
+| 部署槽位 | 绿槽 `127.0.0.1:8092`；08:40:03 apply → 08:41:40 rollout 完成（97s）；nginx 六处上游由 8091 切换为 8092（旧引用 0、新引用 6） |
+| 在任版本 | `family-tree-app-green`：`v97-local`，replicas=1、Ready=1/1、0 重启 |
+| 回滚锚 | 蓝槽 `family-tree-app-blue`：`v96b-local`，replicas=0；docker `1ff25d28fcd4` 与 containerd `sha256:de9d2a941d710991b1b9c1188e58360c4be25328f5edea753815222f0f379b79` 均保留 |
+| nginx 备份 | `/etc/nginx/conf.d/family-tree.conf.bak.pre-v97-20261129_084411`（切流前原件，含 6 处 `8091`） |
+
+### 发布内容明细
+
+- `js/ft/modals.js` 监听 `window.resize`、`visualViewport.resize`、`visualViewport.scroll`，发布 `--modal-viewport-width/height/top/left`；无 `visualViewport` 时回退到 `window.innerWidth/innerHeight`。
+- `css/style.css` 的遮罩层跟随可见视口，模态框最大高度改为 `calc(var(--modal-viewport-height, 100vh) - env(safe-area-inset-bottom, 0px) - 16px)`；移动端与 ≤360px 的同名覆盖规则同步修改，长内容使用内部滚动、`overscroll-behavior: contain` 与触摸滚动。
+- `index/admin/home/login/portal/family-setup` 六页增加 `viewport-fit=cover`；`style.css` 与 `modals.js` 版本统一为 `?v=20261129a`，并补齐 `family-setup.html` 原先无版本号的 CSS 引用。
+- V42 只字典化角色，不新建 `user_role`：家族轴仍取 `family_member.role`，平台轴仍取配置白名单，未入族用户仍由查询派生。
+
+### 验收结果
+
+- 全量测试：`./mvnw -B clean package` 五模块 surefire 汇总 **752** 用例（common 19 / domain 121 / infrastructure 39 / application 444 / web 129），0 失败、0 错误、0 跳过。
+- 本地浏览器验证（隔离环境，未触碰生产）：桌面、手机、≤360px 与底部工具栏场景均通过；长弹窗关闭按钮保持在可见区域，`node --check` 与 `git diff --check` 通过。
+- 产物核验：六页均含 `viewport-fit=cover` 与 `style.css?v=20261129a`；`index.html`/`admin.html` 含 `modals.js?v=20261129a`。运行时资产 SHA256 与源码一致：modals `70b6e2f6c3495494db8a5641ceb56cd8869cb973be1adcf2ae2612ac497f066b`、style `5bebd230d0a71873a7d0d2a30f17fbd0e89ae1eed03e9f7efb04e90fb166bbed`。
+- 旁路验收（绿槽 8092，切流前）：MySQL/Redis TCP 通、health 200/UP、auth config 三开关均 `true`、七处页面/路由入口 200、匿名四个保护端点均 401、假凭据登录 ≤2s 返回 HTTP 200；V42/角色种子/业务读数全部通过，`sidecar_acceptance_rc=0`。
+- 切流：08:44:11 CST 备份 conf → 候选配置 diff 仅六处 8091→8092 → `nginx -t` 成功（仅既有 `conflicting server name "_"` 警告）→ reload。
+- 入口复验：实例内 nginx 与公网 IP 双侧 `/`、`/home`、`/login.html`、`/index.html`、`/api/auth/config`、`/api/auth/status` 全 200；实例内另验 `/admin.html`、`/portal.html`、`/family-setup.html` 全 200；公网 modals 资产哈希与本地一致。
+- 会话连续性：切流前后 Redis 活跃会话均为 **1**，排序会话键 SHA256 均为 `ccbceadc2b918f6ec2694e0a8e88e5ecdfdcd5fe62289d81b8ff929ded16098a`；证明会话数据跨槽存活，未以真实生产账号发请求，不作端到端不掉线结论。
+- 切流强证据：切流后日志中 `http-nio-8092` 44 条；唯一 `http-nio-8091` 条目是 08:44:17 旧槽缩容时的 WebSocket disconnect INFO，无 ERROR。旧蓝槽 Pod 已完全退出，最终仅绿槽 1/1 Running。
+- 哨兵：`mode=k3s base=http://127.0.0.1:8092`，MySQL / Redis / health / 登录冒烟四行 OK，`rc=0`。
+- 数据库读数：33 表 / family 19 / account 205 / nodes 246 / members 211 / links 29，与发版前业务基线一致；role 5 行且 role_key 全唯一。
+- 日志：UTC `00:40:03` 发版窗口之后 `" ERROR "` **0 条**；`family-tree-error.log` 末次写入仍为切流前 08:37。
+- 资源：系统盘 40G/已用 15G/可用 23G（40%）；数据盘 49G/已用 12G/可用 36G（25%）；内存 available 1,981MB。
+
+### 遗留事项
+
+- 首轮旁路脚本的两处断言按真实形态修正后复跑通过：auth config 外层是 `Result`（开关在 `data` 内），匿名 `/` 按 v94 规则渲染公开 Home 因此不直接加载 modals；应用代码未因此改动。
+- 未做生产真实账号写操作或真机点击，避免未授权写入；移动端交互以本地隔离浏览器验证，生产侧以资产哈希、路由入口和鉴权端点复核。
+- 本次只首次应用 V42 角色字典；`menu`/`role_menu`、RBAC 管理端点与前端有序渲染/溢出尚未实现，不在本版范围。
+- 公网复验走 ECS 公网 IP `8.153.176.50:80`；cloudflared quick tunnel 与 `msjzp.xyz` 备案接入状态未变。
+
+---
+
 ## v96 — 退出登录落地页改为公开 Home
 
 | 项目 | 内容 |
