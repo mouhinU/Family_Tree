@@ -108,7 +108,15 @@ public enum InspectionCheckEnum {
 
     LUNAR_SOLAR_MISMATCH("LUNAR_SOLAR_MISMATCH", "农历生日与阳历不符",
             "节点登记了阳历出生日期，但农历串与按阳历重算的结果不一致，农历优先展示会显示错误日期",
-            InspectionSeverityEnum.LOW);
+            InspectionSeverityEnum.LOW),
+
+    MENU_WITHOUT_ROLE_GRANT("MENU_WITHOUT_ROLE_GRANT", "启用菜单无角色授权",
+            "菜单标记为启用，但没有任何角色获得该菜单，前端下发时会对所有账号隐藏",
+            InspectionSeverityEnum.MEDIUM),
+
+    ROLE_GRANT_ORPHAN("ROLE_GRANT_ORPHAN", "角色菜单引用失效",
+            "角色菜单授权指向不存在的角色或菜单，角色解析会忽略该授权并记录告警",
+            InspectionSeverityEnum.HIGH);
 
     /**
      * 巡检项编码，同时作为接口返回的标识

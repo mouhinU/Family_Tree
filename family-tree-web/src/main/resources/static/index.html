@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#a63a2b">
     <title>族谱管理系统</title>
     <link rel="manifest" href="/manifest.json">
-    <link href="/css/style.css?v=20261129a" rel="stylesheet">
+    <link href="/css/style.css?v=20261129b" rel="stylesheet">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 </head>
@@ -35,14 +35,12 @@
 <!-- 顶部导航 -->
 <header class="app-header">
     <div class="header-left">
-        <h1>族谱管理系统</h1>
-        <span class="family-name" id="family-name" title="当前家族"></span>
-        <span class="family-role-badge" id="family-role-badge" style="display:none;" title="族长">族长</span>
-        <button class="btn-sm" id="btn-generation">辈分管理</button>
-        <button class="btn-sm" id="btn-family">家族管理</button>
-        <button class="btn-sm" id="btn-timeline" title="家族时间线">时间线</button>
-        <button class="btn-sm" id="btn-relation-path" title="关系路径分析">关系路径</button>
-        <button class="btn-sm" id="btn-message" title="家族留言板">留言板</button>
+        <div class="header-identity">
+            <h1>族谱管理系统</h1>
+            <span class="family-name" id="family-name" title="当前家族"></span>
+            <span class="family-role-badge" id="family-role-badge" style="display:none;" title="族长">族长</span>
+        </div>
+        <nav class="header-menu" id="header-menu" aria-label="功能菜单"></nav>
     </div>
     <div class="header-search">
         <input autocomplete="off" id="search-input" placeholder="搜索族人..." type="text">
@@ -54,30 +52,11 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
             <span class="notification-badge" id="notification-badge" style="display:none;">0</span>
         </button>
-        <div class="header-more-wrap">
-            <button class="btn-sm" id="btn-more" title="更多操作">更多 ▾</button>
-            <div class="header-more-dropdown" id="header-more-dropdown" style="display:none;">
-                <a class="header-more-item" href="/home" title="查看首页">首页</a>
-                <div class="header-more-item" id="btn-profile" title="维护个人信息">个人信息</div>
-                <div class="header-more-item" id="btn-family-switch" title="切换家族">切换家族</div>
-                <div class="header-more-item" id="btn-family-portal" title="查看归属家族、创建或加入其他家族">我的家族</div>
-                <div class="header-more-item" id="btn-death-anniversary" title="忌日提醒">忌日提醒</div>
-                <div class="header-more-item" id="btn-birthday" title="生日提醒">生日提醒</div>
-                <div class="header-more-item" id="btn-anniversary" title="纪念日管理">纪念日管理</div>
-                <div class="header-more-item" id="btn-album" title="家族相册">家族相册</div>
-                <div class="header-more-item" id="btn-forum" title="家族论坛">家族论坛</div>
-                <div class="header-more-item" id="btn-chat" title="私信">私信</div>
-                <div class="header-more-item" id="btn-event" title="活动组织">活动组织</div>
-                <div class="header-more-item" id="btn-invite" title="邀请族人加入">邀请族人</div>
-                <div class="header-more-item" id="btn-gedcom-export" style="display:none;" title="导出族谱为 GEDCOM（.ged）文件">导出GEDCOM</div>
-                <div class="header-more-item" id="btn-gedcom-import" style="display:none;" title="从 GEDCOM 文件导入族谱数据">导入GEDCOM</div>
-                <div class="header-more-item" id="btn-operation-log" style="display:none;">操作日志</div>
-                <div class="header-more-item" id="btn-admin" style="display:none;" title="平台系统管理">平台管理</div>
-            </div>
+        <div class="header-more-wrap" id="header-more-wrap" hidden>
+            <button class="btn-sm" id="btn-more" type="button" title="更多操作" aria-expanded="false" aria-controls="header-more-dropdown">更多 ▾</button>
+            <div class="header-more-dropdown" id="header-more-dropdown" hidden></div>
         </div>
-        <button class="btn-sm" id="btn-export" title="导出整棵族谱为 PDF（含宣纸背景与辈分水印）">导出族谱</button>
-        <button class="btn-sm primary" id="btn-add-root">添加始祖</button>
-        <button class="btn-sm" id="btn-logout">退出</button>
+        <button class="btn-sm" id="btn-logout" type="button">退出</button>
         <!-- 移动端搜索入口按钮：仅移动端显示，点击打开搜索浮层 -->
         <button class="mobile-search-btn" id="btn-mobile-search" type="button" aria-label="搜索族人" title="搜索族人">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -107,93 +86,8 @@
             <span class="notification-badge" id="drawer-notification-badge" style="display:none;">0</span>
         </button>
     </div>
-    <nav class="drawer-nav">
-        <a class="drawer-nav-item" href="/home">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-            <span>首页</span>
-        </a>
-        <div class="drawer-nav-item" id="drawer-btn-generation">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-            <span>辈分管理</span>
-        </div>
-        <div class="drawer-nav-item" id="drawer-btn-family">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-            <span>家族管理</span>
-        </div>
-        <div class="drawer-nav-item" id="drawer-btn-timeline">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            <span>时间线</span>
-        </div>
-        <div class="drawer-nav-item" id="drawer-btn-relation-path">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.5"/><path d="M3 8l9-5 9 5"/><path d="M3 16l9 5 9-5"/></svg>
-            <span>关系路径</span>
-        </div>
-        <div class="drawer-nav-item" id="drawer-btn-profile">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-            <span>个人信息</span>
-        </div>
-        <div class="drawer-nav-item" id="drawer-btn-family-switch">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
-            <span>切换家族</span>
-        </div>
-        <div class="drawer-nav-item" id="drawer-btn-family-portal">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-            <span>我的家族</span>
-        </div>
-        <div class="drawer-nav-item" id="drawer-btn-death-anniversary">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-            <span>忌日提醒</span>
-        </div>
-        <div class="drawer-nav-item" id="drawer-btn-birthday">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8"/><path d="M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1"/><path d="M2 21h20"/><path d="M7 8v3"/><path d="M12 8v3"/><path d="M17 8v3"/><path d="M7 4h.01"/><path d="M12 4h.01"/><path d="M17 4h.01"/></svg>
-            <span>生日提醒</span>
-        </div>
-        <div class="drawer-nav-item" id="drawer-btn-anniversary">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-            <span>纪念日管理</span>
-        </div>
-        <div class="drawer-nav-item" id="drawer-btn-album">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-            <span>家族相册</span>
-        </div>
-        <div class="drawer-nav-item" id="drawer-btn-forum">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
-            <span>家族论坛</span>
-        </div>
-        <div class="drawer-nav-item" id="drawer-btn-chat">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
-            <span>私信</span>
-        </div>
-        <div class="drawer-nav-item" id="drawer-btn-event">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-            <span>活动组织</span>
-        </div>
-        <div class="drawer-nav-item" id="drawer-btn-gedcom-export" style="display:none;">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            <span>导出GEDCOM</span>
-        </div>
-        <div class="drawer-nav-item" id="drawer-btn-gedcom-import" style="display:none;">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span>导入GEDCOM</span>
-        </div>
-        <div class="drawer-nav-item" id="drawer-btn-operation-log" style="display:none;">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-            <span>操作日志</span>
-        </div>
-        <div class="drawer-nav-item" id="drawer-btn-admin" style="display:none;">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="11" x2="12" y2="16"/></svg>
-            <span>平台管理</span>
-        </div>
-    </nav>
+    <nav class="drawer-nav" id="drawer-menu" aria-label="功能菜单"></nav>
     <div class="drawer-footer">
-        <div class="drawer-footer-item" id="drawer-btn-export">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            <span>导出族谱</span>
-        </div>
-        <div class="drawer-footer-item primary" id="drawer-btn-add-root">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            <span>添加始祖</span>
-        </div>
         <div class="drawer-footer-item danger" id="drawer-btn-logout">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
             <span>退出登录</span>
@@ -203,18 +97,7 @@
 
 <!-- 移动端底部导航栏 -->
 <nav class="mobile-bottom-nav" id="mobile-bottom-nav">
-    <div class="bottom-nav-item active" id="bottom-nav-tree" title="族谱">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22v-8"/><path d="M5 12H2a10 10 0 0 1 20 0h-3"/><path d="M8 6a4 4 0 1 1 8 0"/><path d="M12 14a4 4 0 0 0-4-4"/><path d="M12 14a4 4 0 0 1 4-4"/></svg>
-        <span>族谱</span>
-    </div>
-    <div class="bottom-nav-item" id="bottom-nav-message" title="留言板">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-        <span>留言板</span>
-    </div>
-    <div class="bottom-nav-item" id="bottom-nav-invite" title="邀请族人">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
-        <span>邀请族人</span>
-    </div>
+    <div class="bottom-nav-items" id="bottom-nav-items"></div>
     <div class="bottom-nav-item" id="bottom-nav-more" title="更多">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
         <span>更多</span>
@@ -371,7 +254,8 @@
 <script src="/js/ft/message-carousel.js?v=20260828a"></script>
 <script src="/js/ft/context-menu.js?v=20261119b"></script>
 <script src="/js/ft/websocket.js?v=20260827a"></script>
-<script src="/js/ft/main.js?v=20261128a"></script>
+<script src="/js/ft/menu.js?v=20261129b"></script>
+<script src="/js/ft/main.js?v=20261129a"></script>
 <script src="/js/ft/sw-register.js?v=20261115a"></script>
 </body>
 </html>

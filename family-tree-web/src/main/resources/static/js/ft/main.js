@@ -10,18 +10,10 @@
 
     const FT = window.FT;
 
-    // 隐藏指定元素（存在时）：仅用于按角色收起整族级入口，元素保留不影响事件绑定
     function hideIfPresent(id) {
         var el = document.getElementById(id);
         if (el) {
             el.style.display = 'none';
-        }
-    }
-
-    function showIfPresent(id, display) {
-        var el = document.getElementById(id);
-        if (el) {
-            el.style.display = display || 'block';
         }
     }
 
@@ -83,45 +75,15 @@
                 scrollSealEl.textContent = sealText;
             }
 
-            // 族长/管理员标识
+            // 族长/管理员标识；菜单可见性由后端菜单接口独立裁决
             var role = res.data.familyRole;
-            if (role === 'OWNER' || role === 'ADMIN') {
-                FT.state.isManager = true;
+            FT.state.isManager = role === 'OWNER' || role === 'ADMIN';
+            if (FT.state.isManager) {
                 var badge = document.getElementById('family-role-badge');
                 if (badge) {
                     badge.style.display = 'inline-block';
                     badge.textContent = role === 'OWNER' ? '族长' : '管理员';
                 }
-                var logBtn = document.getElementById('btn-operation-log');
-                if (logBtn) {
-                    logBtn.style.display = 'inline-block';
-                }
-                showIfPresent('btn-gedcom-export', 'inline-block');
-                showIfPresent('btn-gedcom-import', 'inline-block');
-                showIfPresent('drawer-btn-gedcom-export', 'flex');
-                showIfPresent('drawer-btn-gedcom-import', 'flex');
-            } else {
-                // 非管理员：隐藏"添加始祖"整族级入口（后端创建根节点无锚点，操作门会拒绝）
-                FT.state.isManager = false;
-                hideIfPresent('btn-add-root');
-                hideIfPresent('drawer-btn-add-root');
-            }
-            // 数据导出开关（家族级配置）：关闭后隐藏 PDF 和 GEDCOM 导出入口
-            if (res.data.dataExportEnabled === false) {
-                hideIfPresent('btn-export');
-                hideIfPresent('drawer-btn-export');
-                hideIfPresent('btn-gedcom-export');
-                hideIfPresent('drawer-btn-gedcom-export');
-            }
-            // GEDCOM 导入开关：关闭后隐藏导入入口
-            if (res.data.gedcomImportEnabled === false) {
-                hideIfPresent('btn-gedcom-import');
-                hideIfPresent('drawer-btn-gedcom-import');
-            }
-            // 平台管理员入口与家族角色无关，由配置白名单裁决；隐藏仅为体验优化，服务端另有校验
-            if (res.data.isSystemAdmin) {
-                showIfPresent('btn-admin', 'inline-block');
-                showIfPresent('drawer-btn-admin', 'flex');
             }
             // AI 助手入口按服务端配置显隐：未配置大模型（开关关或缺密钥）时不出现机器人按钮
             try {
@@ -137,6 +99,10 @@
             return;
         }
         bindEvents();
+        syncDrawerUserInfo();
+        if (FT.menu) {
+            await FT.menu.init();
+        }
         await FT.loadTree();
         // 初始化留言轮播
         if (FT.initMessageCarousel) {
@@ -154,19 +120,7 @@
             FT.logout();
         });
 
-        document.getElementById('btn-add-root').addEventListener('click', function () {
-            FT.showNodeModal('添加始祖', {});
-        });
-
-        document.getElementById('btn-generation').addEventListener('click', function () {
-            FT.showGenerationModal();
-        });
-
         // 导出族谱：将整棵树（含宣纸背景与辈分水印）导出为单页 PDF
-        document.getElementById('btn-export').addEventListener('click', function () {
-            FT.exportToPdf();
-        });
-
         document.getElementById('chk-hide-deceased').addEventListener('change', function () {
             FT.state.hideDeceased = this.checked;
             FT.renderTree();
@@ -201,144 +155,6 @@
             this.title = collapsed ? '展开工具栏' : '收起工具栏';
         });
 
-        // 家族管理按钮
-        const btnFamily = document.getElementById('btn-family');
-        if (btnFamily) {
-            btnFamily.addEventListener('click', function () {
-                FT.showFamilyModal();
-            });
-        }
-
-        // 个人信息按钮（在更多下拉菜单中）
-        const btnProfile = document.getElementById('btn-profile');
-        if (btnProfile) {
-            btnProfile.addEventListener('click', function () {
-                var dropdown = document.getElementById('header-more-dropdown');
-                if (dropdown) dropdown.style.display = 'none';
-                FT.showProfileModal();
-            });
-        }
-
-        // 操作日志按钮（在更多下拉菜单中）
-        const btnLog = document.getElementById('btn-operation-log');
-        if (btnLog) {
-            btnLog.addEventListener('click', function () {
-                var dropdown = document.getElementById('header-more-dropdown');
-                if (dropdown) dropdown.style.display = 'none';
-                FT.showOperationLogModal();
-            });
-        }
-
-        // GEDCOM 导出按钮（更多下拉，仅管理员可见）
-        const btnGedcomExport = document.getElementById('btn-gedcom-export');
-        if (btnGedcomExport) {
-            btnGedcomExport.addEventListener('click', function () {
-                var dropdown = document.getElementById('header-more-dropdown');
-                if (dropdown) dropdown.style.display = 'none';
-                FT.exportGedcom();
-            });
-        }
-
-        // GEDCOM 导入按钮（更多下拉，仅管理员可见）
-        const btnGedcomImport = document.getElementById('btn-gedcom-import');
-        if (btnGedcomImport) {
-            btnGedcomImport.addEventListener('click', function () {
-                var dropdown = document.getElementById('header-more-dropdown');
-                if (dropdown) dropdown.style.display = 'none';
-                FT.showGedcomImportModal();
-            });
-        }
-
-        // 平台管理入口（仅配置白名单用户可见），独立页面
-        const btnAdmin = document.getElementById('btn-admin');
-        if (btnAdmin) {
-            btnAdmin.addEventListener('click', function () {
-                var dropdown = document.getElementById('header-more-dropdown');
-                if (dropdown) dropdown.style.display = 'none';
-                window.location.href = '/admin.html';
-            });
-        }
-
-        // 时间线按钮
-        var btnTimeline = document.getElementById('btn-timeline');
-        if (btnTimeline) {
-            btnTimeline.addEventListener('click', function () {
-                FT.showTimelineModal();
-            });
-        }
-
-        // 关系路径分析按钮
-        var btnRelationPath = document.getElementById('btn-relation-path');
-        if (btnRelationPath) {
-            btnRelationPath.addEventListener('click', function () {
-                FT.showRelationPathModal();
-            });
-        }
-
-        // 留言板按钮
-        var btnMessage = document.getElementById('btn-message');
-        if (btnMessage) {
-            btnMessage.addEventListener('click', function () {
-                FT.showMessageModal();
-            });
-        }
-
-        // 忌日提醒按钮
-        var btnDeathAnniversary = document.getElementById('btn-death-anniversary');
-        if (btnDeathAnniversary) {
-            btnDeathAnniversary.addEventListener('click', function () {
-                FT.showDeathAnniversaryModal();
-            });
-        }
-
-        // 生日提醒按钮（更多下拉）
-        var btnBirthday = document.getElementById('btn-birthday');
-        if (btnBirthday) {
-            btnBirthday.addEventListener('click', function () {
-                FT.showBirthdayModal();
-            });
-        }
-
-        // 纪念日管理按钮（更多下拉）
-        var btnAnniversary = document.getElementById('btn-anniversary');
-        if (btnAnniversary) {
-            btnAnniversary.addEventListener('click', function () {
-                FT.showAnniversaryModal();
-            });
-        }
-
-        // 家族相册按钮（更多下拉）
-        var btnAlbum = document.getElementById('btn-album');
-        if (btnAlbum) {
-            btnAlbum.addEventListener('click', function () {
-                FT.showAlbumModal();
-            });
-        }
-
-        // 家族论坛按钮（更多下拉）
-        var btnForum = document.getElementById('btn-forum');
-        if (btnForum) {
-            btnForum.addEventListener('click', function () {
-                FT.showForumModal();
-            });
-        }
-
-        // 私信按钮（更多下拉）
-        var btnChat = document.getElementById('btn-chat');
-        if (btnChat) {
-            btnChat.addEventListener('click', function () {
-                FT.showChatModal();
-            });
-        }
-
-        // 活动组织按钮（更多下拉）
-        var btnEvent = document.getElementById('btn-event');
-        if (btnEvent) {
-            btnEvent.addEventListener('click', function () {
-                FT.showEventModal();
-            });
-        }
-
         // AI 助手按钮
         var btnAi = document.getElementById('btn-ai');
         if (btnAi) {
@@ -352,34 +168,6 @@
         if (btnNotification) {
             btnNotification.addEventListener('click', function () {
                 FT.showNotificationModal();
-            });
-        }
-
-        // 切换家族按钮
-        var btnFamilySwitch = document.getElementById('btn-family-switch');
-        if (btnFamilySwitch) {
-            btnFamilySwitch.addEventListener('click', function () {
-                FT.showFamilySwitcherModal();
-                // 点击后关闭下拉菜单
-                document.getElementById('header-more-dropdown').style.display = 'none';
-            });
-        }
-
-        // 我的家族入口（过渡页）：列出归属家族并可切换，也可创建或加入其他家族
-        var btnFamilyPortal = document.getElementById('btn-family-portal');
-        if (btnFamilyPortal) {
-            btnFamilyPortal.addEventListener('click', function () {
-                document.getElementById('header-more-dropdown').style.display = 'none';
-                window.location.href = '/portal.html';
-            });
-        }
-
-        // 邀请族人按钮
-        var btnInvite = document.getElementById('btn-invite');
-        if (btnInvite) {
-            btnInvite.addEventListener('click', function () {
-                FT.showInviteModal();
-                document.getElementById('header-more-dropdown').style.display = 'none';
             });
         }
 
@@ -405,31 +193,6 @@
                 if (touchHintTimer) {
                     clearTimeout(touchHintTimer);
                 }
-            });
-        }
-
-        // ========== 更多操作下拉菜单 ==========
-        var btnMore = document.getElementById('btn-more');
-        var moreDropdown = document.getElementById('header-more-dropdown');
-        if (btnMore && moreDropdown) {
-            btnMore.addEventListener('click', function (e) {
-                e.stopPropagation();
-                var isVisible = moreDropdown.style.display !== 'none';
-                moreDropdown.style.display = isVisible ? 'none' : 'block';
-            });
-
-            // 点击空白处关闭下拉菜单
-            document.addEventListener('click', function (e) {
-                if (!btnMore.contains(e.target) && !moreDropdown.contains(e.target)) {
-                    moreDropdown.style.display = 'none';
-                }
-            });
-
-            // 下拉菜单项点击后关闭菜单
-            moreDropdown.querySelectorAll('.header-more-item').forEach(function (item) {
-                item.addEventListener('click', function () {
-                    moreDropdown.style.display = 'none';
-                });
             });
         }
 
@@ -647,6 +410,9 @@
             drawerOverlay.addEventListener('click', closeDrawer);
         }
 
+        window.addEventListener('ft:menu-open-drawer', openDrawer);
+        window.addEventListener('ft:menu-close-drawer', closeDrawer);
+
         // 抽屉内通知按钮
         var drawerNotifBtn = document.getElementById('drawer-btn-notification');
         if (drawerNotifBtn) {
@@ -656,79 +422,13 @@
             });
         }
 
-        // 抽屉导航项绑定
-        var drawerBindings = {
-            'drawer-btn-generation': function () { closeDrawer(); FT.showGenerationModal(); },
-            'drawer-btn-family': function () { closeDrawer(); FT.showFamilyModal(); },
-            'drawer-btn-timeline': function () { closeDrawer(); FT.showTimelineModal(); },
-            'drawer-btn-relation-path': function () { closeDrawer(); FT.showRelationPathModal(); },
-            'drawer-btn-profile': function () { closeDrawer(); FT.showProfileModal(); },
-            'drawer-btn-family-switch': function () { closeDrawer(); FT.showFamilySwitcherModal(); },
-            'drawer-btn-family-portal': function () { closeDrawer(); window.location.href = '/portal.html'; },
-            'drawer-btn-death-anniversary': function () { closeDrawer(); FT.showDeathAnniversaryModal(); },
-            'drawer-btn-birthday': function () { closeDrawer(); FT.showBirthdayModal(); },
-            'drawer-btn-anniversary': function () { closeDrawer(); FT.showAnniversaryModal(); },
-            'drawer-btn-album': function () { closeDrawer(); FT.showAlbumModal(); },
-            'drawer-btn-forum': function () { closeDrawer(); FT.showForumModal(); },
-            'drawer-btn-chat': function () { closeDrawer(); FT.showChatModal(); },
-            'drawer-btn-event': function () { closeDrawer(); FT.showEventModal(); },
-            'drawer-btn-operation-log': function () { closeDrawer(); FT.showOperationLogModal(); },
-            'drawer-btn-gedcom-export': function () { closeDrawer(); FT.exportGedcom(); },
-            'drawer-btn-gedcom-import': function () { closeDrawer(); FT.showGedcomImportModal(); },
-            'drawer-btn-admin': function () { closeDrawer(); window.location.href = '/admin.html'; },
-            'drawer-btn-export': function () { closeDrawer(); FT.exportToPdf(); },
-            'drawer-btn-add-root': function () { closeDrawer(); FT.showNodeModal('添加始祖', {}); },
-            'drawer-btn-logout': function () {
+        // 抽屉退出按钮
+        var drawerLogout = document.getElementById('drawer-btn-logout');
+        if (drawerLogout) {
+            drawerLogout.addEventListener('click', function () {
                 closeDrawer();
                 FT.logout();
-            }
-        };
-
-        Object.keys(drawerBindings).forEach(function (id) {
-            var el = document.getElementById(id);
-            if (el) {
-                el.addEventListener('click', drawerBindings[id]);
-            }
-        });
-
-        // ========== 移动端底部导航栏 ==========
-        var bottomNavTree = document.getElementById('bottom-nav-tree');
-        var bottomNavMessage = document.getElementById('bottom-nav-message');
-        var bottomNavInvite = document.getElementById('bottom-nav-invite');
-        var bottomNavMore = document.getElementById('bottom-nav-more');
-
-        if (bottomNavTree) {
-            bottomNavTree.addEventListener('click', function () {
-                setActiveBottomNav(this);
             });
-        }
-
-        if (bottomNavMessage) {
-            bottomNavMessage.addEventListener('click', function () {
-                setActiveBottomNav(this);
-                FT.showMessageModal();
-            });
-        }
-
-        if (bottomNavInvite) {
-            bottomNavInvite.addEventListener('click', function () {
-                setActiveBottomNav(this);
-                FT.showInviteModal();
-            });
-        }
-
-        if (bottomNavMore) {
-            bottomNavMore.addEventListener('click', function () {
-                setActiveBottomNav(this);
-                openDrawer();
-            });
-        }
-
-        function setActiveBottomNav(activeEl) {
-            document.querySelectorAll('.bottom-nav-item').forEach(function (item) {
-                item.classList.remove('active');
-            });
-            if (activeEl) activeEl.classList.add('active');
         }
 
         function escapeHtml(text) {
@@ -753,31 +453,6 @@
             drawerBadge.textContent = role === 'OWNER' ? '族长' : '管理员';
         }
 
-        // 操作日志按钮（仅 OWNER/ADMIN 可见）
-        var drawerLogBtn = document.getElementById('drawer-btn-operation-log');
-        if (drawerLogBtn && (role === 'OWNER' || role === 'ADMIN')) {
-            drawerLogBtn.style.display = 'flex';
-        }
-
-        // GEDCOM 导入导出入口（仅 OWNER/ADMIN 可见）
-        if (role === 'OWNER' || role === 'ADMIN') {
-            var drawerGedcomExport = document.getElementById('drawer-btn-gedcom-export');
-            if (drawerGedcomExport) drawerGedcomExport.style.display = 'flex';
-            var drawerGedcomImport = document.getElementById('drawer-btn-gedcom-import');
-            if (drawerGedcomImport) drawerGedcomImport.style.display = 'flex';
-        }
-        // 数据导出开关关闭时隐藏导出入口
-        if (user.dataExportEnabled === false) {
-            var de1 = document.getElementById('drawer-btn-export');
-            if (de1) de1.style.display = 'none';
-            var de2 = document.getElementById('drawer-btn-gedcom-export');
-            if (de2) de2.style.display = 'none';
-        }
-        if (user.gedcomImportEnabled === false) {
-            var di = document.getElementById('drawer-btn-gedcom-import');
-            if (di) di.style.display = 'none';
-        }
-
         // 家族名称
         var drawerFamilyName = document.getElementById('drawer-family-name');
         if (drawerFamilyName) {
@@ -789,6 +464,4 @@
 
     // 启动
     init();
-    // 初始化完成后同步抽屉用户信息
-    setTimeout(syncDrawerUserInfo, 500);
 })();

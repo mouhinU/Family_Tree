@@ -474,4 +474,35 @@ public interface PlatformInspectionMapper {
             + "FROM platform_setting p "
             + "ORDER BY scope, id")
     List<SettingRowDO> listSettingRows();
+
+    /**
+     * 启用但未授权给任何角色的菜单
+     *
+     * @param limit 样本条数上限
+     * @return 异常样本
+     */
+    @Select("SELECT m.id AS refId, m.title AS subject, "
+            + "CONCAT('menu_key=', m.menu_key, ' 已启用但无角色授权') AS detail, "
+            + "COUNT(*) OVER () AS total "
+            + "FROM menu m "
+            + "WHERE m.is_enabled = 1 AND NOT EXISTS (SELECT 1 FROM role_menu rm WHERE rm.menu_key = m.menu_key) "
+            + "ORDER BY m.id LIMIT #{limit}")
+    List<InspectionSampleDO> listMenuWithoutRoleGrant(@Param("limit") int limit);
+
+    /**
+     * 角色菜单授权指向不存在的角色或菜单
+     *
+     * @param limit 样本条数上限
+     * @return 异常样本
+     */
+    @Select("SELECT rm.id AS refId, CONCAT(rm.role_key, ' -> ', rm.menu_key) AS subject, "
+            + "CASE WHEN r.id IS NULL THEN CONCAT('角色 ', rm.role_key, ' 不存在') "
+            + "ELSE CONCAT('菜单 ', rm.menu_key, ' 不存在') END AS detail, "
+            + "COUNT(*) OVER () AS total "
+            + "FROM role_menu rm "
+            + "LEFT JOIN role r ON r.role_key = rm.role_key "
+            + "LEFT JOIN menu m ON m.menu_key = rm.menu_key "
+            + "WHERE r.id IS NULL OR m.id IS NULL "
+            + "ORDER BY rm.id LIMIT #{limit}")
+    List<InspectionSampleDO> listRoleGrantOrphan(@Param("limit") int limit);
 }

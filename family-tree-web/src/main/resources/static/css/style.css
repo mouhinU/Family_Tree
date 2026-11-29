@@ -202,16 +202,80 @@ body {
     font-weight: 600;
 }
 
+[hidden] {
+    display: none !important;
+}
+
 .header-left {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 12px;
+    min-width: 0;
+}
+
+.header-identity {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 0 0 auto;
+    min-width: 0;
+}
+
+.header-identity h1,
+.family-name {
+    white-space: nowrap;
+}
+
+.family-name {
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.header-menu {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.header-menu-item {
+    flex: 0 0 auto;
+}
+
+.menu-measure {
+    position: fixed;
+    top: 0;
+    left: -10000px;
+    display: flex;
+    gap: 6px;
+    visibility: hidden;
+    pointer-events: none;
 }
 
 .header-actions {
     display: flex;
     align-items: center;
     gap: 12px;
+    flex: 0 0 auto;
+}
+
+@media (min-width: 769px) and (max-width: 1100px) {
+    .header-identity h1 {
+        display: none;
+    }
+
+    .family-name {
+        max-width: 110px;
+    }
+
+    #search-input {
+        width: 130px;
+    }
+
+    #search-input:focus {
+        width: 180px;
+    }
 }
 
 .header-actions .nickname {
@@ -2823,10 +2887,17 @@ body.toolbar-hidden .tree-container {
 }
 
 .header-more-item {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
     padding: 8px 16px;
+    border: 0;
+    background: transparent;
+    font: inherit;
     font-size: 13px;
     color: var(--ink, #2b2622);
+    text-align: left;
     cursor: pointer;
     white-space: nowrap;
     text-decoration: none;
@@ -3024,9 +3095,14 @@ body.toolbar-hidden .tree-container {
     display: flex;
     align-items: center;
     gap: 12px;
+    width: 100%;
     padding: 12px 16px;
+    border: 0;
+    background: transparent;
+    font: inherit;
     font-size: 15px;
     color: var(--ink);
+    text-align: left;
     cursor: pointer;
     text-decoration: none;
     transition: background 0.15s;
@@ -3098,6 +3174,10 @@ body.toolbar-hidden .tree-container {
     box-shadow: 0 -2px 10px rgba(43, 38, 34, 0.08);
 }
 
+.bottom-nav-items {
+    display: contents;
+}
+
 .bottom-nav-item {
     flex: 1;
     display: flex;
@@ -3105,6 +3185,11 @@ body.toolbar-hidden .tree-container {
     align-items: center;
     justify-content: center;
     gap: 2px;
+    min-width: 0;
+    padding: 4px 2px;
+    border: 0;
+    background: transparent;
+    font: inherit;
     cursor: pointer;
     color: var(--ink-light);
     transition: color 0.2s;
@@ -3135,16 +3220,6 @@ body.toolbar-hidden .tree-container {
     font-size: 10px;
     font-family: var(--font-kai);
     letter-spacing: 1px;
-}
-
-/* 中间添加按钮突出 */
-#bottom-nav-add {
-    color: var(--cinnabar);
-}
-
-#bottom-nav-add svg {
-    width: 28px;
-    height: 28px;
 }
 
 /* 移动端搜索浮层 */

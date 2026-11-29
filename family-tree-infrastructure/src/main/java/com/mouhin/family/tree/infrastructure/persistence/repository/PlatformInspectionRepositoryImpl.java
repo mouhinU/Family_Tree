@@ -104,6 +104,8 @@ public class PlatformInspectionRepositoryImpl implements PlatformInspectionRepos
             case RELATION_FLAG_DATE_MISMATCH -> mapper.listRelationFlagDateMismatch(RelationTypeEnum.SPOUSE.getCode(),
                     BOOLEAN_TRUE, sampleLimit);
             case ATTACHED_ORPHAN -> mapper.listAttachedOrphan(sampleLimit);
+            case MENU_WITHOUT_ROLE_GRANT -> mapper.listMenuWithoutRoleGrant(sampleLimit);
+            case ROLE_GRANT_ORPHAN -> mapper.listRoleGrantOrphan(sampleLimit);
             case LUNAR_SOLAR_MISMATCH, SETTING_UNKNOWN_KEY -> throw new BusinessException("巡检项分派异常：" + check.getCode());
         };
         return InspectionConverter.toFinding(rows);
