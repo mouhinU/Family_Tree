@@ -319,7 +319,7 @@ docker exec family-tree-redis redis-cli ttl "$(docker exec family-tree-redis red
 
 ## 8. 回滚
 
-> 本节是 **compose 应用面**的回滚路线（2026-11-24 起应用面在 k3s，见 §11.3）。它仍然管用的是因为 `.env` + `ecs-setup.sh app` 这条链没拆——但要注意实例上当前发版链保留的 docker 镜像为 `app-base`（发版基座）、`v98-local`（在任）、`v97-local`（绿槽休眠锚）、`v81-local`（仅因 Exited 容器 `family-tree-app` 的父镜像而保留）。历史镜像不假定齐全，回滚前先按 [`RELEASE-LOG.md`](RELEASE-LOG.md) 与 §9 核对；回滚到 v81 之前得先用归档 jar（`backup/jars-pre-prune-20261124|20261126`、`jars-pre-retire-20261124`）走 §4c `FROM app-base` 重建镜像。
+> 本节是 **compose 应用面**的回滚路线（2026-11-24 起应用面在 k3s，见 §11.3）。它仍然管用的是因为 `.env` + `ecs-setup.sh app` 这条链没拆——但要注意实例上当前发版链保留的 docker 镜像为 `app-base`（发版基座）、`v99-local`（在任）、`v98-local`（同槽前一版，保留）、`v97-local`（绿槽休眠锚）、`v81-local`（仅因 Exited 容器 `family-tree-app` 的父镜像而保留）。历史镜像不假定齐全，回滚前先按 [`RELEASE-LOG.md`](RELEASE-LOG.md) 与 §9 核对；回滚到 v81 之前得先用归档 jar（`backup/jars-pre-prune-20261124|20261126`、`jars-pre-retire-20261124`）走 §4c `FROM app-base` 重建镜像。
 
 改回 `FT_IMAGE` 再 `./ecs-setup.sh app` 就行——**但第 5 步做过 `repair` 的话，旧镜像对不上被改写后的历史表，回滚同样是「起不来」**。所以：
 
@@ -333,6 +333,7 @@ docker exec family-tree-redis redis-cli ttl "$(docker exec family-tree-redis red
 
 | 日期 | 镜像 | 代码 | repair | 备注 |
 |---|---|---|---|---|
+| 2026-11-29 | `family-tree:v99-local` | `cc46ffa`（菜单置顶并移除添加始祖） | 否（新增 V44 正常迁移，V43 checksum `1436372546` 未变） | 20:09:57 CST 蓝槽 8091 同槽 Recreate Ready（停机 98s）；V44 含破坏性配置删除，按 §11.3 禁止蓝绿重叠；792 用例、哨兵/公网/日志验收通过；22 菜单/5 角色/64 授权、`ADD_ROOT` 清零，35 表；nginx 保持 8091 六处引用；绿槽 `v97-local` replicas=0 回滚锚，v98 镜像保留；完整摘要见 [`RELEASE-LOG.md`](RELEASE-LOG.md) v99 |
 | 2026-11-29 | `family-tree:v98-local` | `6f2b248`（菜单 RBAC 下发与动态渲染） | 否（新增 V43 正常迁移，V42 checksum 未变） | 11:29:37 CST 切蓝槽 8091；792 用例、旁路/哨兵/公网验收通过；V43 写入 23 菜单/5 角色/66 授权，35 表；绿槽 `v97-local` replicas=0 回滚锚；完整摘要见 [`RELEASE-LOG.md`](RELEASE-LOG.md) v98 |
 | 2026-11-29 | `family-tree:v97-local` | `1797007`（功能）+ `e830871`（V42 字典） | 否（新增 V42 正常迁移，V41 checksum 未变） | 08:44:11 CST 切绿槽 8092；752 用例、旁路/哨兵/公网验收通过；V42 写入 5 个角色，33 表；蓝槽 `v96b-local` replicas=0 回滚锚；完整摘要见 [`RELEASE-LOG.md`](RELEASE-LOG.md) v97 |
 | 2026-11-21 | `family-tree:v71-local` | 初次落地（`docker save` 上传，不走 ghcr） | — | profile `mysql`，命名卷 |
@@ -401,7 +402,7 @@ v73 一层的实测数（下次发版拿它当对照，别看旧文档里的数�
 
 ## 11. ECS 单机 k3s 蓝绿发版（2026-11-24 起新增部署面）
 
-ECS 上另装了单机 k3s v1.30.14（cgroup v1 主机锁 1.30；严禁升 1.31+）。compose 栈继续承担 MySQL(:3308)/Redis(:6381) 数据面（2026-11-28 起两者的数据目录已落数据盘，见 §13）；应用层在 k3s 蓝绿双槽（蓝 :8091 / 绿 :8092）间零停机互切。当前在任=**蓝槽 8091（`v98-local`，2026-11-29 11:29:37 CST 切流；菜单 RBAC 后端下发与前端动态渲染，首次应用 V43 menu/role_menu）**，绿槽 `v97-local` replicas=0 休眠锚（docker `14e7cb12bed72a` 与 containerd `sha256:52c0aff030481552b517ff8ea36ca8c2becb1a47cf6636ee9cd388e12ad0c944` 均保留）。v98 功能 commit `6f2b248`；镜像摘要与验收见 [`RELEASE-LOG.md`](RELEASE-LOG.md) v98。**compose app 已于 2026-11-24 退役**（容器 Exited 保留、其父镜像 `v81-local` 暂保留）。
+ECS 上另装了单机 k3s v1.30.14（cgroup v1 主机锁 1.30；严禁升 1.31+）。compose 栈继续承担 MySQL(:3308)/Redis(:6381) 数据面（2026-11-28 起两者的数据目录已落数据盘，见 §13）；应用层在 k3s 蓝绿双槽（蓝 :8091 / 绿 :8092）间零停机互切。当前在任=**蓝槽 8091（`v99-local`，2026-11-29 20:09:57 CST 同槽 Recreate Ready；菜单置顶并移除添加始祖，V44 正常应用为 22 菜单/64 授权）**，绿槽 `v97-local` replicas=0 休眠锚（docker `14e7cb12bed72a` 与 containerd `sha256:52c0aff030481552b517ff8ea36ca8c2becb1a47cf6636ee9cd388e12ad0c944` 均保留），同槽前一版 `v98-local` 镜像亦保留。v99 功能 commit `cc46ffa`；本次因 V44 删除 `ADD_ROOT` 属破坏性 Flyway 迁移，按 §11.3 禁止蓝绿重叠，采用同槽 Recreate，停机 98 秒，nginx 六处上游保持 8091。镜像摘要与验收见 [`RELEASE-LOG.md`](RELEASE-LOG.md) v99。**compose app 已于 2026-11-24 退役**（容器 Exited 保留、其父镜像 `v81-local` 暂保留）。
 
 > ⚠️ 退役后的 compose app **不是版本回滚锚**：它的镜像已经是 `family-tree:v81-local`，`docker start family-tree-app` + nginx 切回 8090 只是把「应用跑在哪个面」换回去（拓扑回滚），代码版本仍是当前版。要回旧版本得按 [`RELEASE-LOG.md`](RELEASE-LOG.md) 的镜像/jar 记录重建（v79/v80 镜像已 prune，只有归档 jar）。
 

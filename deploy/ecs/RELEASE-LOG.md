@@ -17,6 +17,51 @@
 
 ---
 
+## v99 — 菜单置顶并移除添加始祖
+
+| 项目 | 内容 |
+|---|---|
+| 发布时间 | 2026-11-29 20:09:57 CST / 2026-11-29 12:09:57 UTC |
+| 发布内容 | 族谱菜单顺序改为「首页 → 我的家族 → 切换家族」开头，其余菜单按新顺序下发；从代码能力目录、前端动作、菜单表和角色菜单表中移除「添加始祖」，保留按父/子/配偶关系新增成员的通用节点表单 |
+| 代码版本 | `cc46ffa8e82ce55e13a3d8f1c9f766b4dcd75ef0`（`调整菜单顺序并移除添加始祖入口`） |
+| 发布镜像 | `family-tree:v99-local`；镜像 ID `sha256:202916f24ea82445216f56f765b5c86d3dfa096945ea3d2560849ed944310c3a`；329,815,990 字节；`FROM family-tree:app-base`，层数 2，Config 与基座一致 |
+| jar 校验 | SHA256 `8881ebfafc337c6f12a2ecf336feb06328b48141559d4959ab08068778be87f3`；138,073,233 字节；本地 target、实例 `/root/ft-build/app.jar`、镜像内 `/app/app.jar` 三处一致；H2/MySQL V44 均已打入 jar |
+| containerd 清单 | `sha256:1b36af92fde8c78d45960a186488979271b0c1fb5930e24639dad2b7b591d79d`（316.1 MiB） |
+| 数据库备份 | `/opt/family-tree/backup/pre-v99_20261129_193518.sql.gz`；77,922 字节；SHA256 `a540495eea65b4c871b73377c822b500ff5dab89dc2a8424ce24ed2a6d63b7b0`；`gzip -t` 通过，`CREATE TABLE` 计数 35；未执行旧备份清理 |
+| 数据库变更 | V44 正常应用，`success=1`、checksum `-148763501`；已应用的 V43 checksum 仍为 `1436372546`，失败迁移 0。删除 `ADD_ROOT` 的 1 条菜单与 2 条授权后为 22 菜单、5 角色、64 默认授权；35 张表与业务读数不变 |
+| 部署槽位 | 蓝槽 `127.0.0.1:8091` 同槽 `Recreate`；20:08:19 CST 开始，20:09:57 CST Ready，实际停机 **98 秒**；Pod `family-tree-app-blue-65cfd85574-5vwrm`。旧清单备份 `/opt/family-tree/k8s/deployment-blue.yaml.bak.pre-v99-20261129_195548` |
+| 在任版本 | `family-tree-app-blue`：`v99-local`，replicas=1、Ready=1/1；nginx 六处上游保持 8091，未改配置、未 reload |
+| 回滚锚 | 绿槽 `family-tree-app-green`：`v97-local`，replicas=0，docker `14e7cb12bed7` 与 containerd `sha256:52c0aff030481552b517ff8ea36ca8c2becb1a47cf6636ee9cd388e12ad0c944` 均保留；同槽前一版 `v98-local` 的 docker/containerd 镜像亦保留。V44 会删除配置数据，纯换镜像不能恢复 `ADD_ROOT` 与 23/66 旧读数，完整功能回滚需另行授权恢复发布前备份 |
+| 蓝槽清单校验 | 仓库与实例 `/opt/family-tree/k8s/deployment-blue.yaml` 的 SHA256 均为 `1eb2a8bc6e28b2624074c6811661037ffdd0ee7931464c6bc780a159bfd779a7` |
+
+### 发布内容明细
+
+- 菜单目录顺序为 `HOME / FAMILY_PORTAL / FAMILY_SWITCH / TIMELINE / RELATION_PATH / MESSAGE / ALBUM / BIRTHDAY / DEATH_ANNIVERSARY / ANNIVERSARY / EVENT / FORUM / CHAT / GENERATION / FAMILY / INVITE / EXPORT_PDF / GEDCOM_EXPORT / GEDCOM_IMPORT / OPERATION_LOG / PROFILE / ADMIN`。
+- V44 先清理 `role_menu.menu_key='ADD_ROOT'`，再删除 `menu.menu_key='ADD_ROOT'`，最后按新目录顺序重排剩余菜单并刷新 `update_time`；H2 与 MySQL 调整 SQL 正文一致。
+- 删除 `MenuKeyEnum.ADD_ROOT`、成员默认授权排除项及 `menu.js` 的专用动作/图标；空树提示改为联系家族管理员完善成员，不再引导不存在的入口。
+- 桌面顶栏、More、移动抽屉与底部候选仍由同一后端有序数组驱动，`BOTTOM_COUNT=3` 和接口失败关闭策略不变；通用新增节点弹窗仍承担父、子、配偶等关系录入。
+- 缓存版本同步：`core.js?v=20261129c`、`render.js?v=20261129b`、`menu.js?v=20261129c`；`index/admin/portal/family-setup` 四页的 `core.js` 引用已同步。
+
+### 验收结果
+
+- 全量测试：`./mvnw -B clean package` 五模块 surefire 汇总 **792** 用例（common 19 / domain 121 / infrastructure 39 / application 473 / web 140），0 失败、0 错误、0 跳过。
+- 本地 H2/浏览器验证：22 菜单与 64 授权、`ADD_ROOT` 双表清零、前三项顺序、H2/MySQL V44 一致性、桌面溢出、移动抽屉、底部候选、事件委托、刷新和接口失败关闭均通过，未触碰生产。
+- 发布前基线：蓝槽 `v98-local`、绿槽 `v97-local` replicas=0；Flyway V43 success=1；23 菜单/5 角色/66 授权，`ADD_ROOT` 为 1 菜单/2 授权；35 表，family/account/node/member/link = `19/204/246/211/30`。
+- 发布后数据库：Flyway V44 success=1、checksum `-148763501`，V43 checksum 未变；22 菜单/5 角色/64 授权（FAMILY_ADMIN 21 / FAMILY_GUEST 3 / FAMILY_MEMBER 18 / FAMILY_OWNER 21 / PLATFORM_ADMIN 1），`ADD_ROOT` 菜单/授权 = `0/0`；35 表及业务读数 `19/204/246/211/30` 与基线一致。
+- 入口与资产：`health_8091=200`、`nginx_80=200`，公网根、登录页、`menu.js` 均 200；匿名 `/api/menu/current=401`；auth config 三开关为 `true`。生产资产版本为 `20261129c / 20261129b / 20261129c`，生产 `menu.js` 中 `ADD_ROOT` 出现 0 次。
+- 哨兵：`mode=k3s base=http://127.0.0.1:8091`，MySQL、Redis、health、假凭据登录四行 OK，`sentinel rc=0`，登录 1 秒返回 HTTP 200。
+- 日志：末 400 条应用日志线程名 400/400 为 `http-nio-8091`；发布后 ERROR 1 条，为 `2026-11-29 12:10:34.538 UTC` 扫描器请求 `/owa/auth/x.js` 的 `No static resource`，非迁移或菜单异常。
+- 会话：Redis 活跃会话切换前后均为 1；序列化时间显示 `creationTime=2026-11-29T12:06:15.043Z`、`lastAccessedTime=2026-11-29T12:07:35.300Z`、`maxInactiveInterval=1800s`。该会话创建于 12:08:19Z 停机前且 Ready 后仍存在，只证明 Redis 会话数据跨应用重建保留；最后访问早于切换，不作真实用户端到端不掉线结论。
+- 最终预检：蓝槽 1/1、绿槽 0/0；系统盘 40G/已用 18G/可用 20G（47%），内存 available 2,032MB；v98/v97/v99 三版镜像及 containerd 清单均在。
+
+### 遗留事项
+
+- V44 属破坏性配置迁移，按 SOP §11.3 禁止蓝绿重叠，本次采用同槽 Recreate，实际停机 98 秒；nginx 无需切流。
+- 未使用真实生产账号执行已登录菜单点击；已登录菜单逻辑由 H2 集成测试与本地隔离浏览器 harness 验证，生产侧验证了迁移、顺序、匿名保护、静态资产和会话数据保留。
+- 唯一发布后 ERROR 为扫描器未知静态路径 `/owa/auth/x.js`，保留原日志，不清理审计证据。
+
+---
+
 ## v98 — 菜单 RBAC 后端下发与前端动态渲染
 
 | 项目 | 内容 |
