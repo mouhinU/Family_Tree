@@ -61,9 +61,10 @@ public class NotificationRepositoryImpl implements NotificationRepository {
     }
 
     @Override
-    public void markAsRead(Long id) {
+    public void markAsRead(Long id, Long userId) {
         LambdaUpdateWrapper<NotificationDO> wrapper = new LambdaUpdateWrapper<>();
         wrapper.eq(NotificationDO::getId, id)
+                .eq(NotificationDO::getUserId, userId)
                 .set(NotificationDO::getReadFlag, true)
                 .set(NotificationDO::getUpdateTime, LocalDateTime.now());
         mapper.update(null, wrapper);

@@ -14,6 +14,11 @@
     <name>Family Tree Infrastructure</name>
     <description>基础设施层：Repository 实现、DO 实体、Mapper、转换器</description>
 
+    <properties>
+        <!-- 2026-11-30 现有测试基线：行覆盖率 11.6776% -->
+        <jacoco.minimum.line-coverage>0.1167</jacoco.minimum.line-coverage>
+    </properties>
+
     <dependencies>
         <!-- 领域层（实现其仓储接口） -->
         <dependency>

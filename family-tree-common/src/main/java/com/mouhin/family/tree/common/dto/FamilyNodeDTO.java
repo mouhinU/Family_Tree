@@ -17,6 +17,8 @@ public class FamilyNodeDTO {
 
     private Long id;
 
+    private Integer version;
+
     @NotBlank(message = "姓名不能为空")
     @Size(max = 50, message = "姓名长度不能超过50个字符")
     private String name;

@@ -165,6 +165,17 @@ public class ForumApplicationService {
     }
 
     /**
+     * 判断当前家族的主题或回复是否仍引用图片，供无相册记录的论坛配图鉴权使用
+     *
+     * @param familyId 家族ID
+     * @param imageUrl 图片访问地址
+     * @return 存在引用返回 true
+     */
+    public boolean isImageReferenced(Long familyId, String imageUrl) {
+        return forumRepository.existsImageReference(familyId, imageUrl);
+    }
+
+    /**
      * 删除主题（仅发帖人可删除，同时删除全部回复）
      *
      * @param familyId 家族ID

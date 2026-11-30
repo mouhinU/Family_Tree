@@ -20,6 +20,7 @@ import java.util.List;
 public class NodeDetailVO {
 
     private Long id;
+    private Integer version;
     private String name;
     private Integer gender;
     private String birthDate;
@@ -94,6 +95,8 @@ public class NodeDetailVO {
          * 关系ID（用于婚姻设置管理）
          */
         private Long relationId;
+
+        private Integer version;
 
         /**
          * 是否离异

@@ -245,6 +245,22 @@ class ForumApplicationServiceTest {
         verify(forumRepository, never()).removeReplyById(any());
     }
 
+    @Test
+    void isImageReferenced_usesCurrentFamilyScope() {
+        String imageUrl = "/api/photo/100/forum.jpg";
+        when(forumRepository.existsImageReference(FAMILY_ID, imageUrl)).thenReturn(true);
+
+        assertTrue(forumApplicationService.isImageReferenced(FAMILY_ID, imageUrl));
+        verify(forumRepository).existsImageReference(FAMILY_ID, imageUrl);
+    }
+
+    @Test
+    void isImageReferenced_returnsFalseWithoutReference() {
+        String imageUrl = "/api/photo/100/orphan.jpg";
+
+        assertFalse(forumApplicationService.isImageReferenced(FAMILY_ID, imageUrl));
+    }
+
     // ========== 辅助方法 ==========
 
     private ForumTopic buildTopic(Long id, Long userId, String content) {

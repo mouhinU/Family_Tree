@@ -1,0 +1,2 @@
+ALTER TABLE family_node ADD COLUMN version INT NOT NULL DEFAULT 0 COMMENT '乐观锁版本号';
+ALTER TABLE family_relation ADD COLUMN version INT NOT NULL DEFAULT 0 COMMENT '乐观锁版本号';

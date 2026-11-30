@@ -17,6 +17,7 @@ import java.util.List;
 public class TreeNodeVO {
 
     private Long id;
+    private Integer version;
     private String name;
     private Integer gender;
     private String birthDate;

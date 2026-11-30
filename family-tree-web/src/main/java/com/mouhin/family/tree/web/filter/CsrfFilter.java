@@ -39,15 +39,17 @@ public class CsrfFilter implements Filter {
     private static final JsonMapper OBJECT_MAPPER = JsonMapper.builder().build();
 
     /**
-     * 生成新的 CSRF Token 并存入 Session。
-     * 在登录成功后调用。
+     * 获取会话固定 CSRF Token，首次访问时生成；登出重建会话后自然失效。
      *
      * @param session 当前 HTTP Session
-     * @return 生成的 Token
+     * @return 会话有效期内不变的 Token
      */
     public static String generateToken(HttpSession session) {
-        String token = UUID.randomUUID().toString();
-        session.setAttribute(CSRF_TOKEN_SESSION_KEY, token);
+        String token = (String) session.getAttribute(CSRF_TOKEN_SESSION_KEY);
+        if (token == null) {
+            token = UUID.randomUUID().toString();
+            session.setAttribute(CSRF_TOKEN_SESSION_KEY, token);
+        }
         return token;
     }
 

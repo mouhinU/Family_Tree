@@ -45,7 +45,7 @@ class SystemAccessAspectTest {
 
     @BeforeEach
     void setUp() {
-        aspect = new SystemAccessAspect(platformAdminService);
+        aspect = new SystemAccessAspect(platformAdminService, "");
     }
 
     @AfterEach

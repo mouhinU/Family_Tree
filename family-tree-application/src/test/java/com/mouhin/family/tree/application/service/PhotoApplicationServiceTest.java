@@ -10,6 +10,7 @@ import com.mouhin.family.tree.domain.entity.PhotoTag;
 import com.mouhin.family.tree.domain.event.OperationPerformedEvent;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
 import com.mouhin.family.tree.domain.repository.FamilyPhotoRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -19,6 +20,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -51,8 +53,19 @@ class PhotoApplicationServiceTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    @Mock
+    private FamilyNodeVisibilityApplicationService visibilityService;
+
+    @Mock
+    private ForumApplicationService forumApplicationService;
+
     @InjectMocks
     private PhotoApplicationService photoApplicationService;
+
+    @BeforeEach
+    void setUp() {
+        lenient().when(visibilityService.resolveDetailVisibleNodeIds(FAMILY_ID, USER_ID)).thenReturn(null);
+    }
 
     // ========== 保存照片 ==========
 
@@ -117,6 +130,65 @@ class PhotoApplicationServiceTest {
         assertTrue(result.get(1).getTags().isEmpty());
     }
 
+    @Test
+    void listPhotos_hidesInvisibleTagsAndPhotosTaggedOnlyToInvisibleNodes() {
+        FamilyPhoto mixed = buildPhoto(1L, USER_ID, "混合标记", "/api/photo/100/a.jpg");
+        FamilyPhoto hidden = buildPhoto(2L, OTHER_USER_ID, "隐藏照片", "/api/photo/100/b.jpg");
+        FamilyPhoto familyPhoto = buildPhoto(3L, OTHER_USER_ID, "家族照片", "/api/photo/100/c.jpg");
+        when(familyPhotoRepository.findByFamilyId(FAMILY_ID)).thenReturn(List.of(mixed, hidden, familyPhoto));
+        when(visibilityService.resolveDetailVisibleNodeIds(FAMILY_ID, USER_ID)).thenReturn(Set.of(NODE_ID));
+        when(familyPhotoRepository.findTagsByPhotoId(1L))
+                .thenReturn(List.of(buildTag(1L, 1L, NODE_ID, "可见"), buildTag(2L, 1L, 99L, "隐藏")));
+        when(familyPhotoRepository.findTagsByPhotoId(2L)).thenReturn(List.of(buildTag(3L, 2L, 99L, "隐藏")));
+        when(familyPhotoRepository.findTagsByPhotoId(3L)).thenReturn(List.of());
+
+        List<PhotoVO> result = photoApplicationService.listPhotos(FAMILY_ID, USER_ID);
+
+        assertEquals(List.of(1L, 3L), result.stream().map(PhotoVO::getId).toList());
+        assertEquals(List.of(NODE_ID), result.get(0).getTags().stream().map(PhotoTagVO::getNodeId).toList());
+    }
+
+    @Test
+    void assertPhotoFileVisible_rejectsPhotoTaggedOnlyToInvisibleNode() {
+        FamilyPhoto photo = buildPhoto(PHOTO_ID, USER_ID, "隐藏照片", "/api/photo/100/a.jpg");
+        when(familyPhotoRepository.findByFamilyId(FAMILY_ID)).thenReturn(List.of(photo));
+        when(visibilityService.resolveDetailVisibleNodeIds(FAMILY_ID, USER_ID)).thenReturn(Set.of());
+        when(familyPhotoRepository.findTagsByPhotoId(PHOTO_ID))
+                .thenReturn(List.of(buildTag(1L, PHOTO_ID, NODE_ID, "隐藏")));
+
+        assertThrows(BusinessException.class, () -> photoApplicationService.assertPhotoFileVisible(
+                FAMILY_ID, USER_ID, photo.getPhotoUrl()));
+    }
+
+    @Test
+    void removePhoto_otherFamily_throws() {
+        FamilyPhoto photo = buildPhoto(PHOTO_ID, USER_ID, "别族照片", "/api/photo/200/a.jpg");
+        photo.setFamilyId(200L);
+        when(familyPhotoRepository.findById(PHOTO_ID)).thenReturn(photo);
+
+        assertThrows(BusinessException.class, () ->
+                photoApplicationService.removePhoto(FAMILY_ID, PHOTO_ID, USER_ID));
+        verify(familyPhotoRepository, never()).removeById(any());
+    }
+
+    @Test
+    void assertPhotoFileVisible_allowsUnregisteredForumImageWithReference() {
+        String url = "/api/photo/100/forum.jpg";
+        when(forumApplicationService.isImageReferenced(FAMILY_ID, url)).thenReturn(true);
+
+        photoApplicationService.assertPhotoFileVisible(FAMILY_ID, USER_ID, url);
+
+        verify(forumApplicationService).isImageReferenced(FAMILY_ID, url);
+    }
+
+    @Test
+    void assertPhotoFileVisible_rejectsUnregisteredUnreferencedImage() {
+        String url = "/api/photo/100/orphan.jpg";
+
+        assertThrows(BusinessException.class, () ->
+                photoApplicationService.assertPhotoFileVisible(FAMILY_ID, USER_ID, url));
+    }
+
     // ========== 删除照片 ==========
 
     @Test
@@ -124,7 +196,7 @@ class PhotoApplicationServiceTest {
         FamilyPhoto photo = buildPhoto(PHOTO_ID, USER_ID, "全家福", "/api/photo/1/100_uuid.jpg");
         when(familyPhotoRepository.findById(PHOTO_ID)).thenReturn(photo);
 
-        PhotoVO removed = photoApplicationService.removePhoto(PHOTO_ID, USER_ID);
+        PhotoVO removed = photoApplicationService.removePhoto(FAMILY_ID, PHOTO_ID, USER_ID);
 
         assertEquals("/api/photo/1/100_uuid.jpg", removed.getPhotoUrl());
         verify(familyPhotoRepository).removeTagsByPhotoId(PHOTO_ID);
@@ -137,7 +209,7 @@ class PhotoApplicationServiceTest {
         when(familyPhotoRepository.findById(PHOTO_ID)).thenReturn(photo);
 
         assertThrows(BusinessException.class, () ->
-                photoApplicationService.removePhoto(PHOTO_ID, USER_ID));
+                photoApplicationService.removePhoto(FAMILY_ID, PHOTO_ID, USER_ID));
         verify(familyPhotoRepository, never()).removeById(any());
     }
 
@@ -146,7 +218,7 @@ class PhotoApplicationServiceTest {
         when(familyPhotoRepository.findById(999L)).thenReturn(null);
 
         assertThrows(BusinessException.class, () ->
-                photoApplicationService.removePhoto(999L, USER_ID));
+                photoApplicationService.removePhoto(FAMILY_ID, 999L, USER_ID));
         verify(familyPhotoRepository, never()).removeById(any());
     }
 

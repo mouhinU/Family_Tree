@@ -12,6 +12,11 @@ spring:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: Asia/Shanghai
 
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+
   # Spring AI（OpenAI 兼容协议，默认对接 DeepSeek，可切换任意兼容服务）
   ai:
     openai:
@@ -59,12 +64,13 @@ logging:
   level:
     com.mouhin.family.tree: debug
 
-# Actuator 监控
+# Actuator 监控：仅开放探活与信息端点；env/heapdump/metrics 等不暴露。
+# /actuator/prometheus 由 PrometheusController 提供，并通过 @RequireSystemAdmin 保护。
 management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics,prometheus
+        include: health,info
   endpoint:
     health:
       show-details: when-authorized
@@ -98,6 +104,9 @@ aliyun:
 family-tree:
   platform:
     admin-usernames: ${PLATFORM_ADMIN_USERNAMES:}
+  monitoring:
+    # 仅 /actuator/prometheus 可用；至少 32 字符，留空则只允许平台管理员会话抓取
+    scrape-token: ${PROMETHEUS_SCRAPE_TOKEN:}
   # 家族相册根目录，实际布局 {dir}/{familyId}/{userId}_{uuid}.{ext}（按家族分目录隔离）
   # 生产容器必须用环境变量指到挂载卷内（/app/data 是 family-tree-data 卷），
   # 否则相对路径会随工作目录漂移，重启即丢

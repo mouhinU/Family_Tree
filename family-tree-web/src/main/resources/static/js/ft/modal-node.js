@@ -17,6 +17,18 @@
     /** 录入历法编码：2 阴历 —— 该节点详情弹窗农历出生行在前 */
     var BIRTH_CALENDAR_LUNAR = 2;
 
+    async function submitOnce(button, action) {
+        if (button.disabled || button.classList.contains('submitting')) { return; }
+        button.disabled = true;
+        button.classList.add('submitting');
+        try {
+            await action();
+        } finally {
+            button.classList.remove('submitting');
+            if (button.isConnected) { button.disabled = false; }
+        }
+    }
+
     // ========== 节点新增 ==========
     // 新增节点表单（不含去世日期）
     function showNodeModal(title, relationOpts) {
@@ -57,32 +69,34 @@
         }
 
         document.getElementById('modal-submit').addEventListener('click', async function () {
-            var name = document.getElementById('modal-name').value.trim();
-            if (!name) { FT.toast('请输入姓名', 'warning'); return; }
+            await submitOnce(this, async function () {
+                var name = document.getElementById('modal-name').value.trim();
+                if (!name) { FT.toast('请输入姓名', 'warning'); return; }
 
-            var orderEl = document.getElementById('modal-order');
-            var bc = FT.birthCalendar.getSolar('modal-birth');
-            if (!bc.ok) { FT.toast(bc.message, 'warning'); return; }
-            var body = {
-                name: name,
-                gender: parseInt(document.getElementById('modal-gender').value),
-                birthDate: bc.solar,
-                birthCalendar: FT.birthCalendar.getCalendarCode('modal-birth'),
-                birthOrder: orderEl && orderEl.value ? parseInt(orderEl.value) : null,
-                colorLabel: document.getElementById('modal-color').value,
-                remark: document.getElementById('modal-remark').value || null,
-                parentNodeId: relationOpts.parentNodeId || null,
-                spouseNodeId: relationOpts.spouseNodeId || null,
-                childNodeId: relationOpts.childNodeId || null
-            };
+                var orderEl = document.getElementById('modal-order');
+                var bc = FT.birthCalendar.getSolar('modal-birth');
+                if (!bc.ok) { FT.toast(bc.message, 'warning'); return; }
+                var body = {
+                    name: name,
+                    gender: parseInt(document.getElementById('modal-gender').value),
+                    birthDate: bc.solar,
+                    birthCalendar: FT.birthCalendar.getCalendarCode('modal-birth'),
+                    birthOrder: orderEl && orderEl.value ? parseInt(orderEl.value) : null,
+                    colorLabel: document.getElementById('modal-color').value,
+                    remark: document.getElementById('modal-remark').value || null,
+                    parentNodeId: relationOpts.parentNodeId || null,
+                    spouseNodeId: relationOpts.spouseNodeId || null,
+                    childNodeId: relationOpts.childNodeId || null
+                };
 
-            var res = await FT.api('/api/node', {method: 'POST', body: JSON.stringify(body)});
-            if (res.code === 200) {
-                FT.closeModal();
-                await FT.loadTree();
-            } else {
-                FT.toast(res.message || '操作失败');
-            }
+                var res = await FT.api('/api/node', {method: 'POST', body: JSON.stringify(body)});
+                if (res.code === 200) {
+                    FT.closeModal();
+                    await FT.loadTree();
+                } else {
+                    FT.toast(res.message || '操作失败');
+                }
+            });
         });
     }
 
@@ -144,23 +158,25 @@
 
         document.getElementById('link-spouse-submit').addEventListener('click', async function () {
             if (!selectedId) { FT.toast('请选择一位成员', 'warning'); return; }
-            var selected = allNodes.find(function (n) { return n.id === selectedId; });
-            // 关系方向约定：from 为男方。任一为男性则以其为 from，否则以当前节点为 from。
-            var fromId = currentNode.id, toId = selectedId;
-            if (currentNode.gender !== 1 && selected && selected.gender === 1) {
-                fromId = selectedId;
-                toId = currentNode.id;
-            }
-            var res = await FT.api('/api/relation', {
-                method: 'POST',
-                body: JSON.stringify({fromNodeId: fromId, toNodeId: toId, relationType: 2})
+            await submitOnce(this, async function () {
+                var selected = allNodes.find(function (n) { return n.id === selectedId; });
+                // 关系方向约定：from 为男方。任一为男性则以其为 from，否则以当前节点为 from。
+                var fromId = currentNode.id, toId = selectedId;
+                if (currentNode.gender !== 1 && selected && selected.gender === 1) {
+                    fromId = selectedId;
+                    toId = currentNode.id;
+                }
+                var res = await FT.api('/api/relation', {
+                    method: 'POST',
+                    body: JSON.stringify({fromNodeId: fromId, toNodeId: toId, relationType: 2})
+                });
+                if (res.code === 200) {
+                    FT.closeModal();
+                    await FT.loadTree();
+                } else {
+                    FT.toast(res.message || '关联失败');
+                }
             });
-            if (res.code === 200) {
-                FT.closeModal();
-                await FT.loadTree();
-            } else {
-                FT.toast(res.message || '关联失败');
-            }
         });
     }
 
@@ -218,36 +234,39 @@
         FT.birthCalendar.init('modal-birth', {solar: node.birthDate, lunar: node.lunarBirthDate});
 
         document.getElementById('modal-submit').addEventListener('click', async function () {
-            var orderRaw = document.getElementById('modal-order').value;
-            var genRaw = document.getElementById('modal-generation').value;
-            var bc = FT.birthCalendar.getSolar('modal-birth');
-            if (!bc.ok) { FT.toast(bc.message, 'warning'); return; }
-            var body = {
-                id: node.id,
-                name: document.getElementById('modal-name').value.trim(),
-                gender: parseInt(document.getElementById('modal-gender').value),
-                birthDate: bc.solar,
-                birthCalendar: FT.birthCalendar.getCalendarCode('modal-birth'),
-                birthOrder: orderRaw ? parseInt(orderRaw) : null,
-                generation: genRaw ? parseInt(genRaw) : null,
-                colorLabel: document.getElementById('modal-color').value,
-                remark: document.getElementById('modal-remark').value || null,
-                lunarDeathDate: document.getElementById('modal-lunar-death').value || null,
-                zi: document.getElementById('modal-zi').value || null,
-                hao: document.getElementById('modal-hao').value || null,
-                hui: document.getElementById('modal-hui').value || null,
-                graveLocation: document.getElementById('modal-grave').value || null,
-                spouseName: document.getElementById('modal-spouse-name').value || null,
-                spouseOriginFamily: document.getElementById('modal-spouse-origin').value || null
-            };
+            await submitOnce(this, async function () {
+                var orderRaw = document.getElementById('modal-order').value;
+                var genRaw = document.getElementById('modal-generation').value;
+                var bc = FT.birthCalendar.getSolar('modal-birth');
+                if (!bc.ok) { FT.toast(bc.message, 'warning'); return; }
+                var body = {
+                    id: node.id,
+                    version: node.version,
+                    name: document.getElementById('modal-name').value.trim(),
+                    gender: parseInt(document.getElementById('modal-gender').value),
+                    birthDate: bc.solar,
+                    birthCalendar: FT.birthCalendar.getCalendarCode('modal-birth'),
+                    birthOrder: orderRaw ? parseInt(orderRaw) : null,
+                    generation: genRaw ? parseInt(genRaw) : null,
+                    colorLabel: document.getElementById('modal-color').value,
+                    remark: document.getElementById('modal-remark').value || null,
+                    lunarDeathDate: document.getElementById('modal-lunar-death').value || null,
+                    zi: document.getElementById('modal-zi').value || null,
+                    hao: document.getElementById('modal-hao').value || null,
+                    hui: document.getElementById('modal-hui').value || null,
+                    graveLocation: document.getElementById('modal-grave').value || null,
+                    spouseName: document.getElementById('modal-spouse-name').value || null,
+                    spouseOriginFamily: document.getElementById('modal-spouse-origin').value || null
+                };
 
-            var res = await FT.api('/api/node', {method: 'PUT', body: JSON.stringify(body)});
-            if (res.code === 200) {
-                FT.closeModal();
-                await FT.loadTree();
-            } else {
-                FT.toast(res.message || '保存失败');
-            }
+                var res = await FT.api('/api/node', {method: 'PUT', body: JSON.stringify(body)});
+                if (res.code === 200) {
+                    FT.closeModal();
+                    await FT.loadTree();
+                } else {
+                    FT.toast(res.message || '保存失败');
+                }
+            });
         });
     }
 
@@ -321,27 +340,29 @@
 
         // 保存：仅更新排次发生变化的子女
         document.getElementById('bo-save').addEventListener('click', async function () {
-            var updates = [];
-            children.forEach(function (c) {
-                var input = document.querySelector('.bo-input[data-id="' + c.id + '"]');
-                var val = input && input.value !== '' ? parseInt(input.value) : null;
-                if (val !== c.birthOrder) {
-                    updates.push({id: c.id, birthOrder: val});
-                }
-            });
-            if (updates.length === 0) {
-                FT.closeModal();
-                return;
-            }
-            for (var i = 0; i < updates.length; i++) {
-                var res = await FT.api('/api/node', {method: 'PUT', body: JSON.stringify(updates[i])});
-                if (res.code !== 200) {
-                    FT.toast(res.message || '保存失败');
+            await submitOnce(this, async function () {
+                var updates = [];
+                children.forEach(function (c) {
+                    var input = document.querySelector('.bo-input[data-id="' + c.id + '"]');
+                    var val = input && input.value !== '' ? parseInt(input.value) : null;
+                    if (val !== c.birthOrder) {
+                        updates.push({id: c.id, version: c.version, birthOrder: val});
+                    }
+                });
+                if (updates.length === 0) {
+                    FT.closeModal();
                     return;
                 }
-            }
-            FT.closeModal();
-            await FT.loadTree();
+                for (var i = 0; i < updates.length; i++) {
+                    var res = await FT.api('/api/node', {method: 'PUT', body: JSON.stringify(updates[i])});
+                    if (res.code !== 200) {
+                        FT.toast(res.message || '保存失败');
+                        return;
+                    }
+                }
+                FT.closeModal();
+                await FT.loadTree();
+            });
         });
     }
 
@@ -567,6 +588,7 @@
                     bloodTag + badgeHtml + marriageDateHtml +
                     '</span>' +
                     '<button class="btn-sm js-divorce-btn" data-relation-id="' + FT.escapeAttr(sp.relationId) +
+                    '" data-version="' + FT.escapeAttr(sp.version) +
                     '" data-marriage="' + FT.escapeAttr(sp.marriageDate || '') +
                     '" data-divorce="' + FT.escapeAttr(sp.divorceDate || '') +
                     '" data-widowed="' + (sp.widowed ? '1' : '') +
@@ -623,6 +645,7 @@
             '<div class="detail-action-bar">' +
             markSelfHtml +
             '<button class="btn-sm js-death-btn" data-node-id="' + FT.escapeAttr(node.id) +
+            '" data-version="' + FT.escapeAttr(node.version) +
             '" data-death="' + FT.escapeAttr(node.deathDate || '') +
             '" data-name="' + FT.escapeAttr(node.name) + '">设置去世日期</button>' +
             '<button class="btn-cancel" data-close-modal>关闭</button></div>'
@@ -632,14 +655,15 @@
         document.querySelectorAll('.js-divorce-btn').forEach(function (btn) {
             btn.addEventListener('click', function () {
                 window._showDivorceModal(parseInt(btn.dataset.relationId, 10),
-                    btn.dataset.marriage, btn.dataset.divorce, btn.dataset.widowed, btn.dataset.name);
+                    parseInt(btn.dataset.version, 10), btn.dataset.marriage, btn.dataset.divorce,
+                    btn.dataset.widowed, btn.dataset.name);
             });
         });
         var deathBtn = document.querySelector('.js-death-btn');
         if (deathBtn) {
             deathBtn.addEventListener('click', function () {
                 window._showDeathModal(parseInt(deathBtn.dataset.nodeId, 10),
-                    deathBtn.dataset.death, deathBtn.dataset.name);
+                    parseInt(deathBtn.dataset.version, 10), deathBtn.dataset.death, deathBtn.dataset.name);
             });
         }
         var markSelfBtn = document.querySelector('.js-mark-self-btn');
@@ -1061,7 +1085,7 @@
     }
 
     // 去世日期设置模态框
-    window._showDeathModal = function (nodeId, currentDeathDate, nodeName) {
+    window._showDeathModal = function (nodeId, version, currentDeathDate, nodeName) {
         FT.showModal(
             '<h3>设置去世日期 - ' + FT.escapeHtml(nodeName) + '</h3>' +
             '<div class="form-group"><label>去世日期</label>' +
@@ -1073,38 +1097,43 @@
         );
 
         document.getElementById('death-save').addEventListener('click', async function () {
-            var deathDate = document.getElementById('death-date').value;
-            var res = await FT.api('/api/node', {
-                method: 'PUT',
-                body: JSON.stringify({id: nodeId, deathDate: deathDate})
-            });
-            if (res.code === 200) {
-                FT.closeModal();
-                await FT.loadTree();
-            } else {
-                FT.toast(res.message || '保存失败');
-            }
-        });
-
-        var clearBtn = document.getElementById('death-clear');
-        if (clearBtn) {
-            clearBtn.addEventListener('click', async function () {
+            await submitOnce(this, async function () {
+                var deathDate = document.getElementById('death-date').value;
                 var res = await FT.api('/api/node', {
                     method: 'PUT',
-                    body: JSON.stringify({id: nodeId, deathDate: ''})
+                    body: JSON.stringify({id: nodeId, version: version, deathDate: deathDate})
                 });
                 if (res.code === 200) {
                     FT.closeModal();
                     await FT.loadTree();
                 } else {
-                    FT.toast(res.message || '操作失败');
+                    FT.toast(res.message || '保存失败');
                 }
+            });
+        });
+
+        var clearBtn = document.getElementById('death-clear');
+        if (clearBtn) {
+            clearBtn.addEventListener('click', async function () {
+                await submitOnce(this, async function () {
+                    var res = await FT.api('/api/node', {
+                        method: 'PUT',
+                        body: JSON.stringify({id: nodeId, version: version, deathDate: ''})
+                    });
+                    if (res.code === 200) {
+                        FT.closeModal();
+                        await FT.loadTree();
+                    } else {
+                        FT.toast(res.message || '操作失败');
+                    }
+                });
             });
         }
     };
 
     // 婚姻设置模态框（结婚日期、离异日期均为非必填；支持离异/丧偶状态切换）
-    window._showDivorceModal = function (relationId, currentMarriageDate, currentDivorceDate, currentWidowed, spouseName) {
+    window._showDivorceModal = function (relationId, version, currentMarriageDate, currentDivorceDate,
+                                         currentWidowed, spouseName) {
         FT.showModal(
             '<h3>婚姻设置 - ' + FT.escapeHtml(spouseName) + '</h3>' +
             '<div class="form-group"><label>结婚日期（选填）</label>' +
@@ -1146,66 +1175,56 @@
             item.addEventListener('mouseleave', function () { this.style.background = ''; });
         });
 
+        async function saveRelation(button, payload) {
+            await submitOnce(button, async function () {
+                payload.id = relationId;
+                payload.version = version;
+                var res = await FT.api('/api/relation', {method: 'PUT', body: JSON.stringify(payload)});
+                if (res.code === 200) {
+                    FT.closeModal();
+                    await FT.loadTree();
+                } else {
+                    FT.toast(res.message || '保存失败');
+                }
+            });
+        }
+
         // 仅保存日期（不改变离异/丧偶状态）
         document.getElementById('date-only-save').addEventListener('click', async function () {
-            var marriageDate = document.getElementById('marriage-date').value || null;
-            var divorceDate = document.getElementById('divorce-date').value || null;
-            var res = await FT.api('/api/relation', {
-                method: 'PUT',
-                body: JSON.stringify({id: relationId, marriageDate: marriageDate, divorceDate: divorceDate})
+            await saveRelation(this, {
+                marriageDate: document.getElementById('marriage-date').value || null,
+                divorceDate: document.getElementById('divorce-date').value || null
             });
-            if (res.code === 200) {
-                FT.closeModal();
-                await FT.loadTree();
-            } else {
-                FT.toast(res.message || '保存失败');
-            }
         });
 
         // 标记离异：日期非必填，同时清除丧偶状态
         document.getElementById('divorce-save').addEventListener('click', async function () {
-            var marriageDate = document.getElementById('marriage-date').value || null;
-            var divorceDate = document.getElementById('divorce-date').value || null;
-            var res = await FT.api('/api/relation', {
-                method: 'PUT',
-                body: JSON.stringify({id: relationId, divorced: true, widowed: false, marriageDate: marriageDate, divorceDate: divorceDate})
+            await saveRelation(this, {
+                divorced: true,
+                widowed: false,
+                marriageDate: document.getElementById('marriage-date').value || null,
+                divorceDate: document.getElementById('divorce-date').value || null
             });
-            if (res.code === 200) {
-                FT.closeModal();
-                await FT.loadTree();
-            } else {
-                FT.toast(res.message || '操作失败');
-            }
         });
 
         // 标记丧偶：配偶一方去世，同时清除离异状态
         document.getElementById('widowed-save').addEventListener('click', async function () {
-            var marriageDate = document.getElementById('marriage-date').value || null;
-            var res = await FT.api('/api/relation', {
-                method: 'PUT',
-                body: JSON.stringify({id: relationId, widowed: true, divorced: false, marriageDate: marriageDate, divorceDate: null})
+            await saveRelation(this, {
+                widowed: true,
+                divorced: false,
+                marriageDate: document.getElementById('marriage-date').value || null,
+                divorceDate: null
             });
-            if (res.code === 200) {
-                FT.closeModal();
-                await FT.loadTree();
-            } else {
-                FT.toast(res.message || '操作失败');
-            }
         });
 
         // 恢复在婚：清除离异和丧偶标记，保留结婚日期
         document.getElementById('divorce-clear').addEventListener('click', async function () {
-            var marriageDate = document.getElementById('marriage-date').value || null;
-            var res = await FT.api('/api/relation', {
-                method: 'PUT',
-                body: JSON.stringify({id: relationId, divorced: false, widowed: false, marriageDate: marriageDate, divorceDate: null})
+            await saveRelation(this, {
+                divorced: false,
+                widowed: false,
+                marriageDate: document.getElementById('marriage-date').value || null,
+                divorceDate: null
             });
-            if (res.code === 200) {
-                FT.closeModal();
-                await FT.loadTree();
-            } else {
-                FT.toast(res.message || '操作失败');
-            }
         });
     };
 
@@ -1222,17 +1241,19 @@
         );
 
         document.getElementById('modal-submit').addEventListener('click', async function () {
-            var colorLabel = document.getElementById('modal-color').value;
-            var res = await FT.api('/api/node/color', {
-                method: 'PUT',
-                body: JSON.stringify({nodeIds: [nodeId], colorLabel: colorLabel})
+            await submitOnce(this, async function () {
+                var colorLabel = document.getElementById('modal-color').value;
+                var res = await FT.api('/api/node/color', {
+                    method: 'PUT',
+                    body: JSON.stringify({nodeIds: [nodeId], colorLabel: colorLabel})
+                });
+                if (res.code === 200) {
+                    FT.closeModal();
+                    await FT.loadTree();
+                } else {
+                    FT.toast(res.message || '操作失败');
+                }
             });
-            if (res.code === 200) {
-                FT.closeModal();
-                await FT.loadTree();
-            } else {
-                FT.toast(res.message || '操作失败');
-            }
         });
     }
 
@@ -1331,51 +1352,53 @@
 
         // 提交
         document.getElementById('adoption-submit').addEventListener('click', async function () {
-            var mode = document.getElementById('adoption-mode').value;
+            await submitOnce(this, async function () {
+                var mode = document.getElementById('adoption-mode').value;
 
-            if (mode === 'existing') {
-                if (!selectedId) { FT.toast('请选择一位成员', 'warning'); return; }
-                // from=养父母(nodeId), to=养子女(selectedId), type=3(ADOPTION)
-                var res = await FT.api('/api/relation', {
-                    method: 'POST',
-                    body: JSON.stringify({fromNodeId: nodeId, toNodeId: selectedId, relationType: 3})
-                });
-                if (res.code === 200) {
-                    FT.closeModal();
-                    await FT.loadTree();
+                if (mode === 'existing') {
+                    if (!selectedId) { FT.toast('请选择一位成员', 'warning'); return; }
+                    // from=养父母(nodeId), to=养子女(selectedId), type=3(ADOPTION)
+                    var res = await FT.api('/api/relation', {
+                        method: 'POST',
+                        body: JSON.stringify({fromNodeId: nodeId, toNodeId: selectedId, relationType: 3})
+                    });
+                    if (res.code === 200) {
+                        FT.closeModal();
+                        await FT.loadTree();
+                    } else {
+                        FT.toast(res.message || '操作失败');
+                    }
                 } else {
-                    FT.toast(res.message || '操作失败');
+                    var childName = document.getElementById('adoption-child-name').value.trim();
+                    if (!childName) { FT.toast('请输入养子女姓名', 'warning'); return; }
+                    var gender = parseInt(document.getElementById('adoption-child-gender').value);
+                    // 先创建新节点
+                    var createRes = await FT.api('/api/node', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            name: childName,
+                            gender: gender,
+                            parentNodeId: nodeId
+                        })
+                    });
+                    if (createRes.code !== 200) {
+                        FT.toast(createRes.message || '创建失败');
+                        return;
+                    }
+                    var childNodeId = createRes.data.nodeId;
+                    // 再建立收养关系（type=3）
+                    var relRes = await FT.api('/api/relation', {
+                        method: 'POST',
+                        body: JSON.stringify({fromNodeId: nodeId, toNodeId: childNodeId, relationType: 3})
+                    });
+                    if (relRes.code === 200) {
+                        FT.closeModal();
+                        await FT.loadTree();
+                    } else {
+                        FT.toast(relRes.message || '收养关系创建失败');
+                    }
                 }
-            } else {
-                var childName = document.getElementById('adoption-child-name').value.trim();
-                if (!childName) { FT.toast('请输入养子女姓名', 'warning'); return; }
-                var gender = parseInt(document.getElementById('adoption-child-gender').value);
-                // 先创建新节点
-                var createRes = await FT.api('/api/node', {
-                    method: 'POST',
-                    body: JSON.stringify({
-                        name: childName,
-                        gender: gender,
-                        parentNodeId: nodeId
-                    })
-                });
-                if (createRes.code !== 200) {
-                    FT.toast(createRes.message || '创建失败');
-                    return;
-                }
-                var childNodeId = createRes.data.nodeId;
-                // 再建立收养关系（type=3）
-                var relRes = await FT.api('/api/relation', {
-                    method: 'POST',
-                    body: JSON.stringify({fromNodeId: nodeId, toNodeId: childNodeId, relationType: 3})
-                });
-                if (relRes.code === 200) {
-                    FT.closeModal();
-                    await FT.loadTree();
-                } else {
-                    FT.toast(relRes.message || '收养关系创建失败');
-                }
-            }
+            });
         });
     }
 

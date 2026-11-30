@@ -1,6 +1,8 @@
 package com.mouhin.family.tree.application.service;
 
+import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.exception.BusinessException;
+import com.mouhin.family.tree.common.exception.ConflictException;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.entity.FamilyRelation;
 import com.mouhin.family.tree.domain.entity.FamilySnapshot;
@@ -14,6 +16,8 @@ import com.mouhin.family.tree.domain.repository.FamilyRelationRepository;
 import com.mouhin.family.tree.domain.repository.HistoryRepository;
 import com.mouhin.family.tree.domain.repository.SnapshotRepository;
 import com.mouhin.family.tree.domain.service.VersionControlDomainService;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -35,6 +39,8 @@ import java.util.*;
 public class VersionControlApplicationService {
 
     private static final Logger logger = LoggerFactory.getLogger(VersionControlApplicationService.class);
+    private static final JsonMapper objectMapper = JsonMapper.builder().build();
+    private static final int HISTORY_SCAN_LIMIT = 100;
 
     /**
      * 操作日志类型：节点版本回滚
@@ -52,6 +58,7 @@ public class VersionControlApplicationService {
     private final VersionControlDomainService versionControlDomainService;
     private final FamilyNodeApplicationService familyNodeApplicationService;
     private final FamilyUserNodeApplicationService familyUserNodeApplicationService;
+    private final FamilyNodeVisibilityApplicationService visibilityService;
     private final ApplicationEventPublisher eventPublisher;
 
     public VersionControlApplicationService(HistoryRepository historyRepository,
@@ -61,6 +68,7 @@ public class VersionControlApplicationService {
                                             VersionControlDomainService versionControlDomainService,
                                             FamilyNodeApplicationService familyNodeApplicationService,
                                             FamilyUserNodeApplicationService familyUserNodeApplicationService,
+                                            FamilyNodeVisibilityApplicationService visibilityService,
                                             ApplicationEventPublisher eventPublisher) {
         this.historyRepository = historyRepository;
         this.snapshotRepository = snapshotRepository;
@@ -69,6 +77,7 @@ public class VersionControlApplicationService {
         this.versionControlDomainService = versionControlDomainService;
         this.familyNodeApplicationService = familyNodeApplicationService;
         this.familyUserNodeApplicationService = familyUserNodeApplicationService;
+        this.visibilityService = visibilityService;
         this.eventPublisher = eventPublisher;
     }
 
@@ -101,6 +110,65 @@ public class VersionControlApplicationService {
      */
     public long countNodeHistory(Long nodeId, Long familyId) {
         return historyRepository.countNodeHistoryByNodeId(nodeId, familyId);
+    }
+
+    /**
+     * 校验关系历史可见性：先按当前关系裁决家族归属与两端节点；关系已删除时从历史 JSON 恢复两端。
+     *
+     * @param relationId 关系ID
+     * @param familyId   当前家族ID
+     * @param userId     当前用户ID
+     */
+    public void assertRelationHistoryVisible(Long relationId, Long familyId, Long userId) {
+        FamilyRelation relation = familyRelationRepository.findById(relationId);
+        if (relation != null) {
+            if (!Objects.equals(relation.getFamilyId(), familyId)) {
+                throw new BusinessException("无权访问该版本数据");
+            }
+            visibilityService.assertDetailVisible(familyId, userId, relation.getFromNodeId());
+            visibilityService.assertDetailVisible(familyId, userId, relation.getToNodeId());
+            return;
+        }
+        long total = historyRepository.countRelationHistoryByRelationId(relationId, familyId);
+        for (int offset = 0; offset < total; offset += HISTORY_SCAN_LIMIT) {
+            List<RelationHistory> histories = historyRepository.findRelationHistoryByRelationId(
+                    relationId, familyId, offset, HISTORY_SCAN_LIMIT);
+            if (histories.isEmpty()) {
+                throw new BusinessException("版本数据不完整，无法访问");
+            }
+            for (RelationHistory history : histories) {
+                if (!Objects.equals(history.getFamilyId(), familyId)) {
+                    throw new BusinessException("无权访问该版本数据");
+                }
+                String data = history.getAfterData() != null ? history.getAfterData() : history.getBeforeData();
+                assertHistoryEndpointsVisible(data, familyId, userId);
+            }
+        }
+        if (total == 0L) {
+            throw new BusinessException("版本数据不存在");
+        }
+    }
+
+    private void assertHistoryEndpointsVisible(String data, Long familyId, Long userId) {
+        if (data == null || data.isBlank()) {
+            throw new BusinessException("版本数据不完整，无法访问");
+        }
+        try {
+            JsonNode json = objectMapper.readTree(data);
+            JsonNode fromNode = json.get("fromNodeId");
+            JsonNode toNode = json.get("toNodeId");
+            if (fromNode == null || fromNode.isNull() || toNode == null || toNode.isNull()
+                    || !fromNode.canConvertToLong() || !toNode.canConvertToLong()) {
+                throw new BusinessException("版本数据不完整，无法访问");
+            }
+            visibilityService.assertDetailVisible(familyId, userId, fromNode.longValue());
+            visibilityService.assertDetailVisible(familyId, userId, toNode.longValue());
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            logger.warn("Failed to parse relation history endpoints: familyId={}", familyId, e);
+            throw new BusinessException("版本数据无法解析，无法访问");
+        }
     }
 
     /**
@@ -175,8 +243,8 @@ public class VersionControlApplicationService {
      * @param versionNumber2 版本号2
      * @return 差异Map（字段名 -> [旧值, 新值]）
      */
-    public Map<String, Object[]> compareRelationVersions(Long relationId, Integer versionNumber1, Integer versionNumber2,
-                                                          Long familyId) {
+    public Map<String, Object[]> compareRelationVersions(Long relationId, Integer versionNumber1,
+                                                          Integer versionNumber2, Long familyId, Long userId) {
         RelationHistory history1 = historyRepository.findRelationHistoryByVersion(relationId, versionNumber1);
         RelationHistory history2 = historyRepository.findRelationHistoryByVersion(relationId, versionNumber2);
 
@@ -192,6 +260,8 @@ public class VersionControlApplicationService {
 
         String beforeData = history1.getAfterData() != null ? history1.getAfterData() : history1.getBeforeData();
         String afterData = history2.getAfterData() != null ? history2.getAfterData() : history2.getBeforeData();
+        assertHistoryEndpointsVisible(beforeData, familyId, userId);
+        assertHistoryEndpointsVisible(afterData, familyId, userId);
 
         if (beforeData == null || afterData == null) {
             throw new BusinessException("版本数据不完整，无法对比");
@@ -240,7 +310,9 @@ public class VersionControlApplicationService {
         existing.restoreContentFrom(versionNode);
         existing.validateForUpdate();
         existing.setUpdateTime(LocalDateTime.now());
-        familyNodeRepository.update(existing);
+        if (familyNodeRepository.update(existing) == 0) {
+            throw new ConflictException(FamilyTreeConsts.OPTIMISTIC_LOCK_CONFLICT_MESSAGE);
+        }
 
         if (!Objects.equals(beforeNode.getGeneration(), existing.getGeneration())) {
             familyNodeApplicationService.syncGenerationCascade(familyId, nodeId, existing.getGeneration());

@@ -14,6 +14,7 @@ import org.springframework.mock.web.MockHttpSession;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -48,8 +49,10 @@ class FamilyStatusInterceptorTest {
         MockHttpServletRequest request = new MockHttpServletRequest(method, uri);
         MockHttpSession session = new MockHttpSession();
         session.setAttribute(FamilyTreeConsts.SESSION_FAMILY_ID, FAMILY_ID);
+        session.setAttribute(FamilyTreeConsts.SESSION_USER_ID, 7L);
         request.setSession(session);
         if (status != null) {
+            when(familyStatusGuardService.isMember(FAMILY_ID, 7L)).thenReturn(true);
             when(familyStatusGuardService.statusOf(FAMILY_ID)).thenReturn(status);
         }
         return request;
@@ -134,11 +137,25 @@ class FamilyStatusInterceptorTest {
             MockHttpServletRequest request = new MockHttpServletRequest(entry[0], entry[1]);
             MockHttpSession session = new MockHttpSession();
             session.setAttribute(FamilyTreeConsts.SESSION_FAMILY_ID, FAMILY_ID);
+            session.setAttribute(FamilyTreeConsts.SESSION_USER_ID, 7L);
             request.setSession(session);
 
             assertTrue(interceptor.preHandle(request, new MockHttpServletResponse(), new Object()),
                     entry[0] + " " + entry[1]);
         }
+        verify(familyStatusGuardService, never()).statusOf(any());
+    }
+
+    @Test
+    void removedMemberIsRejectedAndStaleFamilyContextIsCleared() throws Exception {
+        MockHttpServletRequest request = request("GET", "/api/tree", null);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        when(familyStatusGuardService.isMember(FAMILY_ID, 7L)).thenReturn(false);
+
+        assertFalse(interceptor.preHandle(request, response, new Object()));
+        assertEquals(403, response.getStatus());
+        assertTrue(response.getContentAsString().contains("您已不属于该家族"));
+        assertNull(request.getSession(false).getAttribute(FamilyTreeConsts.SESSION_FAMILY_ID));
         verify(familyStatusGuardService, never()).statusOf(any());
     }
 

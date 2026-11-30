@@ -45,6 +45,7 @@ public class FamilyNode {
     private String spouseName;
     private String spouseOriginFamily;
     private String biography;
+    private Integer version;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 
@@ -91,6 +92,7 @@ public class FamilyNode {
         copy.id = this.id;
         copy.userId = this.userId;
         copy.familyId = this.familyId;
+        copy.version = this.version;
         copy.createTime = this.createTime;
         copy.updateTime = this.updateTime;
         copy.restoreContentFrom(this);

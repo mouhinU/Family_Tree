@@ -49,9 +49,10 @@ public interface NotificationRepository {
     /**
      * 标记通知为已读
      *
-     * @param id 通知ID
+     * @param id     通知ID
+     * @param userId 当前用户ID，仅允许更新属于该用户的通知
      */
-    void markAsRead(Long id);
+    void markAsRead(Long id, Long userId);
 
     /**
      * 标记用户所有通知为已读

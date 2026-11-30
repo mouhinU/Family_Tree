@@ -11,19 +11,22 @@ import com.mouhin.family.tree.domain.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 
 /**
  * 短信验证码应用服务
  * <p>
  * 负责验证码的生成、下发与一次性校验，防重放口径见《Java开发手册》安全规约：
  * 有效时长 {@value SmsConsts#CODE_TTL_MINUTES} 分钟、重发间隔与手机号/IP 当日发送限量、
- * 校验失败上限；全部计数落 Redis（键带场景或自然日后缀，条目到期自动清零），INCR/SETNX 原子操作天然并发安全。
+ * 校验失败上限；全部计数落 Redis（键带场景或自然日后缀，条目到期自动清零），发送计数使用 INCR/SETNX，
+ * 一次性校验使用 Lua 脚本，均保证并发安全。
  * 发送通道由领域端口 {@link SmsGateway} 提供，未接入阿里云时验证码落入日志。
  *
  * @author Family-Tree
@@ -73,6 +76,48 @@ public class SmsCodeApplicationService {
      * 验证码生成使用密码学安全随机源（静态复用，禁止在方法体内新建）
      */
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
+    /**
+     * Lua 校验结果：验证码不存在或已过期
+     */
+    private static final long VERIFY_RESULT_EXPIRED = 0L;
+
+    /**
+     * Lua 校验结果：失败次数已达上限，验证码已作废
+     */
+    private static final long VERIFY_RESULT_EXHAUSTED = -1L;
+
+    /**
+     * Lua 校验结果：验证码不正确，失败次数已递增
+     */
+    private static final long VERIFY_RESULT_INCORRECT = -2L;
+
+    /**
+     * 一次性校验脚本：原子读取验证码、递增失败计数并在成功或超限时删除键。
+     * KEYS[1] 为验证码键，KEYS[2] 为失败计数键；ARGV 依次为待校验值、失败计数 TTL（秒）和失败上限。
+     */
+    private static final DefaultRedisScript<Long> VERIFY_CODE_SCRIPT = new DefaultRedisScript<>("""
+            local stored = redis.call('GET', KEYS[1])
+            if not stored then
+                return 0
+            end
+            local fails = tonumber(redis.call('GET', KEYS[2]) or '0')
+            if fails >= tonumber(ARGV[3]) then
+                redis.call('DEL', KEYS[1], KEYS[2])
+                return -1
+            end
+            if ARGV[1] ~= stored then
+                fails = fails + 1
+                if fails >= tonumber(ARGV[3]) then
+                    redis.call('DEL', KEYS[1], KEYS[2])
+                    return -1
+                end
+                redis.call('SET', KEYS[2], fails, 'EX', ARGV[2])
+                return -2
+            end
+            redis.call('DEL', KEYS[1], KEYS[2])
+            return 1
+            """, Long.class);
 
     /**
      * 6 位数字验证码取值区间下限
@@ -177,24 +222,19 @@ public class SmsCodeApplicationService {
     public void verifyCode(SmsSceneEnum scene, String phone, String code) {
         String codeKey = scopedKey(CODE_KEY_PREFIX, scene, phone);
         String failKey = scopedKey(FAIL_KEY_PREFIX, scene, phone);
-        String stored = stringRedisTemplate.opsForValue().get(codeKey);
-        if (stored == null) {
+        long failCounterTtlSeconds = Duration.ofMinutes(SmsConsts.CODE_TTL_MINUTES).toSeconds();
+        Long result = stringRedisTemplate.execute(VERIFY_CODE_SCRIPT, List.of(codeKey, failKey),
+                code == null ? "" : code.trim(), String.valueOf(failCounterTtlSeconds),
+                String.valueOf(SmsConsts.MAX_VERIFY_ATTEMPTS));
+        if (result == null || result == VERIFY_RESULT_EXPIRED) {
             throw new BusinessException("验证码已过期，请重新获取");
         }
-        if (getFailCount(failKey) >= SmsConsts.MAX_VERIFY_ATTEMPTS) {
-            stringRedisTemplate.delete(codeKey);
-            stringRedisTemplate.delete(failKey);
+        if (result == VERIFY_RESULT_EXHAUSTED) {
             throw new BusinessException("验证码输错次数过多，请重新获取");
         }
-        if (code == null || !stored.equals(code.trim())) {
-            Long fails = stringRedisTemplate.opsForValue().increment(failKey);
-            if (fails != null && fails == 1L) {
-                stringRedisTemplate.expire(failKey, Duration.ofMinutes(SmsConsts.CODE_TTL_MINUTES));
-            }
+        if (result == VERIFY_RESULT_INCORRECT) {
             throw new BusinessException("验证码不正确");
         }
-        stringRedisTemplate.delete(codeKey);
-        stringRedisTemplate.delete(failKey);
     }
 
     /**
@@ -262,16 +302,4 @@ public class SmsCodeApplicationService {
         }
     }
 
-    private int getFailCount(String failKey) {
-        String value = stringRedisTemplate.opsForValue().get(failKey);
-        if (value == null) {
-            return 0;
-        }
-        try {
-            return Integer.parseInt(value);
-        } catch (NumberFormatException e) {
-            logger.warn("Invalid sms fail count for key={}: {}", failKey, value);
-            return 0;
-        }
-    }
 }

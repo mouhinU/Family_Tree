@@ -6,7 +6,9 @@ import com.mouhin.family.tree.common.constant.OperationLogConsts;
 import com.mouhin.family.tree.common.enums.FamilyMemberRoleEnum;
 import com.mouhin.family.tree.common.enums.NodeLinkSourceEnum;
 import com.mouhin.family.tree.common.enums.NodeLinkTypeEnum;
+import com.mouhin.family.tree.common.exception.AccessDeniedException;
 import com.mouhin.family.tree.common.exception.BusinessException;
+import com.mouhin.family.tree.common.exception.ConflictException;
 import com.mouhin.family.tree.domain.entity.CrossFamilyLink;
 import com.mouhin.family.tree.domain.entity.FamilyMember;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
@@ -23,6 +25,7 @@ import com.mouhin.family.tree.domain.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
@@ -41,7 +45,7 @@ import java.util.regex.Pattern;
  *
  * <p>承载"标记为我"的绑定读写，并负责族谱节点与用户账号之间的一致性：
  * 在世节点开通账号（用户名优先取姓名、重名/脱敏兜底 fp_编号）时一并建立绑定并补建家族成员身份、节点改名同步绑定用户昵称、
- * 真人标记节点时回收重复的自动账号、删除节点时区分自动绑定（回收放行）与真人标记（拦截）。
+ * 已被其他账号绑定的节点拒绝再次标记、删除节点时区分自动绑定（回收放行）与真人标记（拦截）。
  * 自动账号靠 is_auto_account 标记识别，不再依赖用户名形态。
  * 另承载跨族方案的 ACCOUNT 通道：「标记为我」绑定/解绑发布领域事件，由监听器在事务提交后
  * 按账号全部跨族绑定自动同步 source=ACCOUNT 的跨族链接（{@link CrossFamilyLink}），候选链自动核销升级。</p>
@@ -58,6 +62,9 @@ public class FamilyUserNodeApplicationService {
      * 脱敏姓名特征字符（隐私保护把姓名部分替换为 * 或 ?），此类姓名不宜作登录用户名
      */
     private static final Pattern MASKED_NAME_PATTERN = Pattern.compile("[*?]");
+
+    private static final int NODE_ACCOUNT_COLLISION_SUFFIX_LENGTH = 12;
+    private static final int NODE_ACCOUNT_USERNAME_ATTEMPTS = 3;
 
     private final FamilyUserNodeRepository familyUserNodeRepository;
     private final FamilyNodeRepository familyNodeRepository;
@@ -88,6 +95,7 @@ public class FamilyUserNodeApplicationService {
      *
      * <p>用户名优先取节点姓名（重名/脱敏/超长时兜底 fp_{节点ID}），昵称取节点姓名，初始密码见
      * {@link AccountConsts#NODE_ACCOUNT_INITIAL_PASSWORD}，账号标记为自动账号。
+     * 并发写入导致的用户名唯一键冲突使用确定性的 fp_{节点ID} 重试一次；绑定冲突不触发账号重试。
      * 节点已绑定自动账号时直接复用（幂等，避免重复开通）；已被真人标记时不再自动开通，避免覆盖本人归属。</p>
      *
      * @param node 在世族谱节点
@@ -109,10 +117,18 @@ public class FamilyUserNodeApplicationService {
         }
 
         String username = resolveNodeAccountUsername(node.getName(), nodeId);
-        User existing = userRepository.findByUsername(username);
-        Long userId = existing != null ? existing.getId()
-                : userAuthApplicationService.provisionAccount(
-                        username, node.getName(), AccountConsts.NODE_ACCOUNT_INITIAL_PASSWORD);
+        Long userId;
+        try {
+            userId = userAuthApplicationService.provisionAccount(
+                    username, node.getName(), AccountConsts.NODE_ACCOUNT_INITIAL_PASSWORD);
+        } catch (DuplicateKeyException e) {
+            // 用户名预检查无法覆盖并发写入，仅在账号创建冲突时以节点ID兜底重试一次
+            String fallbackUsername = AccountConsts.NODE_ACCOUNT_USERNAME_PREFIX + nodeId;
+            logger.warn("Node account username collision, retrying with node-based username: nodeId={} username={}",
+                    nodeId, username);
+            userId = userAuthApplicationService.provisionAccount(
+                    fallbackUsername, node.getName(), AccountConsts.NODE_ACCOUNT_INITIAL_PASSWORD);
+        }
         bindProvisionedAccount(familyId, userId, nodeId);
         backfillProfileFromNode(userRepository.findById(userId), node);
         return userId;
@@ -152,7 +168,10 @@ public class FamilyUserNodeApplicationService {
     }
 
     /**
-     * 标记/取消标记当前用户在族谱中的位置
+     * 标记/取消标记当前用户在族谱中的位置。
+     *
+     * <p>目标节点已被其他账号绑定时拒绝标记，不覆盖绑定、不回收自动账号；
+     * 并发抢占由 (familyId, nodeId) 唯一约束兜底并返回冲突。</p>
      *
      * @param familyId 家族ID
      * @param userId   用户ID
@@ -162,6 +181,9 @@ public class FamilyUserNodeApplicationService {
     public void bindMyNode(Long familyId, Long userId, Long nodeId) {
         if (familyId == null) {
             throw new BusinessException("请先加入家族");
+        }
+        if (familyMemberRepository.findByFamilyIdAndUserId(familyId, userId) == null) {
+            throw new AccessDeniedException("您已不属于该家族");
         }
         FamilyUserNode existing = familyUserNodeRepository.findByFamilyIdAndUserId(familyId, userId);
 
@@ -178,9 +200,10 @@ public class FamilyUserNodeApplicationService {
         if (node == null || !Objects.equals(node.getFamilyId(), familyId)) {
             throw new BusinessException("节点不存在或不属于当前家族");
         }
-
-        // 真人标记节点时，回收该节点重复开通的自动账号（延续 V28 思路），避免一人两号
-        reclaimAutoAccountIfPresent(familyId, nodeId, userId);
+        FamilyUserNode nodeBinding = familyUserNodeRepository.findByFamilyIdAndNodeId(familyId, nodeId);
+        if (nodeBinding != null && !Objects.equals(nodeBinding.getUserId(), userId)) {
+            throw new ConflictException("该节点已被其他账号标记，请先由该账号解除标记");
+        }
 
         LocalDateTime now = LocalDateTime.now();
         if (existing == null) {
@@ -191,11 +214,19 @@ public class FamilyUserNodeApplicationService {
             binding.setCreateTime(now);
             binding.setUpdateTime(now);
             binding.validate();
-            familyUserNodeRepository.save(binding);
+            try {
+                familyUserNodeRepository.save(binding);
+            } catch (DuplicateKeyException e) {
+                throw new ConflictException("节点或账号绑定发生冲突，请刷新后重试");
+            }
         } else if (!existing.isBoundTo(nodeId)) {
             existing.setNodeId(nodeId);
             existing.setUpdateTime(now);
-            familyUserNodeRepository.update(existing);
+            try {
+                familyUserNodeRepository.update(existing);
+            } catch (DuplicateKeyException e) {
+                throw new ConflictException("节点或账号绑定发生冲突，请刷新后重试");
+            }
         }
         backfillProfileFromNode(userRepository.findById(userId), node);
         eventPublisher.publishEvent(UserNodeBoundEvent.of(familyId, userId, nodeId));
@@ -269,25 +300,26 @@ public class FamilyUserNodeApplicationService {
     }
 
     /**
-     * 为自动开通的账号建立节点绑定，按 (家族,用户) 幂等
+     * 为自动开通的账号建立节点绑定。
      *
-     * <p>节点已被其他用户（真人）绑定时不再自动绑定，避免覆盖本人归属。</p>
+     * <p>节点或账号已被其他绑定占用时拒绝写入；并发冲突由数据库唯一约束兜底，
+     * 不能静默改绑或把真人账号加入家族。</p>
      */
     private void bindProvisionedAccount(Long familyId, Long userId, Long nodeId) {
-        ensureFamilyMember(familyId, userId);
-        LocalDateTime now = LocalDateTime.now();
+        FamilyUserNode byNode = familyUserNodeRepository.findByFamilyIdAndNodeId(familyId, nodeId);
+        if (byNode != null) {
+            throw new BusinessException("该节点已绑定账号，请刷新后重试");
+        }
         FamilyUserNode byUser = familyUserNodeRepository.findByFamilyIdAndUserId(familyId, userId);
         if (byUser != null) {
-            if (!byUser.isBoundTo(nodeId)) {
-                byUser.setNodeId(nodeId);
-                byUser.setUpdateTime(now);
-                familyUserNodeRepository.update(byUser);
+            if (byUser.isBoundTo(nodeId)) {
+                return;
             }
-            return;
+            throw new BusinessException("该自动账号已绑定其他节点，不能重复绑定");
         }
-        if (familyUserNodeRepository.findByFamilyIdAndNodeId(familyId, nodeId) != null) {
-            return;
-        }
+
+        ensureFamilyMember(familyId, userId);
+        LocalDateTime now = LocalDateTime.now();
         FamilyUserNode binding = new FamilyUserNode();
         binding.setFamilyId(familyId);
         binding.setUserId(userId);
@@ -295,7 +327,11 @@ public class FamilyUserNodeApplicationService {
         binding.setCreateTime(now);
         binding.setUpdateTime(now);
         binding.validate();
-        familyUserNodeRepository.save(binding);
+        try {
+            familyUserNodeRepository.save(binding);
+        } catch (DuplicateKeyException e) {
+            throw new ConflictException("该节点或账号已被绑定，请刷新后重试");
+        }
     }
 
     /**
@@ -373,26 +409,6 @@ public class FamilyUserNodeApplicationService {
         user.setUpdateTime(LocalDateTime.now());
         userRepository.update(user);
         logger.info("Backfilled user profile from bound node: userId={} nodeId={}", user.getId(), node.getId());
-    }
-
-    /**
-     * 回收节点上重复开通的自动账号（解除绑定并删除账号）
-     *
-     * @param excludeUserId 标记发起人ID，其自身即自动账号时不回收（保护"自动账号本人绑定"情形）
-     */
-    private void reclaimAutoAccountIfPresent(Long familyId, Long nodeId, Long excludeUserId) {
-        FamilyUserNode binding = familyUserNodeRepository.findByFamilyIdAndNodeId(familyId, nodeId);
-        if (binding == null || Objects.equals(binding.getUserId(), excludeUserId)) {
-            return;
-        }
-        if (!isAutoAccountForNode(binding, nodeId)) {
-            return;
-        }
-        familyUserNodeRepository.removeByFamilyIdAndUserId(familyId, binding.getUserId());
-        removeMemberIfPresent(familyId, binding.getUserId());
-        userRepository.deleteById(binding.getUserId());
-        logger.info("Reclaimed auto-provisioned account on real-user binding: familyId={} nodeId={} userId={}",
-                familyId, nodeId, binding.getUserId());
     }
 
     /**
@@ -551,16 +567,31 @@ public class FamilyUserNodeApplicationService {
     private String resolveNodeAccountUsername(String nodeName, Long nodeId) {
         String fallbackUsername = AccountConsts.NODE_ACCOUNT_USERNAME_PREFIX + nodeId;
         if (nodeName == null) {
-            return fallbackUsername;
+            return resolveFallbackUsername(fallbackUsername);
         }
         String name = nodeName.trim();
         if (name.isEmpty() || name.length() > FamilyTreeConsts.MAX_NAME_LENGTH
                 || MASKED_NAME_PATTERN.matcher(name).find()) {
-            return fallbackUsername;
+            return resolveFallbackUsername(fallbackUsername);
         }
         if (userRepository.findByUsername(name) != null) {
-            return fallbackUsername;
+            return resolveFallbackUsername(fallbackUsername);
         }
         return name;
+    }
+
+    private String resolveFallbackUsername(String fallbackUsername) {
+        if (userRepository.findByUsername(fallbackUsername) == null) {
+            return fallbackUsername;
+        }
+        for (int attempt = 0; attempt < NODE_ACCOUNT_USERNAME_ATTEMPTS; attempt++) {
+            String suffix = UUID.randomUUID().toString().replace("-", "")
+                    .substring(0, NODE_ACCOUNT_COLLISION_SUFFIX_LENGTH);
+            String candidate = fallbackUsername + "_" + suffix;
+            if (userRepository.findByUsername(candidate) == null) {
+                return candidate;
+            }
+        }
+        throw new BusinessException("自动账号用户名冲突，请稍后重试");
     }
 }

@@ -117,6 +117,20 @@ public class ForumRepositoryImpl implements ForumRepository {
     }
 
     @Override
+    public boolean existsImageReference(Long familyId, String imageUrl) {
+        LambdaQueryWrapper<ForumTopicDO> topicWrapper = new LambdaQueryWrapper<>();
+        topicWrapper.eq(ForumTopicDO::getFamilyId, familyId)
+                .apply("LOCATE({0}, content) > 0", imageUrl);
+        if (topicMapper.selectCount(topicWrapper) > 0) {
+            return true;
+        }
+        LambdaQueryWrapper<ForumReplyDO> replyWrapper = new LambdaQueryWrapper<>();
+        replyWrapper.eq(ForumReplyDO::getFamilyId, familyId)
+                .apply("LOCATE({0}, content) > 0", imageUrl);
+        return replyMapper.selectCount(replyWrapper) > 0;
+    }
+
+    @Override
     public void removeReplyById(Long id) {
         replyMapper.deleteById(id);
     }

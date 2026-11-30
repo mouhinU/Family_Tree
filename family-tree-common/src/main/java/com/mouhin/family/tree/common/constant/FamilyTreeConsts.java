@@ -61,6 +61,12 @@ public final class FamilyTreeConsts {
      */
     public static final int DEFAULT_PAGE_SIZE = 50;
 
+    /**
+     * 乐观锁冲突提示
+     */
+    public static final String OPTIMISTIC_LOCK_CONFLICT_MESSAGE = "数据已被他人修改，请刷新后重试";
+    public static final String OPTIMISTIC_LOCK_VERSION_REQUIRED_MESSAGE = "缺少数据版本号，请刷新后重试";
+
     private FamilyTreeConsts() {
     }
 }

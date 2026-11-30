@@ -69,7 +69,8 @@ class MenuControllerTest {
         when(menuApplicationService.listCurrentMenus(null)).thenThrow(new BusinessException("请先登录"));
 
         mockMvc.perform(get("/api/menu/current"))
-                .andExpect(status().isOk())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400))
                 .andExpect(jsonPath("$.message").value("请先登录"));
         verify(menuApplicationService).listCurrentMenus(null);
     }

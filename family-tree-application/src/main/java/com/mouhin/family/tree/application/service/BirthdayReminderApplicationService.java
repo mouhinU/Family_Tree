@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * 生日提醒应用服务
@@ -23,22 +24,29 @@ public class BirthdayReminderApplicationService {
 
     private final FamilyNodeRepository familyNodeRepository;
     private final BirthdayReminderDomainService birthdayReminderDomainService;
+    private final FamilyNodeVisibilityApplicationService visibilityService;
 
     public BirthdayReminderApplicationService(FamilyNodeRepository familyNodeRepository,
-                                              BirthdayReminderDomainService birthdayReminderDomainService) {
+                                              BirthdayReminderDomainService birthdayReminderDomainService,
+                                              FamilyNodeVisibilityApplicationService visibilityService) {
         this.familyNodeRepository = familyNodeRepository;
         this.birthdayReminderDomainService = birthdayReminderDomainService;
+        this.visibilityService = visibilityService;
     }
 
     /**
      * 获取未来 N 天内过生日的在世成员列表
      *
      * @param familyId 家族ID
+     * @param userId   当前用户ID
      * @param days     提前天数（含今天）
      * @return 生日提醒列表
      */
-    public List<BirthdayReminderVO> getUpcoming(Long familyId, int days) {
-        List<FamilyNode> nodes = familyNodeRepository.findByFamilyId(familyId);
+    public List<BirthdayReminderVO> getUpcoming(Long familyId, Long userId, int days) {
+        Set<Long> visibleNodeIds = visibilityService.resolveDetailVisibleNodeIds(familyId, userId);
+        List<FamilyNode> nodes = familyNodeRepository.findByFamilyId(familyId).stream()
+                .filter(node -> visibleNodeIds == null || visibleNodeIds.contains(node.getId()))
+                .toList();
         List<BirthdayReminderDomainService.BirthdayInfo> infos =
                 birthdayReminderDomainService.calculateUpcoming(nodes, days);
 

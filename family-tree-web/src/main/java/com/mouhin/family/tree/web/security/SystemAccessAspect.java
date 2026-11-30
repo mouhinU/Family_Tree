@@ -2,14 +2,18 @@ package com.mouhin.family.tree.web.security;
 
 import com.mouhin.family.tree.application.service.PlatformAdminApplicationService;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
-import com.mouhin.family.tree.common.exception.BusinessException;
+import com.mouhin.family.tree.common.exception.AccessDeniedException;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
+import org.springframework.beans.factory.annotation.Value;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+
+import java.security.MessageDigest;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -18,7 +22,8 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  * 平台管理员端点切面：统一执行 {@link RequireSystemAdmin} 声明的身份裁决。
  *
  * <p>裁决完全在服务端进行，前端隐藏入口只用于体验优化，不构成安全边界。
- * 未登录或缺席白名单均抛出 {@link BusinessException}，由全局异常处理器统一转化返回。</p>
+ * 未登录或缺席白名单均抛出 {@link AccessDeniedException}，由全局异常处理器统一转化返回。
+ * 指标端点可额外使用独立 Bearer Token，其他平台端点不得启用该通道。</p>
  *
  * @author Family-Tree
  * @date 2026-11-15
@@ -33,11 +38,15 @@ public class SystemAccessAspect {
      * 会话缺失（未登录）时的统一提示
      */
     private static final String NO_SESSION_MESSAGE = "未登录";
+    private static final String BEARER_PREFIX = "Bearer ";
 
     private final PlatformAdminApplicationService platformAdminService;
+    private final byte[] metricsToken;
 
-    public SystemAccessAspect(PlatformAdminApplicationService platformAdminService) {
+    public SystemAccessAspect(PlatformAdminApplicationService platformAdminService,
+                              @Value("${family-tree.monitoring.scrape-token:}") String metricsToken) {
         this.platformAdminService = platformAdminService;
+        this.metricsToken = metricsToken.getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /**
@@ -51,15 +60,33 @@ public class SystemAccessAspect {
     @Around("@annotation(requireSystemAdmin)")
     public Object checkSystemAdmin(ProceedingJoinPoint joinPoint,
                                    RequireSystemAdmin requireSystemAdmin) throws Throwable {
+        if (requireSystemAdmin.allowMetricsToken() && validMetricsToken()) {
+            return joinPoint.proceed();
+        }
         Long userId = currentUserId();
         if (userId == null) {
-            throw new BusinessException(NO_SESSION_MESSAGE);
+            throw new AccessDeniedException(NO_SESSION_MESSAGE);
         }
         if (!platformAdminService.isPlatformAdmin(userId)) {
             logger.warn("Blocked platform admin endpoint for userId: {}", userId);
-            throw new BusinessException("无系统管理权限");
+            throw new AccessDeniedException("无系统管理权限");
         }
         return joinPoint.proceed();
+    }
+
+    private boolean validMetricsToken() {
+        RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
+        if (!(attributes instanceof ServletRequestAttributes servletAttributes)) {
+            return false;
+        }
+        HttpServletRequest request = servletAttributes.getRequest();
+        String authorization = request.getHeader("Authorization");
+        if (authorization == null || !authorization.startsWith(BEARER_PREFIX)) {
+            return false;
+        }
+        byte[] supplied = authorization.substring(BEARER_PREFIX.length())
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return metricsToken.length >= 32 && MessageDigest.isEqual(metricsToken, supplied);
     }
 
     /**

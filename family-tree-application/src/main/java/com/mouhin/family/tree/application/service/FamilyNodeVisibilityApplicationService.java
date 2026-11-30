@@ -1,6 +1,6 @@
 package com.mouhin.family.tree.application.service;
 
-import com.mouhin.family.tree.common.exception.BusinessException;
+import com.mouhin.family.tree.common.exception.AccessDeniedException;
 import com.mouhin.family.tree.domain.entity.FamilyMember;
 import com.mouhin.family.tree.domain.entity.FamilyRelation;
 import com.mouhin.family.tree.domain.entity.FamilyUserNode;
@@ -152,7 +152,7 @@ public class FamilyNodeVisibilityApplicationService {
         }
         if (nodeId == null || !scope.contains(nodeId)) {
             logger.debug("Detail access denied: familyId={} userId={} nodeId={}", familyId, userId, nodeId);
-            throw new BusinessException(DENY_MESSAGE);
+            throw new AccessDeniedException(DENY_MESSAGE);
         }
     }
 
@@ -174,7 +174,7 @@ public class FamilyNodeVisibilityApplicationService {
         }
         if (nodeId == null || !scope.contains(nodeId)) {
             logger.debug("Node operation denied: familyId={} userId={} nodeId={}", familyId, userId, nodeId);
-            throw new BusinessException(OPERATE_DENY_MESSAGE);
+            throw new AccessDeniedException(OPERATE_DENY_MESSAGE);
         }
     }
 
@@ -191,12 +191,12 @@ public class FamilyNodeVisibilityApplicationService {
             return;
         }
         if (nodeIds == null) {
-            throw new BusinessException(OPERATE_DENY_MESSAGE);
+            throw new AccessDeniedException(OPERATE_DENY_MESSAGE);
         }
         for (Long nodeId : nodeIds) {
             if (nodeId == null || !scope.contains(nodeId)) {
                 logger.debug("Node operation denied: familyId={} userId={} nodeId={}", familyId, userId, nodeId);
-                throw new BusinessException(OPERATE_DENY_MESSAGE);
+                throw new AccessDeniedException(OPERATE_DENY_MESSAGE);
             }
         }
     }
@@ -210,7 +210,7 @@ public class FamilyNodeVisibilityApplicationService {
     public void assertManager(Long familyId, Long userId) {
         if (!isManager(familyId, userId)) {
             logger.debug("Manager-only operation denied: familyId={} userId={}", familyId, userId);
-            throw new BusinessException(MANAGER_ONLY_MESSAGE);
+            throw new AccessDeniedException(MANAGER_ONLY_MESSAGE);
         }
     }
 

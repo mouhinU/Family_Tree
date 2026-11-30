@@ -6,6 +6,7 @@ import com.mouhin.family.tree.common.dto.NodeCreateDTO;
 import com.mouhin.family.tree.common.enums.ColorLabelEnum;
 import com.mouhin.family.tree.common.enums.RelationTypeEnum;
 import com.mouhin.family.tree.common.exception.BusinessException;
+import com.mouhin.family.tree.common.exception.ConflictException;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.entity.FamilyRelation;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
@@ -15,6 +16,7 @@ import com.mouhin.family.tree.domain.service.FamilyNodeDomainService;
 import com.mouhin.family.tree.domain.event.FamilyTreeUpdatedEvent;
 import com.mouhin.family.tree.domain.service.RelationValidationDomainService;
 import com.mouhin.family.tree.domain.service.VersionControlDomainService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -87,6 +89,15 @@ class FamilyNodeApplicationServiceTest {
 
     @InjectMocks
     private FamilyNodeApplicationService familyNodeApplicationService;
+
+    @BeforeEach
+    void setUp() {
+        lenient().when(familyNodeRepository.update(any(FamilyNode.class))).thenAnswer(invocation -> {
+            FamilyNode updated = invocation.getArgument(0);
+            updated.setVersion(updated.getVersion() == null ? 1 : updated.getVersion() + 1);
+            return 1;
+        });
+    }
 
     // ========== 数据构造辅助 ==========
 
@@ -212,6 +223,37 @@ class FamilyNodeApplicationServiceTest {
     }
 
     @Test
+    void updateNode_nullVersion_isRejectedBeforeRepositoryAccess() {
+        FamilyNodeDTO dto = new FamilyNodeDTO();
+        dto.setId(1L);
+        dto.setName("蒙祖");
+
+        ConflictException exception = assertThrows(ConflictException.class, () ->
+                familyNodeApplicationService.updateNode(FAMILY_ID, USER_ID, "testUser", "127.0.0.1", dto));
+
+        assertEquals(FamilyTreeConsts.OPTIMISTIC_LOCK_VERSION_REQUIRED_MESSAGE, exception.getMessage());
+        verifyNoInteractions(familyNodeRepository, eventPublisher);
+    }
+
+    @Test
+    void updateNode_staleVersion_throwsWithoutPublishingEvents() {
+        FamilyNode existingNode = node(1L, "蒙祖", 1);
+        existingNode.setVersion(4);
+        when(familyNodeRepository.findById(1L)).thenReturn(existingNode);
+        when(familyNodeRepository.update(any(FamilyNode.class))).thenReturn(0);
+        FamilyNodeDTO dto = new FamilyNodeDTO();
+        dto.setId(1L);
+        dto.setVersion(3);
+        dto.setName("蒙祖");
+
+        ConflictException exception = assertThrows(ConflictException.class, () ->
+                familyNodeApplicationService.updateNode(FAMILY_ID, USER_ID, "testUser", "127.0.0.1", dto));
+
+        assertEquals(FamilyTreeConsts.OPTIMISTIC_LOCK_CONFLICT_MESSAGE, exception.getMessage());
+        verify(eventPublisher, never()).publishEvent(any(FamilyTreeUpdatedEvent.class));
+    }
+
+    @Test
     void updateNode_changeGeneration_syncsDescendants() {
         // 准备：节点 1 世代从 1 改为 2
         FamilyNode existingNode = node(1L, "蒙祖", 1);
@@ -234,6 +276,7 @@ class FamilyNodeApplicationServiceTest {
         // 执行：更新世代
         FamilyNodeDTO dto = new FamilyNodeDTO();
         dto.setId(1L);
+        dto.setVersion(0);
         dto.setGeneration(2);
         familyNodeApplicationService.updateNode(FAMILY_ID, USER_ID, "testUser", "127.0.0.1", dto);
 
@@ -297,6 +340,7 @@ class FamilyNodeApplicationServiceTest {
 
         FamilyNodeDTO dto = new FamilyNodeDTO();
         dto.setId(7L);
+        dto.setVersion(0);
         dto.setName("蒙二");
         familyNodeApplicationService.updateNode(FAMILY_ID, USER_ID, "testUser", "127.0.0.1", dto);
 
@@ -310,6 +354,7 @@ class FamilyNodeApplicationServiceTest {
 
         FamilyNodeDTO dto = new FamilyNodeDTO();
         dto.setId(7L);
+        dto.setVersion(0);
         dto.setRemark("新增备注");
         familyNodeApplicationService.updateNode(FAMILY_ID, USER_ID, "testUser", "127.0.0.1", dto);
 
@@ -373,6 +418,7 @@ class FamilyNodeApplicationServiceTest {
         // 回归电池等旧调用方只提交出生日期、不带历法字段：已记录的历法不能被抹掉
         FamilyNodeDTO dto = new FamilyNodeDTO();
         dto.setId(7L);
+        dto.setVersion(0);
         dto.setBirthDate("1999-06-01");
         familyNodeApplicationService.updateNode(FAMILY_ID, USER_ID, "testUser", "127.0.0.1", dto);
 
@@ -389,6 +435,7 @@ class FamilyNodeApplicationServiceTest {
 
         FamilyNodeDTO dto = new FamilyNodeDTO();
         dto.setId(7L);
+        dto.setVersion(0);
         dto.setBirthDate("1999-01-01");
         dto.setBirthCalendar(2);
         familyNodeApplicationService.updateNode(FAMILY_ID, USER_ID, "testUser", "127.0.0.1", dto);
@@ -405,6 +452,7 @@ class FamilyNodeApplicationServiceTest {
 
         FamilyNodeDTO dto = new FamilyNodeDTO();
         dto.setId(7L);
+        dto.setVersion(0);
         dto.setBirthDate("");
         familyNodeApplicationService.updateNode(FAMILY_ID, USER_ID, "testUser", "127.0.0.1", dto);
 
@@ -419,6 +467,7 @@ class FamilyNodeApplicationServiceTest {
 
         FamilyNodeDTO dto = new FamilyNodeDTO();
         dto.setId(7L);
+        dto.setVersion(0);
         dto.setBirthDate("1999-01-01");
         dto.setBirthCalendar(5);
 

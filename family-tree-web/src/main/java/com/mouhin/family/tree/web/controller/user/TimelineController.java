@@ -1,10 +1,13 @@
 package com.mouhin.family.tree.web.controller.user;
 
 import com.mouhin.family.tree.application.service.TimelineApplicationService;
+import com.mouhin.family.tree.application.service.FamilyNodeVisibilityApplicationService;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.PageResult;
 import com.mouhin.family.tree.common.result.Result;
 import com.mouhin.family.tree.domain.entity.TimelineEvent;
+import com.mouhin.family.tree.domain.entity.FamilyRelation;
+import com.mouhin.family.tree.domain.repository.FamilyRelationRepository;
 import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.web.security.RequireFamilyManager;
 import jakarta.servlet.http.HttpSession;
@@ -20,6 +23,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 家族动态时间线控制器
@@ -34,9 +39,15 @@ public class TimelineController extends BaseController {
     private static final Logger logger = LoggerFactory.getLogger(TimelineController.class);
 
     private final TimelineApplicationService timelineApplicationService;
+    private final FamilyNodeVisibilityApplicationService visibilityService;
+    private final FamilyRelationRepository familyRelationRepository;
 
-    public TimelineController(TimelineApplicationService timelineApplicationService) {
+    public TimelineController(TimelineApplicationService timelineApplicationService,
+                              FamilyNodeVisibilityApplicationService visibilityService,
+                              FamilyRelationRepository familyRelationRepository) {
         this.timelineApplicationService = timelineApplicationService;
+        this.visibilityService = visibilityService;
+        this.familyRelationRepository = familyRelationRepository;
     }
 
     /**
@@ -57,6 +68,10 @@ public class TimelineController extends BaseController {
             @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE_SIZE) int size,
             HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
+        Long userId = getCurrentUserId(session);
+        Set<Long> visibleNodeIds = visibilityService.resolveDetailVisibleNodeIds(familyId, userId);
+        Map<Long, FamilyRelation> relationMap = familyRelationRepository.findByFamilyId(familyId).stream()
+                .collect(Collectors.toMap(FamilyRelation::getId, relation -> relation));
 
         List<TimelineEvent> events;
         if (eventType != null && !eventType.isBlank()) {
@@ -72,9 +87,14 @@ public class TimelineController extends BaseController {
                     .toList();
         }
 
+        // 节点事件按可见节点过滤；关系事件要求关系仍存在且两端均可见
+        List<TimelineEvent> visibleEvents = events.stream()
+                .filter(event -> isEventVisible(event, visibleNodeIds, relationMap))
+                .toList();
+
         // 转换为前端格式
-        List<Map<String, Object>> eventMaps = new ArrayList<>(events.size());
-        for (TimelineEvent event : events) {
+        List<Map<String, Object>> eventMaps = new ArrayList<>(visibleEvents.size());
+        for (TimelineEvent event : visibleEvents) {
             Map<String, Object> map = new HashMap<>(8);
             map.put("date", event.getEventDate() != null ? event.getEventDate().toString() : "");
             map.put("type", event.getEventType());
@@ -102,6 +122,19 @@ public class TimelineController extends BaseController {
 
         PageResult<Map<String, Object>> pageResult = new PageResult<>(pageRecords, total, page, size);
         return Result.success(pageResult);
+    }
+
+    private boolean isEventVisible(TimelineEvent event, Set<Long> visibleNodeIds,
+                                   Map<Long, FamilyRelation> relationMap) {
+        if (visibleNodeIds == null) {
+            return true;
+        }
+        if (event.getRelationId() != null) {
+            FamilyRelation relation = relationMap.get(event.getRelationId());
+            return relation != null && visibleNodeIds.contains(relation.getFromNodeId())
+                    && visibleNodeIds.contains(relation.getToNodeId());
+        }
+        return event.getNodeId() != null && visibleNodeIds.contains(event.getNodeId());
     }
 
     /**

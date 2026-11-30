@@ -20,7 +20,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import javax.imageio.ImageIO;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,12 +31,14 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -53,7 +58,7 @@ class PhotoControllerTest {
     private static final long USER_ID = 100L;
     private static final long PHOTO_ID = 55L;
 
-    private static final byte[] JPEG_BYTES = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 1, 2, 3, 4};
+    private static final byte[] JPEG_BYTES = createJpeg();
 
     @TempDir
     Path tempDir;
@@ -81,6 +86,25 @@ class PhotoControllerTest {
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertEquals("image/jpeg", response.getHeaders().getContentType().toString());
         assertEquals(JPEG_BYTES.length, ((byte[]) response.getBody()).length);
+    }
+
+    @Test
+    void getPhoto_invisibleNodeTag_forbiddenWithoutReadingBytes() throws IOException {
+        String fileName = photoStorage.store(FAMILY_ID, USER_ID, image());
+        doThrow(new BusinessException("无权查看该照片")).when(photoApplicationService)
+                .assertPhotoFileVisible(FAMILY_ID, USER_ID, photoStorage.urlOf(FAMILY_ID, fileName));
+
+        ResponseEntity<?> response = photoController.getPhoto(FAMILY_ID, fileName, session(FAMILY_ID));
+
+        assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
+        assertNull(response.getBody());
+    }
+
+    @Test
+    void addTag_declaresOperateNodeGuard() throws Exception {
+        assertNotNull(PhotoController.class.getMethod("addTag", Long.class,
+                com.mouhin.family.tree.common.dto.PhotoTagDTO.class, jakarta.servlet.http.HttpSession.class)
+                .getAnnotation(com.mouhin.family.tree.web.security.RequireNodeAccess.class));
     }
 
     @Test
@@ -185,7 +209,7 @@ class PhotoControllerTest {
         Path saved = tempDir.resolve(FAMILY_ID + "/" + fileName);
         PhotoVO removed = new PhotoVO();
         removed.setPhotoUrl(photoStorage.urlOf(FAMILY_ID, fileName));
-        when(photoApplicationService.removePhoto(PHOTO_ID, USER_ID)).thenReturn(removed);
+        when(photoApplicationService.removePhoto(FAMILY_ID, PHOTO_ID, USER_ID)).thenReturn(removed);
 
         Result<Void> result = photoController.removePhoto(PHOTO_ID, session(FAMILY_ID));
 
@@ -203,6 +227,17 @@ class PhotoControllerTest {
             session.setAttribute(FamilyTreeConsts.SESSION_FAMILY_ID, familyId);
         }
         return session;
+    }
+
+    private static byte[] createJpeg() {
+        try {
+            BufferedImage image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            ImageIO.write(image, "jpg", output);
+            return output.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private MockMultipartFile image() {

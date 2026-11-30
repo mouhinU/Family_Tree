@@ -2,6 +2,7 @@ package com.mouhin.family.tree.web.controller.user;
 
 import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.application.service.AnniversaryApplicationService;
+import com.mouhin.family.tree.application.service.FamilyNodeVisibilityApplicationService;
 import com.mouhin.family.tree.common.dto.AnniversaryDTO;
 import com.mouhin.family.tree.common.dto.AnniversaryVO;
 import com.mouhin.family.tree.common.result.Result;
@@ -24,9 +25,12 @@ import java.util.Map;
 public class AnniversaryController extends BaseController {
 
     private final AnniversaryApplicationService anniversaryApplicationService;
+    private final FamilyNodeVisibilityApplicationService visibilityService;
 
-    public AnniversaryController(AnniversaryApplicationService anniversaryApplicationService) {
+    public AnniversaryController(AnniversaryApplicationService anniversaryApplicationService,
+                                 FamilyNodeVisibilityApplicationService visibilityService) {
         this.anniversaryApplicationService = anniversaryApplicationService;
+        this.visibilityService = visibilityService;
     }
 
     /**
@@ -47,6 +51,9 @@ public class AnniversaryController extends BaseController {
                                                          HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
+        if (dto.getNodeId() != null) {
+            visibilityService.assertOperableNode(familyId, userId, dto.getNodeId());
+        }
         Long id = anniversaryApplicationService.createAnniversary(familyId, userId, dto);
         Map<String, Object> data = new HashMap<>(4);
         data.put("id", id);
@@ -62,6 +69,9 @@ public class AnniversaryController extends BaseController {
                                           HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
+        if (dto.getNodeId() != null) {
+            visibilityService.assertOperableNode(familyId, userId, dto.getNodeId());
+        }
         anniversaryApplicationService.updateAnniversary(familyId, id, userId, dto);
         return Result.success();
     }

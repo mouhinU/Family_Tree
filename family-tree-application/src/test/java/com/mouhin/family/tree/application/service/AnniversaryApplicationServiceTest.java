@@ -8,6 +8,7 @@ import com.mouhin.family.tree.domain.entity.FamilyAnniversary;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.repository.AnniversaryRepository;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -18,6 +19,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -47,8 +49,16 @@ class AnniversaryApplicationServiceTest {
     @Mock
     private FamilyNodeRepository familyNodeRepository;
 
+    @Mock
+    private FamilyNodeVisibilityApplicationService visibilityService;
+
     @InjectMocks
     private AnniversaryApplicationService anniversaryApplicationService;
+
+    @BeforeEach
+    void setUp() {
+        lenient().when(visibilityService.resolveDetailVisibleNodeIds(FAMILY_ID, USER_ID)).thenReturn(null);
+    }
 
     // ========== 新增纪念日 ==========
 
@@ -172,6 +182,23 @@ class AnniversaryApplicationServiceTest {
         assertTrue(result.get(0).getOwn());
         assertFalse(result.get(1).getOwn());
         assertEquals(AnniversaryCategoryEnum.WEDDING.getDescription(), result.get(0).getCategoryDesc());
+    }
+
+    @Test
+    void listAnniversaries_keepsFamilyLevelAndVisibleNodeOnly() {
+        FamilyAnniversary familyLevel = buildAnniversary(3L, USER_ID, LocalDate.now().plusDays(1));
+        familyLevel.setNodeId(null);
+        FamilyAnniversary hidden = buildAnniversary(2L, OTHER_USER_ID, LocalDate.now());
+        hidden.setNodeId(99L);
+        when(anniversaryRepository.findByFamilyId(FAMILY_ID))
+                .thenReturn(List.of(buildAnniversary(1L, USER_ID, LocalDate.now()), familyLevel, hidden));
+        when(visibilityService.resolveDetailVisibleNodeIds(FAMILY_ID, USER_ID)).thenReturn(Set.of(NODE_ID));
+
+        List<AnniversaryVO> result = anniversaryApplicationService.listAnniversaries(FAMILY_ID, USER_ID);
+
+        assertEquals(2, result.size());
+        assertTrue(result.stream().anyMatch(item -> item.getId().equals(3L)));
+        assertTrue(result.stream().noneMatch(item -> item.getId().equals(2L)));
     }
 
     // ========== 更新纪念日 ==========

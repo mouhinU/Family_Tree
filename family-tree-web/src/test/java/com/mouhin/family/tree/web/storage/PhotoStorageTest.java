@@ -6,13 +6,18 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.web.MockMultipartFile;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.List;
 import java.util.stream.Stream;
+import java.util.zip.CRC32;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -34,6 +39,8 @@ class PhotoStorageTest {
 
     private static final byte[] JPEG_MAGIC = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0};
     private static final byte[] PNG_MAGIC = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+    private static final byte[] WEBP_1X1 = Base64.getDecoder().decode(
+            "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA");
     private static final String UUID_PATTERN = "100_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 
     @TempDir
@@ -118,13 +125,65 @@ class PhotoStorageTest {
     }
 
     @Test
-    void store_acceptsRealWebp() throws IOException {
-        byte[] webp = ("RIFF----WEBPVP8 ").getBytes(StandardCharsets.US_ASCII);
+    void store_rejectsUnsupportedWebpWhenImageIoHasNoReader() throws IOException {
+        BusinessException ex = assertThrows(BusinessException.class, () ->
+                photoStorage.store(FAMILY_ID, USER_ID, image("image/webp", WEBP_1X1)));
 
-        String fileName = photoStorage.store(FAMILY_ID, USER_ID, image("image/webp", webp));
+        assertEquals("当前运行环境不支持 WebP，请转换为 JPG/PNG/GIF 后上传", ex.getMessage());
+        assertFalse(hasRegularFile(tempDir.resolve(String.valueOf(FAMILY_ID))));
+    }
 
-        assertTrue(fileName.endsWith(".webp"));
-        assertEquals(webp.length, Files.size(tempDir.resolve(FAMILY_ID + "/" + fileName)));
+    @Test
+    void store_acceptsRealGif() throws IOException {
+        String fileName = photoStorage.store(FAMILY_ID, USER_ID, image("image/gif", imageBytes("gif")));
+
+        assertTrue(fileName.endsWith(".gif"));
+        assertTrue(hasRegularFile(tempDir.resolve(String.valueOf(FAMILY_ID))));
+    }
+
+    @Test
+    void store_rejectsTruncatedImageHeader() {
+        byte[] truncated = Arrays.copyOf(pngBytes(), PNG_MAGIC.length);
+
+        BusinessException ex = assertThrows(BusinessException.class, () ->
+                photoStorage.store(FAMILY_ID, USER_ID, image("image/png", truncated)));
+
+        assertEquals("图片文件损坏或格式不支持", ex.getMessage());
+    }
+
+    @Test
+    void store_rejectsImageExceedingPixelLimitWithoutDecodingOrWriting() throws IOException {
+        byte[] oversizedPixels = pngWithDimensions(5001, 4001);
+
+        BusinessException ex = assertThrows(BusinessException.class, () ->
+                photoStorage.store(FAMILY_ID, USER_ID, image("image/png", oversizedPixels)));
+
+        assertEquals("图片像素尺寸超过2000万上限", ex.getMessage());
+        assertFalse(hasRegularFile(tempDir.resolve(String.valueOf(FAMILY_ID))));
+    }
+
+    @Test
+    void store_rejectsFileOverSizeLimitBeforeReading() throws IOException {
+        MockMultipartFile file = new MockMultipartFile("file", "large.png", "image/png", new byte[1]) {
+            @Override
+            public long getSize() {
+                return PhotoStorage.MAX_IMAGE_BYTES + 1;
+            }
+        };
+
+        BusinessException ex = assertThrows(BusinessException.class, () ->
+                photoStorage.store(FAMILY_ID, USER_ID, file));
+
+        assertEquals("图片大小不能超过5MB", ex.getMessage());
+        assertFalse(hasRegularFile(tempDir.resolve(String.valueOf(FAMILY_ID))));
+    }
+
+    @Test
+    void store_rejectsEmptyFile() {
+        BusinessException ex = assertThrows(BusinessException.class, () ->
+                photoStorage.store(FAMILY_ID, USER_ID, image("image/png", new byte[0])));
+
+        assertEquals("请选择图片文件", ex.getMessage());
     }
 
     @Test
@@ -217,17 +276,47 @@ class PhotoStorageTest {
     }
 
     private byte[] jpegBytes() {
-        return concat(JPEG_MAGIC, "fake-jpeg-payload".getBytes(StandardCharsets.UTF_8));
+        return imageBytes("jpeg");
     }
 
     private byte[] pngBytes() {
-        return concat(PNG_MAGIC, "fake-png-payload".getBytes(StandardCharsets.UTF_8));
+        return imageBytes("png");
     }
 
-    private byte[] concat(byte[] head, byte[] tail) {
-        byte[] all = Arrays.copyOf(head, head.length + tail.length);
-        System.arraycopy(tail, 0, all, head.length, tail.length);
-        return all;
+    private byte[] imageBytes(String format) {
+        try {
+            BufferedImage source = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            if (!ImageIO.write(source, format, output)) {
+                throw new IllegalStateException("缺少图片写入器: " + format);
+            }
+            return output.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException("无法生成测试图片", e);
+        }
+    }
+
+    /**
+     * 修改真实 PNG 的 IHDR 尺寸并重算 CRC，用于构造可通过图片头解析的超限样本。
+     */
+    private byte[] pngWithDimensions(int width, int height) {
+        byte[] content = pngBytes();
+        content[16] = (byte) (width >>> 24);
+        content[17] = (byte) (width >>> 16);
+        content[18] = (byte) (width >>> 8);
+        content[19] = (byte) width;
+        content[20] = (byte) (height >>> 24);
+        content[21] = (byte) (height >>> 16);
+        content[22] = (byte) (height >>> 8);
+        content[23] = (byte) height;
+        CRC32 crc = new CRC32();
+        crc.update(content, 12, 17);
+        int checksum = (int) crc.getValue();
+        content[29] = (byte) (checksum >>> 24);
+        content[30] = (byte) (checksum >>> 16);
+        content[31] = (byte) (checksum >>> 8);
+        content[32] = (byte) checksum;
+        return content;
     }
 
     private void assertStartsWith(byte[] expected, byte[] actual) {

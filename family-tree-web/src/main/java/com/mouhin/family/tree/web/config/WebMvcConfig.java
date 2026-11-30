@@ -2,10 +2,13 @@ package com.mouhin.family.tree.web.config;
 
 import com.mouhin.family.tree.web.filter.CsrfFilter;
 import com.mouhin.family.tree.web.filter.SecurityHeadersFilter;
+import com.mouhin.family.tree.web.filter.SessionWriteGateFilter;
+import com.mouhin.family.tree.web.filter.SessionWriteReleaseFilter;
 import com.mouhin.family.tree.web.interceptor.FamilyStatusInterceptor;
 import com.mouhin.family.tree.web.interceptor.LoginInterceptor;
 import com.mouhin.family.tree.web.interceptor.RateLimitInterceptor;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -76,6 +79,25 @@ public class WebMvcConfig implements WebMvcConfigurer {
     public FilterRegistrationBean<CsrfFilter> csrfFilter() {
         FilterRegistrationBean<CsrfFilter> bean = new FilterRegistrationBean<>(new CsrfFilter());
         bean.setOrder(2);
+        return bean;
+    }
+
+    @Bean
+    public FilterRegistrationBean<SessionWriteReleaseFilter> sessionWriteReleaseFilter(
+            StringRedisTemplate redisTemplate) {
+        FilterRegistrationBean<SessionWriteReleaseFilter> bean = new FilterRegistrationBean<>(
+                new SessionWriteReleaseFilter(redisTemplate));
+        bean.setOrder(SessionWriteReleaseFilter.order());
+        bean.addUrlPatterns("/api/*");
+        return bean;
+    }
+
+    @Bean
+    public FilterRegistrationBean<SessionWriteGateFilter> sessionWriteGateFilter(StringRedisTemplate redisTemplate) {
+        FilterRegistrationBean<SessionWriteGateFilter> bean = new FilterRegistrationBean<>(
+                new SessionWriteGateFilter(redisTemplate));
+        bean.setOrder(SessionWriteGateFilter.order());
+        bean.addUrlPatterns("/api/*");
         return bean;
     }
 }

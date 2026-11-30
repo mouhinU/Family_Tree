@@ -64,14 +64,14 @@ public class FamilyNodeController extends BaseController {
 
     @PutMapping
     @RequireNodeAccess(node = "#dto.id", action = NodeAccessActionEnum.OPERATE)
-    public Result<Void> update(@RequestBody FamilyNodeDTO dto, HttpSession session,
-                               HttpServletRequest request) {
+    public Result<FamilyNodeDTO> update(@RequestBody FamilyNodeDTO dto, HttpSession session,
+                                        HttpServletRequest request) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
         String username = (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME);
         String ipAddress = getClientIp(request);
-        familyNodeService.updateNode(familyId, userId, username, ipAddress, dto);
-        return Result.success();
+        FamilyNodeDTO updated = familyNodeService.updateNode(familyId, userId, username, ipAddress, dto);
+        return Result.success(updated);
     }
 
     @DeleteMapping("/{nodeId}")

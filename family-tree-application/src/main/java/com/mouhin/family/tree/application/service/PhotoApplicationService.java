@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -34,14 +35,20 @@ public class PhotoApplicationService {
 
     private final FamilyPhotoRepository familyPhotoRepository;
     private final FamilyNodeRepository familyNodeRepository;
+    private final FamilyNodeVisibilityApplicationService visibilityService;
     private final ApplicationEventPublisher eventPublisher;
+    private final ForumApplicationService forumApplicationService;
 
     public PhotoApplicationService(FamilyPhotoRepository familyPhotoRepository,
                                    FamilyNodeRepository familyNodeRepository,
-                                   ApplicationEventPublisher eventPublisher) {
+                                   FamilyNodeVisibilityApplicationService visibilityService,
+                                   ApplicationEventPublisher eventPublisher,
+                                   ForumApplicationService forumApplicationService) {
         this.familyPhotoRepository = familyPhotoRepository;
         this.familyNodeRepository = familyNodeRepository;
+        this.visibilityService = visibilityService;
         this.eventPublisher = eventPublisher;
+        this.forumApplicationService = forumApplicationService;
     }
 
     /**
@@ -76,10 +83,44 @@ public class PhotoApplicationService {
      * @return 照片列表
      */
     public List<PhotoVO> listPhotos(Long familyId, Long currentUserId) {
+        Set<Long> visibleNodeIds = visibilityService.resolveDetailVisibleNodeIds(familyId, currentUserId);
         List<FamilyPhoto> photos = familyPhotoRepository.findByFamilyId(familyId);
         return photos.stream()
-                .map(photo -> toPhotoVO(photo, currentUserId))
+                .filter(photo -> isPhotoVisible(photo, visibleNodeIds))
+                .map(photo -> toPhotoVO(photo, currentUserId, visibleNodeIds))
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * 校验照片文件是否允许当前用户读取，未关联节点或至少一个标记节点可见时放行
+     *
+     * @param familyId  家族ID
+     * @param userId    当前用户ID
+     * @param photoUrl 文件访问地址
+     */
+    public void assertPhotoFileVisible(Long familyId, Long userId, String photoUrl) {
+        FamilyPhoto photo = familyPhotoRepository.findByFamilyId(familyId).stream()
+                .filter(item -> Objects.equals(item.getPhotoUrl(), photoUrl))
+                .findFirst()
+                .orElse(null);
+        if (photo == null) {
+            if (forumApplicationService.isImageReferenced(familyId, photoUrl)) {
+                return;
+            }
+            throw new BusinessException("照片不存在");
+        }
+        Set<Long> visibleNodeIds = visibilityService.resolveDetailVisibleNodeIds(familyId, userId);
+        if (!isPhotoVisible(photo, visibleNodeIds)) {
+            throw new BusinessException("无权查看该照片");
+        }
+    }
+
+    private boolean isPhotoVisible(FamilyPhoto photo, Set<Long> visibleNodeIds) {
+        if (visibleNodeIds == null) {
+            return true;
+        }
+        List<PhotoTag> tags = familyPhotoRepository.findTagsByPhotoId(photo.getId());
+        return tags.isEmpty() || tags.stream().anyMatch(tag -> visibleNodeIds.contains(tag.getNodeId()));
     }
 
     /**
@@ -90,9 +131,9 @@ public class PhotoApplicationService {
      * @return 被删除的照片信息（含 photo_url，供调用方清理磁盘文件）
      */
     @Transactional(rollbackFor = Exception.class)
-    public PhotoVO removePhoto(Long photoId, Long userId) {
+    public PhotoVO removePhoto(Long familyId, Long photoId, Long userId) {
         FamilyPhoto photo = familyPhotoRepository.findById(photoId);
-        if (photo == null) {
+        if (photo == null || !Objects.equals(photo.getFamilyId(), familyId)) {
             throw new BusinessException("照片不存在");
         }
         if (!photo.isUploader(userId)) {
@@ -129,6 +170,7 @@ public class PhotoApplicationService {
         if (node == null || !Objects.equals(node.getFamilyId(), familyId)) {
             throw new BusinessException("标记的人物不存在");
         }
+        visibilityService.assertOperableNode(familyId, userId, node.getId());
         if (familyPhotoRepository.existsTag(photoId, dto.getNodeId())) {
             throw new BusinessException("该人物已被标记");
         }
@@ -168,6 +210,10 @@ public class PhotoApplicationService {
     }
 
     private PhotoVO toPhotoVO(FamilyPhoto photo, Long currentUserId) {
+        return toPhotoVO(photo, currentUserId, null);
+    }
+
+    private PhotoVO toPhotoVO(FamilyPhoto photo, Long currentUserId, Set<Long> visibleNodeIds) {
         PhotoVO vo = new PhotoVO();
         vo.setId(photo.getId());
         vo.setUserId(photo.getUserId());
@@ -178,7 +224,10 @@ public class PhotoApplicationService {
         vo.setCreateTime(photo.getCreateTime());
         vo.setOwn(Objects.equals(photo.getUserId(), currentUserId));
         List<PhotoTag> tags = familyPhotoRepository.findTagsByPhotoId(photo.getId());
-        vo.setTags(tags.stream().map(this::toTagVO).collect(Collectors.toList()));
+        vo.setTags(tags.stream()
+                .filter(tag -> visibleNodeIds == null || visibleNodeIds.contains(tag.getNodeId()))
+                .map(this::toTagVO)
+                .collect(Collectors.toList()));
         return vo;
     }
 

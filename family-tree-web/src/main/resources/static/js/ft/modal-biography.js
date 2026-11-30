@@ -17,6 +17,7 @@
         var res = await FT.api('/api/biography/' + nodeId);
         if (res.code !== 200) { FT.toast(res.message || '加载失败'); return; }
         var biography = (res.data && res.data.biography) || '';
+        var nodeVersion = res.data && res.data.version;
 
         var html = '<h3 style="margin-bottom:10px;">' + FT.escapeHtml(nodeName) + ' 的传记</h3>' +
             '<div class="forum-editor-bar">' +
@@ -63,7 +64,10 @@
             var content = document.getElementById('bio-editor').innerHTML.trim();
             var saveRes = await FT.api('/api/biography/' + nodeId, {
                 method: 'PUT',
-                body: JSON.stringify({biography: content === '<br>' ? '' : content})
+                body: JSON.stringify({
+                    biography: content === '<br>' ? '' : content,
+                    version: nodeVersion
+                })
             });
             if (saveRes.code === 200) {
                 FT.toast('传记已保存', 'success');

@@ -5,6 +5,7 @@ import com.mouhin.family.tree.application.service.FamilyApplicationService;
 import com.mouhin.family.tree.application.service.FamilySettingApplicationService;
 import com.mouhin.family.tree.application.service.FamilyUserNodeApplicationService;
 import com.mouhin.family.tree.application.service.PlatformAdminApplicationService;
+import com.mouhin.family.tree.application.service.RegistrationApplicationService;
 import com.mouhin.family.tree.application.service.SmsCodeApplicationService;
 import com.mouhin.family.tree.application.service.UserAuthApplicationService;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
@@ -29,6 +30,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * 认证控制器
@@ -48,6 +50,7 @@ public class AuthController extends BaseController {
     private final FamilySettingApplicationService familySettingService;
     private final PlatformAdminApplicationService platformAdminService;
     private final SmsCodeApplicationService smsCodeService;
+    private final RegistrationApplicationService registrationApplicationService;
     private final ApplicationEventPublisher eventPublisher;
 
     public AuthController(UserAuthApplicationService userService, FamilyApplicationService familyService,
@@ -55,6 +58,7 @@ public class AuthController extends BaseController {
                           FamilySettingApplicationService familySettingService,
                           PlatformAdminApplicationService platformAdminService,
                           SmsCodeApplicationService smsCodeService,
+                          RegistrationApplicationService registrationApplicationService,
                           ApplicationEventPublisher eventPublisher) {
         this.userService = userService;
         this.familyService = familyService;
@@ -62,6 +66,7 @@ public class AuthController extends BaseController {
         this.familySettingService = familySettingService;
         this.platformAdminService = platformAdminService;
         this.smsCodeService = smsCodeService;
+        this.registrationApplicationService = registrationApplicationService;
         this.eventPublisher = eventPublisher;
     }
 
@@ -106,15 +111,10 @@ public class AuthController extends BaseController {
             maxRequests = LoginSecurityConsts.LOGIN_IP_MAX_LONG_ATTEMPTS, message = "注册过于频繁，请稍后再试")
     @PostMapping("/register")
     public Result<Map<String, Object>> register(@Valid @RequestBody RegisterDTO dto, HttpServletRequest request) {
-        Long userId = userService.register(dto);
+        Long userId = registrationApplicationService.registerWithOptionalInvite(dto);
         String ip = getClientIp(request);
-
-        // 注册时填写了邀请码 → 自动加入对应家族
         Long familyId = null;
         if (dto.getInviteCode() != null && !dto.getInviteCode().isBlank()) {
-            FamilyJoinDTO joinDTO = new FamilyJoinDTO();
-            joinDTO.setInviteCode(dto.getInviteCode().trim());
-            familyService.joinFamily(userId, joinDTO);
             FamilyDTO family = familyService.getCurrentFamily(userId);
             if (family != null) {
                 familyId = family.getId();
@@ -268,12 +268,18 @@ public class AuthController extends BaseController {
         if (userId == null) {
             return Result.fail(401, "未登录");
         }
-        // 每次请求刷新 CSRF Token，保持 token 新鲜（防止服务端重启后 token 失效）
         String csrfToken = CsrfFilter.generateToken(session);
 
         // 返回家族信息
         FamilyDTO family = familyService.getCurrentFamily(userId);
         Long familyId = family != null ? family.getId() : null;
+        if (!Objects.equals(session.getAttribute(FamilyTreeConsts.SESSION_FAMILY_ID), familyId)) {
+            if (familyId == null) {
+                session.removeAttribute(FamilyTreeConsts.SESSION_FAMILY_ID);
+            } else {
+                session.setAttribute(FamilyTreeConsts.SESSION_FAMILY_ID, familyId);
+            }
+        }
 
         // 一次查询获取用户所有信息
         UserProfileDTO profile = userService.getUserProfile(userId);

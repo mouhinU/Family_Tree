@@ -1,11 +1,14 @@
 package com.mouhin.family.tree.application.service;
 
+import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.BiographyUpdateDTO;
 import com.mouhin.family.tree.common.exception.BusinessException;
+import com.mouhin.family.tree.common.exception.ConflictException;
 import com.mouhin.family.tree.common.util.HtmlSanitizeUtils;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.event.OperationPerformedEvent;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -41,6 +44,11 @@ class BiographyApplicationServiceTest {
 
     @InjectMocks
     private BiographyApplicationService biographyApplicationService;
+
+    @BeforeEach
+    void setUp() {
+        lenient().when(familyNodeRepository.update(any(FamilyNode.class))).thenReturn(1);
+    }
 
     // ========== 查询传记 ==========
 
@@ -80,6 +88,15 @@ class BiographyApplicationServiceTest {
                 biographyApplicationService.getBiography(FAMILY_ID, NODE_ID));
     }
 
+    @Test
+    void getNodeVersion_returnsCurrentVersion() {
+        FamilyNode node = buildNode(null);
+        node.setVersion(6);
+        when(familyNodeRepository.findById(NODE_ID)).thenReturn(node);
+
+        assertEquals(6, biographyApplicationService.getNodeVersion(FAMILY_ID, NODE_ID));
+    }
+
     // ========== 更新传记 ==========
 
     @Test
@@ -88,6 +105,7 @@ class BiographyApplicationServiceTest {
         when(familyNodeRepository.findById(NODE_ID)).thenReturn(node);
 
         BiographyUpdateDTO dto = new BiographyUpdateDTO();
+        dto.setVersion(0);
         dto.setBiography("<p>新的生平故事</p>");
 
         biographyApplicationService.updateBiography(FAMILY_ID, NODE_ID, USER_ID, "测试用户", dto);
@@ -115,6 +133,7 @@ class BiographyApplicationServiceTest {
         when(familyNodeRepository.findById(NODE_ID)).thenReturn(node);
 
         BiographyUpdateDTO dto = new BiographyUpdateDTO();
+        dto.setVersion(0);
         dto.setBiography("<p>正文</p><script>alert(1)</script>");
 
         biographyApplicationService.updateBiography(FAMILY_ID, NODE_ID, USER_ID, "测试用户", dto);
@@ -132,6 +151,7 @@ class BiographyApplicationServiceTest {
         when(familyNodeRepository.findById(NODE_ID)).thenReturn(node);
 
         BiographyUpdateDTO dto = new BiographyUpdateDTO();
+        dto.setVersion(0);
         dto.setBiography("   ");
 
         biographyApplicationService.updateBiography(FAMILY_ID, NODE_ID, USER_ID, "测试用户", dto);
@@ -142,11 +162,40 @@ class BiographyApplicationServiceTest {
     }
 
     @Test
+    void updateBiography_versionConflict_doesNotPublishEvent() {
+        FamilyNode node = buildNode(null);
+        when(familyNodeRepository.findById(NODE_ID)).thenReturn(node);
+        when(familyNodeRepository.update(any(FamilyNode.class))).thenReturn(0);
+        BiographyUpdateDTO dto = new BiographyUpdateDTO();
+        dto.setVersion(0);
+        dto.setBiography("<p>并发修改</p>");
+
+        ConflictException exception = assertThrows(ConflictException.class, () ->
+                biographyApplicationService.updateBiography(FAMILY_ID, NODE_ID, USER_ID, "测试用户", dto));
+
+        assertEquals(FamilyTreeConsts.OPTIMISTIC_LOCK_CONFLICT_MESSAGE, exception.getMessage());
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    void updateBiography_nullVersion_isRejectedBeforeRepositoryAccess() {
+        BiographyUpdateDTO dto = new BiographyUpdateDTO();
+        dto.setBiography("<p>并发修改</p>");
+
+        ConflictException exception = assertThrows(ConflictException.class, () ->
+                biographyApplicationService.updateBiography(FAMILY_ID, NODE_ID, USER_ID, "测试用户", dto));
+
+        assertEquals(FamilyTreeConsts.OPTIMISTIC_LOCK_VERSION_REQUIRED_MESSAGE, exception.getMessage());
+        verifyNoInteractions(familyNodeRepository, eventPublisher);
+    }
+
+    @Test
     void updateBiography_tooLong_throws() {
         FamilyNode node = buildNode(null);
         when(familyNodeRepository.findById(NODE_ID)).thenReturn(node);
 
         BiographyUpdateDTO dto = new BiographyUpdateDTO();
+        dto.setVersion(0);
         dto.setBiography("a".repeat(HtmlSanitizeUtils.MAX_RICH_TEXT_LENGTH + 1));
 
         assertThrows(BusinessException.class, () ->
@@ -162,6 +211,7 @@ class BiographyApplicationServiceTest {
         node.setFamilyId(FAMILY_ID);
         node.setName("张三");
         node.setBiography(biography);
+        node.setVersion(0);
         return node;
     }
 }

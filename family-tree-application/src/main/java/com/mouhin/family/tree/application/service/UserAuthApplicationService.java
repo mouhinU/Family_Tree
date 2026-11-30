@@ -22,6 +22,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.bcrypt.BCrypt;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
@@ -127,7 +128,8 @@ public class UserAuthApplicationService {
      * @param initialPassword 初始密码明文
      * @return 新用户ID
      */
-    @Transactional(rollbackFor = Exception.class)
+    // 用户名唯一键冲突后需回滚到保存点，避免污染调用方的账号—成员—绑定事务。
+    @Transactional(propagation = Propagation.NESTED, rollbackFor = Exception.class)
     public Long provisionAccount(String username, String nickname, String initialPassword) {
         if (username == null || username.isBlank()) {
             throw new BusinessException("用户名不能为空");

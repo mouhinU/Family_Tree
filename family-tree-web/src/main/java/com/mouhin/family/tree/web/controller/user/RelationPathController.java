@@ -2,6 +2,7 @@ package com.mouhin.family.tree.web.controller.user;
 
 import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.application.service.FamilyNodeApplicationService;
+import com.mouhin.family.tree.application.service.FamilyNodeVisibilityApplicationService;
 import com.mouhin.family.tree.application.service.FamilyRelationApplicationService;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.result.Result;
@@ -34,13 +35,16 @@ public class RelationPathController extends BaseController {
 
     private final FamilyRelationApplicationService familyRelationService;
     private final FamilyNodeApplicationService familyNodeService;
+    private final FamilyNodeVisibilityApplicationService visibilityService;
     private final ApplicationEventPublisher eventPublisher;
 
     public RelationPathController(FamilyRelationApplicationService familyRelationService,
                                   FamilyNodeApplicationService familyNodeService,
+                                  FamilyNodeVisibilityApplicationService visibilityService,
                                   ApplicationEventPublisher eventPublisher) {
         this.familyRelationService = familyRelationService;
         this.familyNodeService = familyNodeService;
+        this.visibilityService = visibilityService;
         this.eventPublisher = eventPublisher;
     }
 
@@ -57,9 +61,12 @@ public class RelationPathController extends BaseController {
             HttpSession session,
             HttpServletRequest request) {
         Long familyId = getCurrentFamilyId(session);
+        Long userId = getCurrentUserId(session);
+        visibilityService.assertDetailVisible(familyId, userId, fromNodeId);
+        visibilityService.assertDetailVisible(familyId, userId, toNodeId);
 
-        // 获取所有关系
-        var allRelations = familyRelationService.listAllRelations(familyId);
+        // 仅使用两端节点均可见的关系构建邻接表，BFS 不会经过不可见节点
+        var allRelations = familyRelationService.listAllRelations(familyId, userId);
 
         // 构建邻接表
         Map<Long, List<long[]>> adjacency = new HashMap<>();
@@ -145,7 +152,6 @@ public class RelationPathController extends BaseController {
         result.put("pathLength", path.size());
         result.put("path", pathDetails);
 
-        Long userId = getCurrentUserId(session);
         String username = (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME);
         String fromName = nameMap.getOrDefault(fromNodeId, "未知");
         String toName = nameMap.getOrDefault(toNodeId, "未知");

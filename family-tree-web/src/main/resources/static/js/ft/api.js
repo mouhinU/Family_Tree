@@ -92,9 +92,22 @@
             throw new Error('unauthorized');
         }
         if (res.status === 403) {
-            FT.toast('安全校验失败，页面将刷新', 'warning');
-            window.location.href = '/login.html';
-            throw new Error('csrf.invalid');
+            var forbiddenMessage = '无权执行该操作';
+            try {
+                var forbiddenBody = await res.clone().json();
+                if (forbiddenBody && forbiddenBody.message) {
+                    forbiddenMessage = forbiddenBody.message;
+                }
+            } catch (parseErr) {
+                // 非 JSON 响应按权限拒绝处理
+            }
+            if (forbiddenMessage.indexOf('CSRF') === 0) {
+                FT.toast('安全校验失败，页面将刷新', 'warning');
+                window.location.href = '/login.html';
+                throw new Error('csrf.invalid');
+            }
+            FT.toast(forbiddenMessage, 'error');
+            throw new Error(forbiddenMessage);
         }
         if (res.status === 429) {
             var retryAfter = res.headers.get('Retry-After') || '60';
@@ -115,8 +128,7 @@
             throw new Error(errMsg);
         }
         var body = await res.json();
-        // 集中处理业务错误：后端 GlobalExceptionHandler 以 HTTP 200 + Result.code 返回失败，
-        // 调用方若不判断 res.code 会静默失败。此处统一弹出错误，返回值仍交给调用方按需判断。
+        // 后端统一返回业务码，同时保留 HTTP 状态供调用方区分权限、冲突和系统错误。
         if (body && typeof body.code === 'number' && body.code !== 200) {
             FT.toast(body.message || '操作失败', 'error');
         }
@@ -136,11 +148,10 @@
         if (csrfToken) {
             headers['X-CSRF-TOKEN'] = csrfToken;
         }
-        csrfToken = null;
-        // 服务端会话随 logout 失效，留在 sessionStorage 的旧令牌在下次启动时会被误当作可恢复态
-        sessionStorage.removeItem('csrfToken');
         var navigated = false;
-        function goHome() {
+        function finish() {
+            csrfToken = null;
+            sessionStorage.removeItem('csrfToken');
             if (navigated) {
                 return;
             }
@@ -148,13 +159,19 @@
             clearTimeout(timer);
             window.location.href = LOGOUT_TARGET;
         }
-        var timer = setTimeout(goHome, LOGOUT_NAV_TIMEOUT);
-        // keepalive 必须带：超时兜底分支会立刻卸载页面，普通 fetch 会被中止而丢不掉服务端会话
+        var timer = setTimeout(finish, LOGOUT_NAV_TIMEOUT);
         fetch('/api/auth/logout', {method: 'POST', headers: headers, keepalive: true})
-            .catch(function () {
-                // 会话已失效或断网时不报错，导航照常
+            .then(function (res) {
+                if (res.status === 409) {
+                    clearTimeout(timer);
+                    FT.toast('有请求正在处理，请稍后再试登出', 'warning');
+                    return;
+                }
+                finish();
             })
-            .then(goHome);
+            .catch(function () {
+                finish();
+            });
     }
 
     async function loadTree() {

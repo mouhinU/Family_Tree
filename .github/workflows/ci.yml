@@ -1,4 +1,4 @@
-# 持续集成：push 到 main 或 PR 时自动构建并运行单元测试
+# 持续集成：前端边界测试、H2 全量测试、MySQL 真实集成测试、镜像 smoke 与覆盖率门禁
 name: CI
 
 on:
@@ -9,7 +9,7 @@ on:
 
 jobs:
   build-and-test:
-    name: 构建与测试
+    name: H2 全量测试与覆盖率
     runs-on: ubuntu-latest
 
     steps:
@@ -26,8 +26,148 @@ jobs:
       - name: 赋予 Maven Wrapper 执行权限
         run: chmod +x mvnw
 
-      - name: 构建项目
-        run: ./mvnw compile -B -q
+      - name: 安装 Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
 
-      - name: 运行单元测试
-        run: ./mvnw test -B
+      - name: 检查前端脚本语法并运行导出边界测试
+        run: |
+          for script in family-tree-web/src/main/resources/static/js/ft/{api,export,modal-node,modal-biography}.js; do
+            node --check "$script"
+          done
+          node --test family-tree-web/src/test/js/ft/export.test.cjs
+
+      - name: 运行全量测试并检查覆盖率
+        run: ./mvnw verify -B
+
+      - name: 上传 JaCoCo 报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-report
+          path: '**/target/site/jacoco/'
+          retention-days: 7
+
+  mysql-integration:
+    name: MySQL 8 集成测试
+    needs: build-and-test
+    runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: family_tree_ci
+          MYSQL_USER: family_tree_ci
+          MYSQL_PASSWORD: family_tree_ci
+          MYSQL_ROOT_PASSWORD: root-ci-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysql -h 127.0.0.1 -ufamily_tree_ci -pfamily_tree_ci -Dfamily_tree_ci -Nse 'SELECT 1'"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=30
+          --health-start-period=60s
+
+    env:
+      MYSQL_IT_ENABLED: 'true'
+      DB_URL: jdbc:mysql://127.0.0.1:3306/family_tree_ci?allowPublicKeyRetrieval=true&useSSL=false
+      DB_USERNAME: family_tree_ci
+      DB_PASSWORD: family_tree_ci
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: 赋予 Maven Wrapper 执行权限
+        run: chmod +x mvnw
+
+      - name: 运行真实 Flyway 与仓储集成测试
+        run: >-
+          ./mvnw -pl family-tree-web -am test
+          -Dtest=MysqlPersistenceIntegrationTest
+          -Dsurefire.failIfNoSpecifiedTests=false
+          -B
+
+      - name: 确认 MySQL 集成测试实际执行且未跳过
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          report = ("family-tree-web/target/surefire-reports/"
+                    "TEST-com.mouhin.family.tree.web.integration.MysqlPersistenceIntegrationTest.xml")
+          suite = ET.parse(report).getroot()
+          assert int(suite.attrib["tests"]) > 0, "MySQL integration test did not run"
+          assert int(suite.attrib["failures"]) == 0, "MySQL integration test has failures"
+          assert int(suite.attrib["errors"]) == 0, "MySQL integration test has errors"
+          assert int(suite.attrib["skipped"]) == 0, "MySQL integration test was skipped"
+          print(f"MySQL integration tests executed: {suite.attrib['tests']}")
+          PY
+
+  image-smoke:
+    name: 镜像 smoke
+    needs: build-and-test
+    runs-on: ubuntu-latest
+
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 构建应用镜像
+        run: docker build --tag family-tree:ci .
+
+      - name: 启动镜像并验证匿名入口
+        run: |
+          docker run --detach --name family-tree-smoke \
+            --publish 18090:8090 \
+            --tmpfs /app/data:rw,size=64m \
+            --tmpfs /app/logs:rw,size=64m \
+            --env SPRING_PROFILES_ACTIVE=h2 \
+            --add-host=host.docker.internal:host-gateway \
+            --env SPRING_DATA_REDIS_HOST=host.docker.internal \
+            --env SPRING_DATA_REDIS_PORT=6379 \
+            --env SPRING_TASK_SCHEDULING_ENABLED=false \
+            --env FAMILY_TREE_PHOTO_DIR=/app/data/photos \
+            family-tree:ci
+          trap 'docker logs family-tree-smoke || true; docker rm --force family-tree-smoke || true' EXIT
+
+          ready=false
+          for attempt in $(seq 1 60); do
+            if [ "$(docker inspect --format '{{.State.Running}}' family-tree-smoke)" != "true" ]; then
+              exit 1
+            fi
+            if curl --fail --silent --show-error http://127.0.0.1:18090/api/auth/status \
+              > /tmp/family-tree-auth-status.json; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != "true" ]; then
+            exit 1
+          fi
+
+          curl --fail --silent --show-error http://127.0.0.1:18090/ \
+            --output /tmp/family-tree-home.html
+          grep -q '家族记忆' /tmp/family-tree-home.html
+          grep -q '"loggedIn":false' /tmp/family-tree-auth-status.json

@@ -58,6 +58,14 @@ class FamilyTreeDomainServiceDetailTest {
     }
 
     @Test
+    void treeNodeIncludesVersion() {
+        FamilyNode root = node(1L, "蒙甲", 1);
+        root.setVersion(9);
+
+        assertEquals(9, service.buildTree(List.of(root), List.of()).getFirst().getVersion());
+    }
+
+    @Test
     void populatesBasicAndExtendedFields() {
         FamilyNode self = node(1L, "蒙甲", 3);
         self.setBirthDate(LocalDate.of(1950, 5, 6));
@@ -71,10 +79,12 @@ class FamilyTreeDomainServiceDetailTest {
         self.setGraveLocation("东山祖茔");
         self.setSpouseName("外嫁王氏");
         self.setSpouseOriginFamily("王氏家族");
+        self.setVersion(7);
 
         NodeDetailVO detail = service.buildNodeDetail(self, List.of(self), List.of());
 
         assertEquals(1L, detail.getId());
+        assertEquals(7, detail.getVersion());
         assertEquals("蒙甲", detail.getName());
         assertEquals("1950-05-06", detail.getBirthDate());
         assertEquals("2010-01-02", detail.getDeathDate());
@@ -94,6 +104,7 @@ class FamilyTreeDomainServiceDetailTest {
         FamilyNode husband = node(1L, "蒙夫", 1);
         FamilyNode wife = node(2L, "李妻", 1);
         FamilyRelation marriage = spouse(10L, 1L, 2L);
+        marriage.setVersion(8);
         marriage.setMarriageDate(LocalDate.of(2000, 1, 1));
 
         NodeDetailVO detail = service.buildNodeDetail(
@@ -104,6 +115,7 @@ class FamilyTreeDomainServiceDetailTest {
         assertEquals(2L, row.getNodeId());
         assertEquals("李妻", row.getName());
         assertEquals(10L, row.getRelationId());
+        assertEquals(8, row.getVersion());
         assertEquals("2000-01-01", row.getMarriageDate());
         assertTrue(!Boolean.TRUE.equals(row.getDivorced()));
         assertTrue(detail.getFormerSpouses().isEmpty());

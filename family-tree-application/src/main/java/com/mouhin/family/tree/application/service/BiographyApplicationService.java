@@ -1,7 +1,9 @@
 package com.mouhin.family.tree.application.service;
 
+import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.BiographyUpdateDTO;
 import com.mouhin.family.tree.common.exception.BusinessException;
+import com.mouhin.family.tree.common.exception.ConflictException;
 import com.mouhin.family.tree.common.util.HtmlSanitizeUtils;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.event.OperationPerformedEvent;
@@ -48,6 +50,17 @@ public class BiographyApplicationService {
     }
 
     /**
+     * 查询节点版本号，供并发更新校验使用。
+     *
+     * @param familyId 家族ID
+     * @param nodeId   节点ID
+     * @return 节点版本号
+     */
+    public Integer getNodeVersion(Long familyId, Long nodeId) {
+        return getNodeChecked(familyId, nodeId).getVersion();
+    }
+
+    /**
      * 更新人物传记（富文本入库前清洗）
      *
      * @param familyId 家族ID
@@ -59,7 +72,11 @@ public class BiographyApplicationService {
     @Transactional(rollbackFor = Exception.class)
     public void updateBiography(Long familyId, Long nodeId, Long userId, String username,
                                 BiographyUpdateDTO dto) {
+        if (dto.getVersion() == null) {
+            throw new ConflictException(FamilyTreeConsts.OPTIMISTIC_LOCK_VERSION_REQUIRED_MESSAGE);
+        }
         FamilyNode node = getNodeChecked(familyId, nodeId);
+        node.setVersion(dto.getVersion());
         String biography = dto.getBiography();
         if (biography != null && biography.length() > HtmlSanitizeUtils.MAX_RICH_TEXT_LENGTH) {
             throw new BusinessException("传记内容过长，请精简后保存");
@@ -68,7 +85,9 @@ public class BiographyApplicationService {
         // 清洗后无实质内容时视为清空传记
         node.setBiography(sanitized == null || sanitized.isBlank() ? null : sanitized);
         node.setUpdateTime(LocalDateTime.now());
-        familyNodeRepository.update(node);
+        if (familyNodeRepository.update(node) == 0) {
+            throw new ConflictException(FamilyTreeConsts.OPTIMISTIC_LOCK_CONFLICT_MESSAGE);
+        }
         logger.info("用户 {} 更新节点 {} 的人物传记", userId, nodeId);
         eventPublisher.publishEvent(OperationPerformedEvent.of(userId, username, "BIOGRAPHY_UPDATE",
                 "更新人物传记: " + node.getName(), "node", nodeId, familyId, null));

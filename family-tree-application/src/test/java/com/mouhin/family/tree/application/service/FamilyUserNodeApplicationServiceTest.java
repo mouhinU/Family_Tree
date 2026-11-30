@@ -4,7 +4,9 @@ import com.mouhin.family.tree.common.constant.AccountConsts;
 import com.mouhin.family.tree.common.enums.FamilyMemberRoleEnum;
 import com.mouhin.family.tree.common.enums.NodeLinkSourceEnum;
 import com.mouhin.family.tree.common.enums.NodeLinkTypeEnum;
+import com.mouhin.family.tree.common.exception.AccessDeniedException;
 import com.mouhin.family.tree.common.exception.BusinessException;
+import com.mouhin.family.tree.common.exception.ConflictException;
 import com.mouhin.family.tree.domain.entity.CrossFamilyLink;
 import com.mouhin.family.tree.domain.entity.FamilyMember;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
@@ -18,6 +20,7 @@ import com.mouhin.family.tree.domain.repository.FamilyMemberRepository;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
 import com.mouhin.family.tree.domain.repository.FamilyUserNodeRepository;
 import com.mouhin.family.tree.domain.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -25,6 +28,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DuplicateKeyException;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -35,6 +39,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -79,6 +87,12 @@ class FamilyUserNodeApplicationServiceTest {
     @InjectMocks
     private FamilyUserNodeApplicationService familyUserNodeApplicationService;
 
+    @BeforeEach
+    void setUp() {
+        lenient().when(familyMemberRepository.findByFamilyIdAndUserId(FAMILY_ID, USER_ID))
+                .thenReturn(member(1L, USER_ID));
+    }
+
     // ========== 标记为我 ==========
 
     @Test
@@ -113,6 +127,7 @@ class FamilyUserNodeApplicationServiceTest {
     void bindMyNode_sameNodeTwice_writesNothing() {
         FamilyUserNode existing = binding(5L, NODE_ID);
         when(familyUserNodeRepository.findByFamilyIdAndUserId(FAMILY_ID, USER_ID)).thenReturn(existing);
+        when(familyUserNodeRepository.findByFamilyIdAndNodeId(FAMILY_ID, NODE_ID)).thenReturn(existing);
         when(familyNodeRepository.findById(NODE_ID)).thenReturn(node(NODE_ID, FAMILY_ID));
 
         familyUserNodeApplicationService.bindMyNode(FAMILY_ID, USER_ID, NODE_ID);
@@ -147,6 +162,17 @@ class FamilyUserNodeApplicationServiceTest {
     }
 
     @Test
+    void bindMyNode_removedMember_rejectedBeforeBindingAccess() {
+        when(familyMemberRepository.findByFamilyIdAndUserId(FAMILY_ID, USER_ID)).thenReturn(null);
+
+        AccessDeniedException exception = assertThrows(AccessDeniedException.class,
+                () -> familyUserNodeApplicationService.bindMyNode(FAMILY_ID, USER_ID, NODE_ID));
+
+        assertEquals(403, exception.getHttpStatus());
+        verifyNoInteractions(familyUserNodeRepository, familyNodeRepository, userRepository, eventPublisher);
+    }
+
+    @Test
     void bindMyNode_nodeBelongsToOtherFamily_throws() {
         when(familyUserNodeRepository.findByFamilyIdAndUserId(FAMILY_ID, USER_ID)).thenReturn(null);
         when(familyNodeRepository.findById(NODE_ID)).thenReturn(node(NODE_ID, 999L));
@@ -164,6 +190,72 @@ class FamilyUserNodeApplicationServiceTest {
 
         assertThrows(BusinessException.class,
                 () -> familyUserNodeApplicationService.bindMyNode(FAMILY_ID, USER_ID, NODE_ID));
+    }
+
+    @Test
+    void bindMyNode_nodeMarkedByAnotherRealUser_rejectsWithoutChangingBindings() {
+        Long targetNodeId = 8L;
+        when(familyUserNodeRepository.findByFamilyIdAndUserId(FAMILY_ID, USER_ID))
+                .thenReturn(binding(5L, NODE_ID));
+        when(familyNodeRepository.findById(targetNodeId)).thenReturn(node(targetNodeId, FAMILY_ID));
+        when(familyUserNodeRepository.findByFamilyIdAndNodeId(FAMILY_ID, targetNodeId))
+                .thenReturn(userBinding(2L, targetNodeId));
+
+        ConflictException exception = assertThrows(ConflictException.class,
+                () -> familyUserNodeApplicationService.bindMyNode(FAMILY_ID, USER_ID, targetNodeId));
+
+        assertEquals(409, exception.getHttpStatus());
+        verify(familyUserNodeRepository, never()).save(any());
+        verify(familyUserNodeRepository, never()).update(any());
+        verify(familyUserNodeRepository, never()).removeByFamilyIdAndUserId(any(), any());
+        verifyNoInteractions(userRepository, eventPublisher);
+    }
+
+    @Test
+    void bindMyNode_nodeMarkedByAutoAccount_rejectsWithoutReclaimingAccount() {
+        Long autoUserId = 90L;
+        when(familyUserNodeRepository.findByFamilyIdAndUserId(FAMILY_ID, USER_ID)).thenReturn(null);
+        when(familyNodeRepository.findById(NODE_ID)).thenReturn(node(NODE_ID, FAMILY_ID));
+        when(familyUserNodeRepository.findByFamilyIdAndNodeId(FAMILY_ID, NODE_ID))
+                .thenReturn(userBinding(autoUserId, NODE_ID));
+
+        ConflictException exception = assertThrows(ConflictException.class,
+                () -> familyUserNodeApplicationService.bindMyNode(FAMILY_ID, USER_ID, NODE_ID));
+
+        assertEquals(409, exception.getHttpStatus());
+        verify(familyUserNodeRepository, never()).save(any());
+        verify(familyUserNodeRepository, never()).update(any());
+        verify(familyUserNodeRepository, never()).removeByFamilyIdAndUserId(any(), any());
+        verifyNoInteractions(userRepository, eventPublisher);
+    }
+
+    @Test
+    void bindMyNode_concurrentBindingOnSave_returnsConflictWithoutSideEffects() {
+        when(familyUserNodeRepository.findByFamilyIdAndUserId(FAMILY_ID, USER_ID)).thenReturn(null);
+        when(familyNodeRepository.findById(NODE_ID)).thenReturn(node(NODE_ID, FAMILY_ID));
+        when(familyUserNodeRepository.save(any())).thenThrow(new DuplicateKeyException("duplicate node binding"));
+
+        ConflictException exception = assertThrows(ConflictException.class,
+                () -> familyUserNodeApplicationService.bindMyNode(FAMILY_ID, USER_ID, NODE_ID));
+
+        assertEquals(409, exception.getHttpStatus());
+        verifyNoInteractions(userRepository, eventPublisher);
+    }
+
+    @Test
+    void bindMyNode_concurrentBindingOnUpdate_returnsConflictWithoutSideEffects() {
+        Long targetNodeId = 8L;
+        when(familyUserNodeRepository.findByFamilyIdAndUserId(FAMILY_ID, USER_ID))
+                .thenReturn(binding(5L, NODE_ID));
+        when(familyNodeRepository.findById(targetNodeId)).thenReturn(node(targetNodeId, FAMILY_ID));
+        doThrow(new DuplicateKeyException("duplicate node binding"))
+                .when(familyUserNodeRepository).update(any());
+
+        ConflictException exception = assertThrows(ConflictException.class,
+                () -> familyUserNodeApplicationService.bindMyNode(FAMILY_ID, USER_ID, targetNodeId));
+
+        assertEquals(409, exception.getHttpStatus());
+        verifyNoInteractions(userRepository, eventPublisher);
     }
 
     // ========== 绑定查询 ==========
@@ -338,6 +430,34 @@ class FamilyUserNodeApplicationServiceTest {
     }
 
     @Test
+    void provisionAndBindNodeAccount_concurrentUsernameCollision_retriesWithDeterministicFpUsername() {
+        Long autoUserId = 90L;
+        String fallbackUsername = AccountConsts.NODE_ACCOUNT_USERNAME_PREFIX + NODE_ID;
+        FamilyNode node = node(NODE_ID, FAMILY_ID);
+        node.setName("张大爷");
+        when(familyUserNodeRepository.findByFamilyIdAndNodeId(FAMILY_ID, NODE_ID)).thenReturn(null);
+        when(userRepository.findByUsername("张大爷")).thenReturn(null);
+        when(userAuthApplicationService.provisionAccount(
+                "张大爷", "张大爷", AccountConsts.NODE_ACCOUNT_INITIAL_PASSWORD))
+                .thenThrow(new DuplicateKeyException("duplicate username"))
+                .thenReturn(autoUserId);
+        when(userAuthApplicationService.provisionAccount(
+                fallbackUsername, "张大爷", AccountConsts.NODE_ACCOUNT_INITIAL_PASSWORD)).thenReturn(autoUserId);
+        when(familyUserNodeRepository.findByFamilyIdAndUserId(FAMILY_ID, autoUserId)).thenReturn(null);
+        when(familyMemberRepository.findByFamilyIdAndUserId(FAMILY_ID, autoUserId)).thenReturn(null);
+
+        Long result = familyUserNodeApplicationService.provisionAndBindNodeAccount(node);
+
+        assertEquals(autoUserId, result);
+        verify(userAuthApplicationService).provisionAccount(
+                "张大爷", "张大爷", AccountConsts.NODE_ACCOUNT_INITIAL_PASSWORD);
+        verify(userAuthApplicationService).provisionAccount(
+                fallbackUsername, "张大爷", AccountConsts.NODE_ACCOUNT_INITIAL_PASSWORD);
+        verify(familyMemberRepository).save(any());
+        verify(familyUserNodeRepository).save(any());
+    }
+
+    @Test
     void provisionAndBindNodeAccount_maskedName_fallsBackToFpUsername() {
         Long autoUserId = 90L;
         String fallbackUsername = AccountConsts.NODE_ACCOUNT_USERNAME_PREFIX + NODE_ID;
@@ -356,6 +476,95 @@ class FamilyUserNodeApplicationServiceTest {
         verify(userRepository, never()).findByUsername("蒙**");
         verify(userAuthApplicationService).provisionAccount(
                 fallbackUsername, "蒙**", AccountConsts.NODE_ACCOUNT_INITIAL_PASSWORD);
+    }
+
+    @Test
+    void provisionAndBindNodeAccount_fallbackTakenByRealUser_createsDistinctAccount() {
+        Long autoUserId = 90L;
+        String fallbackUsername = AccountConsts.NODE_ACCOUNT_USERNAME_PREFIX + NODE_ID;
+        FamilyNode node = node(NODE_ID, FAMILY_ID);
+        node.setName("蒙永成");
+        when(familyUserNodeRepository.findByFamilyIdAndNodeId(FAMILY_ID, NODE_ID)).thenReturn(null);
+        when(userRepository.findByUsername("蒙永成")).thenReturn(user(10L, "蒙永成"));
+        when(userRepository.findByUsername(fallbackUsername)).thenReturn(user(11L, fallbackUsername));
+        when(userRepository.findByUsername(argThat(name -> name != null && name.startsWith(fallbackUsername + "_"))))
+                .thenReturn(null);
+        when(userAuthApplicationService.provisionAccount(
+                argThat(name -> name != null && name.startsWith(fallbackUsername + "_")),
+                eq("蒙永成"), eq(AccountConsts.NODE_ACCOUNT_INITIAL_PASSWORD))).thenReturn(autoUserId);
+        when(familyUserNodeRepository.findByFamilyIdAndUserId(FAMILY_ID, autoUserId)).thenReturn(null);
+        when(familyMemberRepository.findByFamilyIdAndUserId(FAMILY_ID, autoUserId)).thenReturn(null);
+
+        assertEquals(autoUserId, familyUserNodeApplicationService.provisionAndBindNodeAccount(node));
+
+        verify(userAuthApplicationService, never()).provisionAccount(
+                fallbackUsername, "蒙永成", AccountConsts.NODE_ACCOUNT_INITIAL_PASSWORD);
+        verify(userAuthApplicationService, never()).provisionAccount(
+                "蒙永成", "蒙永成", AccountConsts.NODE_ACCOUNT_INITIAL_PASSWORD);
+        verify(familyMemberRepository).findByFamilyIdAndUserId(FAMILY_ID, autoUserId);
+        verify(familyUserNodeRepository).save(any());
+    }
+
+    @Test
+    void provisionAndBindNodeAccount_nodeBoundConcurrently_rejectsWithoutAddingMembership() {
+        FamilyNode node = node(NODE_ID, FAMILY_ID);
+        node.setName("张大爷");
+        when(familyUserNodeRepository.findByFamilyIdAndNodeId(FAMILY_ID, NODE_ID))
+                .thenReturn(null, userBinding(USER_ID, NODE_ID));
+        when(userRepository.findByUsername("张大爷")).thenReturn(null);
+        when(userAuthApplicationService.provisionAccount(
+                "张大爷", "张大爷", AccountConsts.NODE_ACCOUNT_INITIAL_PASSWORD)).thenReturn(90L);
+
+        assertThrows(BusinessException.class,
+                () -> familyUserNodeApplicationService.provisionAndBindNodeAccount(node));
+
+        verifyNoInteractions(familyMemberRepository);
+        verify(familyUserNodeRepository, never()).save(any());
+        verify(userRepository, never()).update(any());
+    }
+
+    @Test
+    void provisionAndBindNodeAccount_accountBoundToOtherNode_rejectsWithoutRepointing() {
+        FamilyNode node = node(NODE_ID, FAMILY_ID);
+        node.setName("张大爷");
+        when(familyUserNodeRepository.findByFamilyIdAndNodeId(FAMILY_ID, NODE_ID)).thenReturn(null);
+        when(userRepository.findByUsername("张大爷")).thenReturn(null);
+        when(userAuthApplicationService.provisionAccount(
+                "张大爷", "张大爷", AccountConsts.NODE_ACCOUNT_INITIAL_PASSWORD)).thenReturn(90L);
+        when(familyUserNodeRepository.findByFamilyIdAndUserId(FAMILY_ID, 90L))
+                .thenReturn(binding(91L, 8L));
+
+        assertThrows(BusinessException.class,
+                () -> familyUserNodeApplicationService.provisionAndBindNodeAccount(node));
+
+        verifyNoInteractions(familyMemberRepository);
+        verify(familyUserNodeRepository, never()).update(any());
+        verify(familyUserNodeRepository, never()).save(any());
+    }
+
+    @Test
+    void provisionAndBindNodeAccount_databaseUniqueConflict_returnsBusinessFailure() {
+        FamilyNode node = node(NODE_ID, FAMILY_ID);
+        node.setName("张大爷");
+        when(familyUserNodeRepository.findByFamilyIdAndNodeId(FAMILY_ID, NODE_ID)).thenReturn(null);
+        when(userRepository.findByUsername("张大爷")).thenReturn(null);
+        when(userAuthApplicationService.provisionAccount(
+                "张大爷", "张大爷", AccountConsts.NODE_ACCOUNT_INITIAL_PASSWORD)).thenReturn(90L);
+        when(familyUserNodeRepository.findByFamilyIdAndUserId(FAMILY_ID, 90L)).thenReturn(null);
+        when(familyMemberRepository.findByFamilyIdAndUserId(FAMILY_ID, 90L)).thenReturn(null);
+        when(familyUserNodeRepository.save(any())).thenThrow(new DuplicateKeyException("duplicate binding"));
+
+        ConflictException exception = assertThrows(ConflictException.class,
+                () -> familyUserNodeApplicationService.provisionAndBindNodeAccount(node));
+
+        assertEquals(409, exception.getHttpStatus());
+        assertTrue(exception.getMessage().contains("已被绑定"));
+        verify(userAuthApplicationService).provisionAccount(
+                "张大爷", "张大爷", AccountConsts.NODE_ACCOUNT_INITIAL_PASSWORD);
+        verify(userAuthApplicationService, never()).provisionAccount(
+                AccountConsts.NODE_ACCOUNT_USERNAME_PREFIX + NODE_ID,
+                "张大爷", AccountConsts.NODE_ACCOUNT_INITIAL_PASSWORD);
+        verify(userRepository, never()).update(any());
     }
 
     @Test
@@ -431,44 +640,16 @@ class FamilyUserNodeApplicationServiceTest {
         verify(familyMemberRepository, never()).save(any());
     }
 
-    // ========== 真人标记回收自动账号 ==========
+    // ========== 节点占用保护 ==========
 
     @Test
-    void bindMyNode_realUserMarksNode_reclaimsAutoAccount() {
-        Long autoUserId = 90L;
-        when(familyUserNodeRepository.findByFamilyIdAndUserId(FAMILY_ID, USER_ID)).thenReturn(null);
-        when(familyNodeRepository.findById(NODE_ID)).thenReturn(node(NODE_ID, FAMILY_ID));
-        when(familyUserNodeRepository.findByFamilyIdAndNodeId(FAMILY_ID, NODE_ID))
-                .thenReturn(userBinding(autoUserId, NODE_ID));
-        when(userRepository.findById(autoUserId)).thenReturn(autoUser(autoUserId, "张大爷"));
-        when(familyMemberRepository.findByFamilyIdAndUserId(FAMILY_ID, autoUserId))
-                .thenReturn(member(8L, autoUserId));
+    void bindMyNode_removedMember_cannotReclaimAutoAccount() {
+        when(familyMemberRepository.findByFamilyIdAndUserId(FAMILY_ID, USER_ID)).thenReturn(null);
 
-        familyUserNodeApplicationService.bindMyNode(FAMILY_ID, USER_ID, NODE_ID);
+        assertThrows(AccessDeniedException.class,
+                () -> familyUserNodeApplicationService.bindMyNode(FAMILY_ID, USER_ID, NODE_ID));
 
-        verify(familyUserNodeRepository).removeByFamilyIdAndUserId(FAMILY_ID, autoUserId);
-        verify(userRepository).deleteById(autoUserId);
-        verify(familyMemberRepository).removeById(8L);
-        ArgumentCaptor<FamilyUserNode> captor = ArgumentCaptor.forClass(FamilyUserNode.class);
-        verify(familyUserNodeRepository).save(captor.capture());
-        assertEquals(USER_ID, captor.getValue().getUserId());
-        assertEquals(NODE_ID, captor.getValue().getNodeId());
-    }
-
-    @Test
-    void bindMyNode_realUserMarksNode_autoAccountWithoutMembership_keepsMemberWrites() {
-        Long autoUserId = 90L;
-        when(familyUserNodeRepository.findByFamilyIdAndUserId(FAMILY_ID, USER_ID)).thenReturn(null);
-        when(familyNodeRepository.findById(NODE_ID)).thenReturn(node(NODE_ID, FAMILY_ID));
-        when(familyUserNodeRepository.findByFamilyIdAndNodeId(FAMILY_ID, NODE_ID))
-                .thenReturn(userBinding(autoUserId, NODE_ID));
-        when(userRepository.findById(autoUserId)).thenReturn(autoUser(autoUserId, "张大爷"));
-        when(familyMemberRepository.findByFamilyIdAndUserId(FAMILY_ID, autoUserId)).thenReturn(null);
-
-        familyUserNodeApplicationService.bindMyNode(FAMILY_ID, USER_ID, NODE_ID);
-
-        verify(userRepository).deleteById(autoUserId);
-        verify(familyMemberRepository, never()).removeById(any());
+        verifyNoInteractions(familyUserNodeRepository, familyNodeRepository, userRepository, eventPublisher);
     }
 
     // ========== 绑定后账号资料回填 ==========

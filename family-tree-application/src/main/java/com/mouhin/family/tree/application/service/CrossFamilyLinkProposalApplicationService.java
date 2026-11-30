@@ -16,6 +16,7 @@ import com.mouhin.family.tree.common.enums.NodeLinkSourceEnum;
 import com.mouhin.family.tree.common.enums.NodeLinkTypeEnum;
 import com.mouhin.family.tree.common.enums.PlatformSettingKeyEnum;
 import com.mouhin.family.tree.common.exception.BusinessException;
+import com.mouhin.family.tree.common.exception.ConflictException;
 import com.mouhin.family.tree.domain.entity.CrossFamilyLink;
 import com.mouhin.family.tree.domain.entity.CrossFamilyLinkProposal;
 import com.mouhin.family.tree.domain.entity.CrossFamilyLinkProposalEvent;
@@ -54,6 +55,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 跨族链接提案应用服务：创建、投票、撤回、取消、平台审核与到期失效。
@@ -82,6 +84,7 @@ public class CrossFamilyLinkProposalApplicationService {
     private final UserRepository userRepository;
     private final PlatformSettingApplicationService platformSettingService;
     private final FamilySettingDomainService familySettingDomainService;
+    private final FamilyNodeVisibilityApplicationService visibilityService;
     private final ApplicationEventPublisher eventPublisher;
 
     public CrossFamilyLinkProposalApplicationService(CrossFamilyLinkProposalRepository proposalRepository,
@@ -96,6 +99,7 @@ public class CrossFamilyLinkProposalApplicationService {
                                                      UserRepository userRepository,
                                                      PlatformSettingApplicationService platformSettingService,
                                                      FamilySettingDomainService familySettingDomainService,
+                                                     FamilyNodeVisibilityApplicationService visibilityService,
                                                      ApplicationEventPublisher eventPublisher) {
         this.proposalRepository = proposalRepository;
         this.voteRepository = voteRepository;
@@ -109,6 +113,7 @@ public class CrossFamilyLinkProposalApplicationService {
         this.userRepository = userRepository;
         this.platformSettingService = platformSettingService;
         this.familySettingDomainService = familySettingDomainService;
+        this.visibilityService = visibilityService;
         this.eventPublisher = eventPublisher;
     }
 
@@ -168,7 +173,7 @@ public class CrossFamilyLinkProposalApplicationService {
         try {
             proposalRepository.save(proposal);
         } catch (DuplicateKeyException e) {
-            throw new BusinessException("两节点已存在活跃提案");
+            throw new ConflictException("两节点已存在活跃提案");
         }
         saveEvent(proposal, CrossFamilyLinkProposalEventTypeEnum.CREATED, null, proposal.getStatus(),
                 operatorId, familyId, proposal.getReason(), ipAddress, now);
@@ -181,7 +186,7 @@ public class CrossFamilyLinkProposalApplicationService {
     }
 
     /**
-     * 当前家族成员对所绑定节点提案表示同意。
+     * 当前家族成员对当前家族提案端点节点表示同意。
      *
      * @param proposalId 提案ID
      * @param familyId   当前家族ID
@@ -333,6 +338,10 @@ public class CrossFamilyLinkProposalApplicationService {
         requireMember(familyId, userId);
         validatePage(page, size);
         List<CrossFamilyLinkProposal> proposals = proposalRepository.listByFamilyId(familyId);
+        Set<Long> visibleNodeIds = visibilityService.resolveDetailVisibleNodeIds(familyId, userId);
+        proposals = proposals.stream()
+                .filter(item -> isLocalEndpointVisible(item, familyId, visibleNodeIds))
+                .collect(Collectors.toList());
         int fromIndex = Math.min((page - 1) * size, proposals.size());
         int toIndex = Math.min(fromIndex + size, proposals.size());
         List<CrossFamilyLinkProposalVO> records = new ArrayList<>(toIndex - fromIndex);
@@ -357,7 +366,13 @@ public class CrossFamilyLinkProposalApplicationService {
         if (!touchesFamily(proposal, familyId)) {
             throw new BusinessException("无权查看该提案");
         }
+        visibilityService.assertDetailVisible(familyId, userId, endpointNodeId(proposal, familyId));
         return buildVO(proposal, userId, familyId, true, LocalDateTime.now());
+    }
+
+    private boolean isLocalEndpointVisible(CrossFamilyLinkProposal proposal, Long familyId, Set<Long> visibleNodeIds) {
+        Long nodeId = endpointNodeId(proposal, familyId);
+        return nodeId != null && (visibleNodeIds == null || visibleNodeIds.contains(nodeId));
     }
 
     /**
@@ -464,7 +479,7 @@ public class CrossFamilyLinkProposalApplicationService {
         try {
             linkRepository.save(link);
         } catch (DuplicateKeyException e) {
-            throw new BusinessException("两节点已存在亲族关联");
+            throw new ConflictException("两节点已存在亲族关联");
         }
         String fromStatus = proposal.getStatus();
         proposal.setReviewComment(trimToNull(dto == null ? null : dto.getComment()));
@@ -626,6 +641,10 @@ public class CrossFamilyLinkProposalApplicationService {
         if (node == null || !Objects.equals(node.getFamilyId(), familyId)) {
             throw new BusinessException("投票节点已失效");
         }
+        if (!Objects.equals(binding.getNodeId(), nodeId)) {
+            throw new BusinessException("投票账号必须绑定到提案当前家族端点节点");
+        }
+        visibilityService.assertDetailVisible(familyId, userId, nodeId);
         for (CrossFamilyLinkProposalVote vote : voteRepository.listByProposalId(proposal.getId())) {
             if (isActive(vote) && isValidVote(proposal, vote) && Objects.equals(vote.getUserId(), userId)
                     && !Objects.equals(vote.getFamilyId(), familyId)) {
@@ -692,6 +711,7 @@ public class CrossFamilyLinkProposalApplicationService {
         return member != null && binding != null && node != null && family != null
                 && family.statusOrDefault() == FamilyStatusEnum.NORMAL
                 && Objects.equals(binding.getNodeId(), vote.getNodeId())
+                && Objects.equals(vote.getNodeId(), endpointNodeId(proposal, vote.getFamilyId()))
                 && Objects.equals(node.getFamilyId(), vote.getFamilyId())
                 && userRepository.findById(vote.getUserId()) != null;
     }

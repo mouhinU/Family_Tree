@@ -1,5 +1,7 @@
 package com.mouhin.family.tree.application.service;
 
+import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
+import com.mouhin.family.tree.common.exception.ConflictException;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.entity.FamilyRelation;
 import com.mouhin.family.tree.domain.event.FamilyTreeUpdatedEvent;
@@ -68,6 +70,7 @@ public class GenerationRepairApplicationService {
      *
      * @param familyId 家族ID
      * @return 世代发生变化的节点数
+     * @throws ConflictException 任一节点的读取快照已过期，整批修复回滚
      */
     @Transactional(rollbackFor = Exception.class)
     public int repairFamily(Long familyId) {
@@ -84,10 +87,13 @@ public class GenerationRepairApplicationService {
         for (FamilyNode node : changed) {
             node.setUpdateTime(now);
         }
-        familyNodeRepository.batchUpdateGeneration(changed);
-        logger.info("Repaired generations for {} node(s) in family={}", changed.size(), familyId);
+        int updated = familyNodeRepository.batchUpdateGeneration(changed);
+        if (updated != changed.size()) {
+            throw new ConflictException(FamilyTreeConsts.OPTIMISTIC_LOCK_CONFLICT_MESSAGE);
+        }
+        logger.info("Repaired generations for {} node(s) in family={}", updated, familyId);
         eventPublisher.publishEvent(FamilyTreeUpdatedEvent.of(familyId));
-        return changed.size();
+        return updated;
     }
 
     /**

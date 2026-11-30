@@ -7,6 +7,7 @@ import com.mouhin.family.tree.common.enums.BirthCalendarEnum;
 import com.mouhin.family.tree.common.enums.ColorLabelEnum;
 import com.mouhin.family.tree.common.enums.RelationTypeEnum;
 import com.mouhin.family.tree.common.exception.BusinessException;
+import com.mouhin.family.tree.common.exception.ConflictException;
 import com.mouhin.family.tree.common.util.LunarSolarUtil;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.entity.FamilyRelation;
@@ -260,11 +261,16 @@ public class FamilyNodeApplicationService {
      * @param username  操作者姓名
      * @param ipAddress IP地址
      * @param dto       更新请求
+     * @return 更新后的节点数据，包含新版本号
      */
     @Transactional(rollbackFor = Exception.class)
-    public void updateNode(Long familyId, Long userId, String username, String ipAddress,
-                           FamilyNodeDTO dto) {
+    public FamilyNodeDTO updateNode(Long familyId, Long userId, String username, String ipAddress,
+                                    FamilyNodeDTO dto) {
+        if (dto.getVersion() == null) {
+            throw new ConflictException(FamilyTreeConsts.OPTIMISTIC_LOCK_VERSION_REQUIRED_MESSAGE);
+        }
         FamilyNode existing = checkNodeBelongsToFamily(familyId, dto.getId());
+        existing.setVersion(dto.getVersion());
 
         // 保存修改前的快照用于版本记录
         FamilyNode beforeNode = existing.copy();
@@ -356,7 +362,9 @@ public class FamilyNodeApplicationService {
         }
 
         existing.setUpdateTime(LocalDateTime.now());
-        familyNodeRepository.update(existing);
+        if (familyNodeRepository.update(existing) == 0) {
+            throw new ConflictException(FamilyTreeConsts.OPTIMISTIC_LOCK_CONFLICT_MESSAGE);
+        }
 
         // 生卒日期顺序校验（取更新后的有效值）
         LocalDate effectiveBirth = existing.getBirthDate();
@@ -384,6 +392,7 @@ public class FamilyNodeApplicationService {
                 existing.getBirthDate(), false);
         timelineApplicationService.recordDeathEvent(familyId, existing.getId(), existing.getName(),
                 existing.getDeathDate(), false);
+        return toDTO(existing);
     }
 
     /**
@@ -548,7 +557,9 @@ public class FamilyNodeApplicationService {
         List<FamilyNode> updatedNodes = familyNodeDomainService.syncDescendantGenerations(
                 nodeId, generation, allNodes, allRelations);
         for (FamilyNode node : updatedNodes) {
-            familyNodeRepository.update(node);
+            if (familyNodeRepository.update(node) == 0) {
+                throw new ConflictException(FamilyTreeConsts.OPTIMISTIC_LOCK_CONFLICT_MESSAGE);
+            }
         }
         logger.info("Synced descendant generations from node={} gen={} for family={} ({} nodes updated)",
                 nodeId, generation, familyId, updatedNodes.size());
@@ -569,7 +580,9 @@ public class FamilyNodeApplicationService {
             if (spouse != null && Objects.equals(spouse.getFamilyId(), familyId)) {
                 spouse.setGeneration(generation);
                 spouse.setUpdateTime(LocalDateTime.now());
-                familyNodeRepository.update(spouse);
+                if (familyNodeRepository.update(spouse) == 0) {
+                    throw new ConflictException(FamilyTreeConsts.OPTIMISTIC_LOCK_CONFLICT_MESSAGE);
+                }
             }
         }
         if (!spouseRelations.isEmpty()) {
@@ -596,6 +609,7 @@ public class FamilyNodeApplicationService {
     private FamilyNodeDTO toDTO(FamilyNode entity) {
         FamilyNodeDTO dto = new FamilyNodeDTO();
         dto.setId(entity.getId());
+        dto.setVersion(entity.getVersion());
         dto.setName(entity.getName());
         dto.setGender(entity.getGender());
         dto.setBirthDate(entity.getBirthDate() != null ? entity.getBirthDate().toString() : null);

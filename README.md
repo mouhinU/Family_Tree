@@ -66,9 +66,9 @@ web → application → domain ← infrastructure
 - **家族管理**：创建家族、邀请码加入、邀请链接分享；三级角色权限（OWNER 族长 > ADMIN 管理员 > MEMBER 成员）。创建家族时可选填初始节点（姓名/性别/出生日期），系统据此生成该家族第一个族谱节点并自动标记为创建者的「我的位置」，辈分可后续在辈分管理中补录。
 - **成员角色**：OWNER 可设/取消管理员、移除任何人、修改家族信息（堂号/籍贯）；ADMIN 可移除普通成员；邀请码刷新与链接生成。
 - **多家族与登录过渡页**：登录后先落到 `portal.html` 过渡页，列出「我的家族」并可点「进入」把该家族设为当前家族，也可再创建新家族或凭邀请码加入已有家族；尚无家族的账号仍直接落到 `family-setup.html`。每账号可归属的家族数由平台配置 `MAX_FAMILY_PER_USER` 控制，默认 2，对应「本家 + 配偶家族」这一常规情形；离异再婚等需要归属 3 个及以上家族时由平台管理员调大，收紧上限只拦新的创建与加入、不移除既有归属。首个家族会把该账号的散记节点、关系、辈分、祭品数据迁入新家族，第二个及以后的家族不再执行该迁移，避免搬空原家族；当前家族统一记录在 `account.current_family_id`，创建、加入、切换三处都会更新它，读到为空或已失效时回退到第一条归属记录。
-- **标记为我**：登录用户可标记自己在族谱中对应的节点，节点卡片显示金色边框与"我"徽章；入口前置在节点右键菜单第一层与详情弹窗按钮，无需展开子菜单；绑定关系按家族隔离（`family_user_node`），同一用户在不同家族可各自标记，互不影响。未绑定成员的非管理员可见集合为空，若操作门同时挡住「标记为我」会形成"永远无法首绑"的死锁（胡氏家族案例）：右键/长按入口对未绑定成员放行，但菜单收纳为仅「标记为我」（`context-menu.js` 的 `canOpenMenu` + CSS `mark-self-only`），标记成功后立即重拉 `/api/tree/detail-scope` 恢复完整菜单；后端 `bindMyNode` 权限不变（仅校验节点属于当前家族），其余操作接口仍独立拦截。
+- **标记为我**：登录用户可标记自己在族谱中对应的节点，节点卡片显示金色边框与"我"徽章；入口前置在节点右键菜单第一层与详情弹窗按钮，无需展开子菜单；绑定关系按家族隔离（`family_user_node`），同一用户在不同家族可各自标记，互不影响；同一家族内一个节点只能由一个账号标记，已被其他账号（含自动账号）占用时拒绝接管，须先由原账号解除标记。未绑定成员的非管理员可见集合为空，若操作门同时挡住「标记为我」会形成"永远无法首绑"的死锁（胡氏家族案例）：右键/长按入口对未绑定成员放行，但菜单收纳为仅「标记为我」（`context-menu.js` 的 `canOpenMenu` + CSS `mark-self-only`），标记成功后立即重拉 `/api/tree/detail-scope` 恢复完整菜单；后端 `bindMyNode` 校验成员资格、节点归属与节点占用；其余操作接口仍独立拦截。
 - **账号与族谱联动**：族谱节点改名时自动同步已绑定用户的昵称；真人标记为本人的节点禁止删除（需先解除标记），仅自动账号绑定的节点删除时回收账号后放行；覆盖式 GEDCOM 导入会一并清空旧绑定。绑定节点（含创建家族时的初始节点）与自动开通账号时，若账号的性别、阳历/农历出生日期为空，自动从节点内容回填（仅补空值，不覆盖用户手填；世代不回填，辈分只存节点层，V39 已删除账号级 generation 列）；个人信息弹窗与 `PUT /api/auth/profile` 支持查看和修改性别（0未知/1男/2女，与节点同口径，V37 加列）。出生日期的录入历法（当时按阳历还是阴历录入）记录在 `birth_calendar` 列（1阳历/2阴历，V38 加列，NULL 未记录）：登录过渡页与注册设置页的建族初始节点、节点新建/编辑弹窗、个人信息弹窗四处出生日期均为阳历/阴历切换录入，所选历法随日期一并落库；节点详情弹窗据此标志把对应历法的出生行排在最上，未记录标志的存量数据回落到「2000 年前出生且已登记农历则农历在前」启发式。清空出生日期同步清除标志；更新请求未携带历法字段时保留原值。
-- **节点自动开通账号**：族谱新增在世节点时，`NodeAccountProvisioningEventListener` 监听 `NodeCreatedEvent`（事务提交后）自动创建登录账号并一并建立 `family_user_node` 绑定，用户名优先取节点姓名（重名/脱敏/空名兜底 `fp_{节点ID}`）、昵称为节点姓名、初始密码 `123456`；已故节点不开通。自动账号以 `account.is_auto_account` 标记识别（不再依赖用户名形态），开通逻辑先查绑定再建号，事件重投也不会重复建号。V27 迁移按同一规则为存量在世节点补建账号，V29 再补建绑定关系，V30 新增 `is_auto_account` 标记列并把姓名干净且无重名者的 `username` 对换为真实姓名（脱敏/空名/重名者保留 `fp_{节点ID}` 兜底，`nickname` 与密码不变，`NOT EXISTS` 保护唯一键，均幂等）。真人「标记为我」某节点时回收该节点重复的自动账号（V28 思路，避免一人两号），回收时同步移除该自动账号在本家族的 `family_member` 成员行，避免成员列表与人数统计出现幽灵记录；删除节点时区分自动绑定（回收放行）与真人标记（拦截）。这批账号初始密码相同，本人首次登录后应立即改密。首登强制改密表单（`login.html` 的 `password-change-form`）附带选填手机号，`login.js` 先以 `PUT /api/auth/profile` 绑定再提交改密——绑定失败（格式不符、`uk_user_phone` 已被他人占用）时不改任何数据、可改正或留空重试，留空则跳过绑定直接改密；这是存量代开账号补上短信登录前提（账号须先有手机号）的自助入口，与「我的资料」弹窗同走一套校验。
+- **节点自动开通账号**：族谱新增在世节点时，`NodeAccountProvisioningEventListener` 监听 `NodeCreatedEvent`（事务提交后）自动创建登录账号并一并建立 `family_user_node` 绑定，用户名优先取节点姓名（重名/脱敏/空名兜底 `fp_{节点ID}`）、昵称为节点姓名、初始密码 `123456`；已故节点不开通。自动账号以 `account.is_auto_account` 标记识别（不再依赖用户名形态），开通逻辑先查绑定再建号，事件重投也不会重复建号。V27 迁移按同一规则为存量在世节点补建账号，V29 再补建绑定关系，V30 新增 `is_auto_account` 标记列并把姓名干净且无重名者的 `username` 对换为真实姓名（脱敏/空名/重名者保留 `fp_{节点ID}` 兜底，`nickname` 与密码不变，`NOT EXISTS` 保护唯一键，均幂等）。节点已被任一账号绑定时，其他账号不能通过「标记为我」接管；自动账号本人可继续使用自己的节点绑定，删除节点时仍区分自动绑定（回收放行）与真人标记（拦截）。这批账号初始密码相同，本人首次登录后应立即改密。首登强制改密表单（`login.html` 的 `password-change-form`）附带选填手机号，`login.js` 先以 `PUT /api/auth/profile` 绑定再提交改密——绑定失败（格式不符、`uk_user_phone` 已被他人占用）时不改任何数据、可改正或留空重试，留空则跳过绑定直接改密；这是存量代开账号补上短信登录前提（账号须先有手机号）的自助入口，与「我的资料」弹窗同走一套校验。
 - **跨族亲族（父族/母族/妻族/夫族）**：跨家族亲缘由独立表 `family_node_link` 承载，与 `family_relation` 正交——建树、世代修复、亲属路径分析等族内算法永不读取链接，链接也不生成任何族内边。成链有三个通道：任意账号（自动账号与真人同口径，2026-11-21 口径修订）在多个家族「标记为我」后由领域事件在事务提交后自动在两端节点间成 ACCOUNT 链（`UserNodeBoundEvent`/`UserNodeUnboundEvent` → `AccountCrossFamilyLinkEventListener`，改绑同步成链、取消标记释放）；族长/管理员在节点详情弹窗通过「关联亲族」按同名候选确认后人工指认成 MANUAL 链；系统按姓名精确一致 + 生日吻合（阳历相等或农历相等，中/高置信）预识别的候选为 SUGGESTED 链，被自动绑定或人工确认后升级。节点详情弹窗展示「亲族关系」（父族/母族/妻族/夫族解析结果，统一出身家族口径：2026-11-22 起，亲属在本族有男性父边（亲子/收养）则出身即本族；无父边时沿其 BLOOD 同人链接回指出身家族，多链接优选「另一端在其族内有父边」的一条；均无则出身不可考。父族行仅在有证据时显示——族内父边时对应人为父亲，链接回指时对应人为本人；无父边无链接的族内入赘/外嫁节点（如冉从桃、谭丽萍类妻/夫节点）不再回落误显本族为父族，其出身经由配偶行（妻族/夫族）指向真实娘家/夫家（2026-11-22 全库误显修订）。母族/妻族/夫族按该亲属的出身家族解析，出身即本族时不显示，缺链空着不猜测；例外：入嫁本族方自身（无父边无回指）的页面，若配偶在本族有父边，本族改以其妻族/夫族行显示（对应人=配偶）——即冉从桃/谭丽萍类节点不再显示「父族=蒙氏家族」而是「夫族=蒙氏家族（经 蒙永华/蒙平））」，出身娘家未建族时空着不猜测）与「归属家族」（仅本人或本家族管理者可见，只列本人真实绑定家族、排除自动账号、不含当前家族）；有链的行对两端任一家族管理者提供「解除关联」，查看者归属的家族提供「切换查看」。链接端点按 `src_node_id < dst_node_id` 规范化存储并以唯一索引实现双向去重；删除节点级联清链；建链/解链记入操作日志（NODE_LINK / NODE_UNLINK）。
 - **操作日志**：记录登录/注册/节点增删改/颜色修改等操作（各应用服务发布 `OperationPerformedEvent`，监听器在事务提交后解耦落库），OWNER/ADMIN 可分页查询并按类型筛选。
 - **族言留言板**：家族成员可发布留言，支持分类、点赞、回复（二级结构 + 回复计数），底部轮播条实时滚动展示最新留言，支持悬停暂停和关闭。
@@ -110,7 +110,11 @@ web → application → domain ← infrastructure
 - Redis 显式超时 `timeout` / `connect-timeout` = 500ms：不配时命令超时是默认 60s，Redis 失联会把单个登录请求拖到 >45s（实测）并占满工作线程；配置只覆盖**已建立连接上的命令**，「接受 TCP 但永不回包」的黑洞仍会停在 Lettuce 握手 `DefaultConnectionFuture.get()`（jstack 实测），那种故障要靠 `client-type: pool` + `TimeoutOptions` 才收敛
 - 登录/注册/短信登录三个匿名入口按来源 IP 加严（60 秒 30 次 + 600 秒 120 次）。按**请求次数**而非失败次数计——节点自动账号共用初始口令且用户名在族谱里可见，一次成功的口令遍历不留任何失败计数，仅靠失败锁定挡不住
 - 客户端 IP 统一由 `ClientIpResolver` 解析：只有直连对端是本机 nginx（环回/链路本地）时才采信代理头，优先 `X-Real-IP`、否则取 `X-Forwarded-For` 最右一段。旧口径「XFF 取最左」等于让客户端自选身份，可绕过按 IP 的短信额度与登录限流并把 `operation_log.ip_address` 写成任意值
-- CSRF Token 防护（Synchronizer Token Pattern）
+- CSRF Token 防护（Synchronizer Token Pattern）：每个会话固定一个 Token，登录重建或登出失效会话后自然更换
+- 成员权限实时撤销：HTTP 请求与 WebSocket 握手、注册、广播均重新检查 `family_member`；被移除成员的会话立即失去该家族访问能力
+- 同会话写请求串行化：已认证写请求通过 Redis 租约锁排队，登出或登录替换会话后旧锁保留至最长 30 分钟，避免失效状态延迟写回期间的在途写；Redis 不可用时写请求失败关闭
+- 短信验证码通过 Redis Lua 原子校验、累计失败与消费，16 路并发只有 1 路能够成功
+- 通知标记已读同时约束通知 ID 与当前用户 ID；自动账号用户名碰撞时新建账号，不复用或接管已有真实账号
 - 安全响应头（X-Frame-Options、CSP、Referrer-Policy、Cache-Control）
 - 短信发码防连点：`login.js` 在点击「发送验证码」时立即禁用按钮（响应回来才禁用挡不住同一秒的连点），下发成功或命中「过于频繁 / 次数已达上限」类拒绝进入 60 秒冷却（与服务端 `SmsConsts.RESEND_INTERVAL_SECONDS` 同口径，这类拒绝说明额度已被本次请求消耗），其余失败立即恢复；服务端按手机号 10 条/日、按 IP 20 条/日限量并在发送失败时回滚额度兜底
 - 前端 XSS 防护（escapeHtml/escapeAttr 全量转义 + data-* 事件委托）
@@ -173,14 +177,17 @@ cd family-tree-web
 | `dev`（默认） | H2 文件库 `./data/family-tree`（AUTO_SERVER 模式）     | `db/migration/h2`    |
 | `mysql`   | MySQL `jdbc:mysql://localhost:3306/family_tree` | `db/migration/mysql` |
 
-Flyway 在启动时自动执行迁移（V1~V40），`baseline-on-migrate: true`。
+Flyway 在启动时自动执行迁移（V1~V47），`baseline-on-migrate: true`。V45~V47 分别增加节点绑定唯一约束、节点/关系乐观锁版本列与关系唯一约束；重复绑定或关系数据会令迁移失败，不会自动删除族谱记录。
 
 平台管理与相册存储相关环境变量：
 
 | 变量                         | 默认值 | 说明                                                       |
 |----------------------------|-----|----------------------------------------------------------|
 | `PLATFORM_ADMIN_USERNAMES` | 空   | 平台管理员白名单，逗号分隔的登录用户名；与家族角色无关，修改后需重启生效。为空时 `/api/admin/**` 全部拒绝访问 |
+| `PROMETHEUS_SCRAPE_TOKEN` | 空   | `/actuator/prometheus` 独立 Bearer Token，至少 32 字符；仅该端点可使用 Token 通道，其他平台接口仍要求管理员会话。未配置时仍允许平台管理员会话抓取 |
 | `FAMILY_TREE_PHOTO_DIR`    | `./data/photos` | 家族相册根目录，实际布局 `{dir}/{familyId}/{userId}_{uuid}.{ext}`。容器部署必须指到挂载卷内（如 `/app/data/photos`），否则照片随容器重建丢失 |
+
+Prometheus 抓取与告警模板位于 `deploy/monitoring/`。告警覆盖抓取失败、目标缺失、5xx 占比超过 5% 与 P95 延迟超过 2 秒；模板不会自行部署，目标地址与 Token 文件需按运行环境配置。
 
 ### AI 功能配置
 
@@ -213,15 +220,15 @@ AI_LLM_ENABLED=true AI_API_KEY=sk-xxx ./mvnw spring-boot:run -pl family-tree-web
 
 ## 数据库模型
 
-共 28 张表，通过 40 个 Flyway 迁移版本管理：
+共 34 张业务表，通过 47 个 Flyway 迁移版本管理（不含 Flyway 自身历史表）：
 
 | 表名                      | 说明        | 核心字段                                                                       |
 |-------------------------|-----------|----------------------------------------------------------------------------|
 | `account`               | 用户账号（V39 前表名 `sys_user`） | username, password_hash, nickname, email, phone, current_family_id, is_auto_account |
 | `family`                | 家族/宗族     | name, invite_code, creator_id, hall_name, ancestral_home                   |
 | `family_member`         | 用户-家族成员关系 | family_id, user_id, role (OWNER/ADMIN/MEMBER)                              |
-| `family_node`           | 族谱节点（人物）  | name, gender, birth_date, death_date, generation, color_label, birth_order, biography |
-| `family_relation`       | 节点间关系     | from_node_id, to_node_id, relation_type (亲子/配偶/过继)                         |
+| `family_node`           | 族谱节点（人物）  | name, gender, birth_date, death_date, generation, color_label, birth_order, biography, version |
+| `family_relation`       | 节点间关系     | from_node_id, to_node_id, relation_type (亲子/配偶/过继), version                 |
 | `family_node_link`      | 跨族节点链接（与 `family_relation` 正交，不参与任何族内算法） | src_family_id, src_node_id, dst_family_id, dst_node_id, link_type (血亲/婚姻), source (账号自动/人工指认/候选确认), confirmed_by（端点规范化 src<dst，唯一索引 src_node_id + dst_node_id） |
 | `family_generation`     | 辈分名（字辈）   | family_id, generation, name                                                |
 | `family_offering`       | 祭奠记录      | node_id, offering_type (敬献/鲜花)                                             |
@@ -403,7 +410,7 @@ Family_Tree/
 │   ├── monitoring/                     # Prometheus + Grafana 配置
 │   └── scripts/                        # 运维脚本（备份/恢复/健康检查/清理/重启/回滚）
 ├── .github/workflows/                  # CI/CD
-│   ├── ci.yml                          # 构建 + 测试（push/PR）
+│   ├── ci.yml                          # 前端边界测试 + H2/MySQL 集成 + 镜像 smoke + 覆盖率门禁（push/PR）
 │   └── release.yml                     # 发布流程
 ├── docs/                               # 功能文档（版本控制使用/集成指南等）
 ├── AGENTS.md                           # 编码规范（基于《Java 开发手册》华山版）
@@ -419,4 +426,4 @@ Family_Tree/
   `./mvnw install -pl <模块> -DskipTests` 并重启应用。
 - **逻辑删除**：MyBatis-Plus 全局配置 `deleted` 字段逻辑删除。
 - **编码规范**：遵循根目录 `AGENTS.md`（基于《Java 开发手册》华山版裁剪，含 DDD 分层规范）。
-- **测试**：测试代码位于 `family-tree-domain/src/test/` 与 `family-tree-application/src/test/`（160+ 用例），使用 Mockito Mock 仓储接口，运行 `./mvnw test`。
+- **测试**：`./mvnw clean verify -B` 运行 H2 全量测试与覆盖率门禁；`node --test family-tree-web/src/test/js/ft/export.test.cjs` 运行前端导出边界测试。真实 MySQL 集成测试需设置 `MYSQL_IT_ENABLED=true`、`DB_URL`、`DB_USERNAME`、`DB_PASSWORD` 后执行 `./mvnw -pl family-tree-web -am test -Dtest=MysqlPersistenceIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false -B`，严禁指向生产库。

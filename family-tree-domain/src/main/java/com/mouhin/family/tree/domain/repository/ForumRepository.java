@@ -107,6 +107,15 @@ public interface ForumRepository {
     void removeReplyById(Long id);
 
     /**
+     * 判断家族主题或回复是否仍引用指定图片地址
+     *
+     * @param familyId 家族ID
+     * @param imageUrl 图片访问地址
+     * @return 存在引用返回 true
+     */
+    boolean existsImageReference(Long familyId, String imageUrl);
+
+    /**
      * 删除主题的全部回复
      *
      * @param topicId 主题ID

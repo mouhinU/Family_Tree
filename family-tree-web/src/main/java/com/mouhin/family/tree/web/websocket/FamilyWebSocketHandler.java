@@ -1,5 +1,6 @@
 package com.mouhin.family.tree.web.websocket;
 
+import com.mouhin.family.tree.application.service.FamilyStatusGuardApplicationService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import org.slf4j.Logger;
@@ -30,6 +31,11 @@ public class FamilyWebSocketHandler extends TextWebSocketHandler {
     private static final Logger logger = LoggerFactory.getLogger(FamilyWebSocketHandler.class);
 
     private final JsonMapper objectMapper = JsonMapper.builder().build();
+    private final FamilyStatusGuardApplicationService familyStatusGuardService;
+
+    public FamilyWebSocketHandler(FamilyStatusGuardApplicationService familyStatusGuardService) {
+        this.familyStatusGuardService = familyStatusGuardService;
+    }
 
     /** familyId → 在线会话集合 */
     private final ConcurrentHashMap<Long, Set<WebSocketSession>> familySessions = new ConcurrentHashMap<>();
@@ -50,6 +56,13 @@ public class FamilyWebSocketHandler extends TextWebSocketHandler {
                     logger.warn("WebSocket session {} register rejected: no family bound to session",
                             session.getId());
                     session.close(CloseStatus.POLICY_VIOLATION.withReason("no family bound"));
+                    return;
+                }
+                Object userIdAttr = session.getAttributes()
+                        .get(FamilyWebSocketHandshakeInterceptor.ATTR_USER_ID);
+                if (!(userIdAttr instanceof Long userId)
+                        || !familyStatusGuardService.isMember(familyId, userId)) {
+                    session.close(CloseStatus.POLICY_VIOLATION.withReason("membership revoked"));
                     return;
                 }
                 registerSession(familyId, session);
@@ -93,6 +106,13 @@ public class FamilyWebSocketHandler extends TextWebSocketHandler {
         TextMessage textMessage = new TextMessage(message);
         for (WebSocketSession session : sessions) {
             if (session.isOpen()) {
+                Object userIdAttr = session.getAttributes()
+                        .get(FamilyWebSocketHandshakeInterceptor.ATTR_USER_ID);
+                if (!(userIdAttr instanceof Long userId)
+                        || !familyStatusGuardService.isMember(familyId, userId)) {
+                    closeRevokedSession(session);
+                    continue;
+                }
                 try {
                     session.sendMessage(textMessage);
                 } catch (IOException e) {
@@ -100,6 +120,14 @@ public class FamilyWebSocketHandler extends TextWebSocketHandler {
                             session.getId(), e.getMessage());
                 }
             }
+        }
+    }
+
+    private void closeRevokedSession(WebSocketSession session) {
+        try {
+            session.close(CloseStatus.POLICY_VIOLATION.withReason("membership revoked"));
+        } catch (IOException e) {
+            logger.warn("Failed to close revoked WebSocket session {}: {}", session.getId(), e.getMessage());
         }
     }
 

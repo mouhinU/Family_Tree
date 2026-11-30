@@ -28,7 +28,7 @@ class AuthStatusTest {
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(new AuthController(null, null, null, null, null, null, null))
+        mockMvc = MockMvcBuilders.standaloneSetup(new AuthController(null, null, null, null, null, null, null, null))
                 .build();
     }
 

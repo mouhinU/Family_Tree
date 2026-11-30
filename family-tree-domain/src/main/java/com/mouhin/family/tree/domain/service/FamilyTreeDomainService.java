@@ -156,6 +156,7 @@ public class FamilyTreeDomainService {
 
         NodeDetailVO detail = new NodeDetailVO();
         detail.setId(node.getId());
+        detail.setVersion(node.getVersion());
         detail.setName(node.getName());
         detail.setGender(node.getGender());
         detail.setBirthDate(node.getBirthDate() != null ? node.getBirthDate().toString() : null);
@@ -188,6 +189,7 @@ public class FamilyTreeDomainService {
             row.setNodeId(spouseId);
             row.setName(spouseNode.getName());
             row.setRelationId(rel.getId());
+            row.setVersion(rel.getVersion());
             row.setDivorced(divorced);
             row.setWidowed(widowed);
             row.setMarriageDate(rel.getMarriageDate() != null
@@ -473,6 +475,7 @@ public class FamilyTreeDomainService {
     private TreeNodeVO toVO(FamilyNode node) {
         TreeNodeVO vo = new TreeNodeVO();
         vo.setId(node.getId());
+        vo.setVersion(node.getVersion());
         vo.setName(node.getName());
         vo.setGender(node.getGender());
         vo.setBirthDate(node.getBirthDate() != null

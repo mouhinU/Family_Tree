@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * 忌日提醒应用服务
@@ -24,22 +25,29 @@ public class DeathAnniversaryApplicationService {
 
     private final FamilyNodeRepository familyNodeRepository;
     private final DeathAnniversaryDomainService deathAnniversaryDomainService;
+    private final FamilyNodeVisibilityApplicationService visibilityService;
 
     public DeathAnniversaryApplicationService(FamilyNodeRepository familyNodeRepository,
-                                              DeathAnniversaryDomainService deathAnniversaryDomainService) {
+                                              DeathAnniversaryDomainService deathAnniversaryDomainService,
+                                              FamilyNodeVisibilityApplicationService visibilityService) {
         this.familyNodeRepository = familyNodeRepository;
         this.deathAnniversaryDomainService = deathAnniversaryDomainService;
+        this.visibilityService = visibilityService;
     }
 
     /**
      * 获取未来 N 天内的忌日提醒列表
      *
      * @param familyId 家族ID
+     * @param userId   当前用户ID
      * @param days     提前天数（含今天）
      * @return 忌日提醒列表
      */
-    public List<DeathAnniversaryDTO> getUpcoming(Long familyId, int days) {
-        List<FamilyNode> deceasedNodes = familyNodeRepository.findDeceasedByFamilyId(familyId);
+    public List<DeathAnniversaryDTO> getUpcoming(Long familyId, Long userId, int days) {
+        Set<Long> visibleNodeIds = visibilityService.resolveDetailVisibleNodeIds(familyId, userId);
+        List<FamilyNode> deceasedNodes = familyNodeRepository.findDeceasedByFamilyId(familyId).stream()
+                .filter(node -> visibleNodeIds == null || visibleNodeIds.contains(node.getId()))
+                .toList();
         List<DeathAnniversaryDomainService.AnniversaryInfo> infos =
                 deathAnniversaryDomainService.calculateUpcoming(deceasedNodes, days);
 

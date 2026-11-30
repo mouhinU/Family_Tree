@@ -1,8 +1,10 @@
 package com.mouhin.family.tree.application.service;
 
+import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.FamilyRelationDTO;
 import com.mouhin.family.tree.common.enums.RelationTypeEnum;
 import com.mouhin.family.tree.common.exception.BusinessException;
+import com.mouhin.family.tree.common.exception.ConflictException;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.entity.FamilyRelation;
 import com.mouhin.family.tree.domain.event.FamilyTreeUpdatedEvent;
@@ -130,7 +132,9 @@ public class FamilyRelationApplicationService {
                     && !Objects.equals(fromNode.getGeneration(), toNode.getGeneration())) {
                 toNode.setGeneration(fromNode.getGeneration());
                 toNode.setUpdateTime(LocalDateTime.now());
-                familyNodeRepository.update(toNode);
+                if (familyNodeRepository.update(toNode) == 0) {
+                    throw new ConflictException(FamilyTreeConsts.OPTIMISTIC_LOCK_CONFLICT_MESSAGE);
+                }
             }
         }
 
@@ -218,14 +222,19 @@ public class FamilyRelationApplicationService {
      * @param username  操作者姓名
      * @param ipAddress IP地址
      * @param dto       关系数据
+     * @return 更新后的关系数据，包含新版本号
      */
     @Transactional(rollbackFor = Exception.class)
-    public void updateRelation(Long familyId, Long userId, String username, String ipAddress,
-                               FamilyRelationDTO dto) {
+    public FamilyRelationDTO updateRelation(Long familyId, Long userId, String username, String ipAddress,
+                                            FamilyRelationDTO dto) {
+        if (dto.getVersion() == null) {
+            throw new ConflictException(FamilyTreeConsts.OPTIMISTIC_LOCK_VERSION_REQUIRED_MESSAGE);
+        }
         FamilyRelation relation = familyRelationRepository.findById(dto.getId());
         if (relation == null || !Objects.equals(relation.getFamilyId(), familyId)) {
             throw new BusinessException("关系不存在或无权操作");
         }
+        relation.setVersion(dto.getVersion());
         // 非管理员关系收口：被修改关系两端节点必须都在其直系可见集合内
         visibilityService.assertOperableNodes(familyId, userId,
                 relation.getFromNodeId(), relation.getToNodeId());
@@ -258,7 +267,9 @@ public class FamilyRelationApplicationService {
             relation.setEndType(dto.getEndType());
         }
         relation.setUpdateTime(LocalDateTime.now());
-        familyRelationRepository.update(relation);
+        if (familyRelationRepository.update(relation) == 0) {
+            throw new ConflictException(FamilyTreeConsts.OPTIMISTIC_LOCK_CONFLICT_MESSAGE);
+        }
 
         logger.info("Updated relation id={} divorced={} widowed={} for family={}",
                 dto.getId(), dto.getDivorced(), dto.getWidowed(), familyId);
@@ -277,6 +288,7 @@ public class FamilyRelationApplicationService {
                     findNodeName(relation.getFromNodeId()), findNodeName(relation.getToNodeId()),
                     relation.getMarriageDate(), false);
         }
+        return toDTO(relation);
     }
 
     /**
@@ -334,7 +346,9 @@ public class FamilyRelationApplicationService {
             int childGen = parent.getGeneration() + 1;
             child.setGeneration(childGen);
             child.setUpdateTime(LocalDateTime.now());
-            familyNodeRepository.update(child);
+            if (familyNodeRepository.update(child) == 0) {
+                throw new ConflictException(FamilyTreeConsts.OPTIMISTIC_LOCK_CONFLICT_MESSAGE);
+            }
             familyNodeApplicationService.syncDescendantGenerations(
                     familyId, child.getId(), childGen);
         }
@@ -371,6 +385,7 @@ public class FamilyRelationApplicationService {
         clone.setWidowed(source.getWidowed());
         clone.setMarriageOrder(source.getMarriageOrder());
         clone.setEndType(source.getEndType());
+        clone.setVersion(source.getVersion());
         clone.setCreateTime(source.getCreateTime());
         clone.setUpdateTime(source.getUpdateTime());
         return clone;
@@ -393,6 +408,7 @@ public class FamilyRelationApplicationService {
     private FamilyRelationDTO toDTO(FamilyRelation entity) {
         FamilyRelationDTO dto = new FamilyRelationDTO();
         dto.setId(entity.getId());
+        dto.setVersion(entity.getVersion());
         dto.setFromNodeId(entity.getFromNodeId());
         dto.setToNodeId(entity.getToNodeId());
         dto.setRelationType(entity.getRelationType());

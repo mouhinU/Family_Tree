@@ -40,12 +40,13 @@ logging:
   level:
     com.mouhin.family.tree: warn
 
-# Actuator 生产安全：仅暴露 health + info，metrics/prometheus 需认证
+# Actuator 生产安全：仅暴露 health + info，不开放 env/heapdump/metrics。
+# /actuator/prometheus 仅允许平台白名单管理员会话或 PROMETHEUS_SCRAPE_TOKEN 抓取。
 management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics,prometheus
+        include: health,info
   endpoint:
     health:
       show-details: when-authorized

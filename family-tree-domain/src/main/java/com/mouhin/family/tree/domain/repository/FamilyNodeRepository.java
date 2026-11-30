@@ -68,8 +68,9 @@ public interface FamilyNodeRepository {
      * 更新节点
      *
      * @param node 节点领域对象
+     * @return 更新行数，版本冲突时为 0
      */
-    void update(FamilyNode node);
+    int update(FamilyNode node);
 
     /**
      * 根据ID删除节点
@@ -95,10 +96,14 @@ public interface FamilyNodeRepository {
 
     /**
      * 批量更新节点世代
+     * <p>
+     * 每个节点均按读取快照中的版本号做乐观锁校验；调用方须在事务内核对实际更新行数，
+     * 任一节点版本冲突时应回滚整批更新。
      *
-     * @param nodes 需要更新世代的节点列表
+     * @param nodes 需要更新世代的节点列表，元素须包含读取时的版本号
+     * @return 实际更新行数；空列表返回 0，版本冲突的节点不会更新
      */
-    void batchUpdateGeneration(List<FamilyNode> nodes);
+    int batchUpdateGeneration(List<FamilyNode> nodes);
 
     /**
      * 查询家族中已去世的节点

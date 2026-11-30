@@ -13,6 +13,9 @@
     /** 当前选中的 AI 功能标签 */
     var currentTab = 'smart-entry';
 
+    /** OCR 本地预览单张图片上限 5MB，避免 DataURL 放大占用浏览器内存 */
+    var MAX_OCR_IMAGE_BYTES = 5 * 1024 * 1024;
+
     /**
      * 功能标签配置
      * managerOnly 标签（智能录入/问答/OCR）为整族级操作，仅族长/管理员可见；
@@ -466,14 +469,29 @@
      * 处理 OCR 图片上传（前端 OCR 识别）
      */
     function handleOcrImage(e) {
-        var file = e.target.files[0];
+        var input = e.target;
+        var file = input.files[0];
+        var preview = document.getElementById('ai-ocr-preview');
         if (!file) { return; }
 
-        var preview = document.getElementById('ai-ocr-preview');
+        // 超限时不得调用 readAsDataURL，否则大文件仍会膨胀为数倍内存
+        if (file.size > MAX_OCR_IMAGE_BYTES) {
+            input.value = '';
+            preview.innerHTML = '';
+            preview.style.display = 'none';
+            FT.toast('图片大小不能超过5MB', 'warning');
+            return;
+        }
+
         var reader = new FileReader();
         reader.onload = function (ev) {
             preview.innerHTML = '<img src="' + ev.target.result + '" style="max-width:100%;max-height:200px;border-radius:6px;">';
             preview.style.display = 'block';
+        };
+        reader.onerror = function () {
+            preview.innerHTML = '';
+            preview.style.display = 'none';
+            FT.toast('图片读取失败，请重新选择', 'error');
         };
         reader.readAsDataURL(file);
 

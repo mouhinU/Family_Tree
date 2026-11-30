@@ -31,6 +31,7 @@ public class FamilyRelation {
     private Boolean widowed;
     private Integer marriageOrder;
     private String endType;
+    private Integer version;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 

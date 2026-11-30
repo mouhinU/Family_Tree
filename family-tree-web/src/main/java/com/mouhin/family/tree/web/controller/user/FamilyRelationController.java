@@ -54,14 +54,15 @@ public class FamilyRelationController extends BaseController {
     }
 
     @PutMapping
-    public Result<Void> update(@RequestBody FamilyRelationDTO dto, HttpSession session,
-                               HttpServletRequest request) {
+    public Result<FamilyRelationDTO> update(@RequestBody FamilyRelationDTO dto, HttpSession session,
+                                            HttpServletRequest request) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
         String username = (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME);
         String ipAddress = getClientIp(request);
-        familyRelationService.updateRelation(familyId, userId, username, ipAddress, dto);
-        return Result.success();
+        FamilyRelationDTO updated = familyRelationService.updateRelation(
+                familyId, userId, username, ipAddress, dto);
+        return Result.success(updated);
     }
 
     @GetMapping("/node/{nodeId}")

@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -37,11 +38,14 @@ public class AnniversaryApplicationService {
 
     private final AnniversaryRepository anniversaryRepository;
     private final FamilyNodeRepository familyNodeRepository;
+    private final FamilyNodeVisibilityApplicationService visibilityService;
 
     public AnniversaryApplicationService(AnniversaryRepository anniversaryRepository,
-                                         FamilyNodeRepository familyNodeRepository) {
+                                         FamilyNodeRepository familyNodeRepository,
+                                         FamilyNodeVisibilityApplicationService visibilityService) {
         this.anniversaryRepository = anniversaryRepository;
         this.familyNodeRepository = familyNodeRepository;
+        this.visibilityService = visibilityService;
     }
 
     /**
@@ -82,6 +86,11 @@ public class AnniversaryApplicationService {
         if (anniversaries.isEmpty()) {
             return List.of();
         }
+        Set<Long> visibleNodeIds = visibilityService.resolveDetailVisibleNodeIds(familyId, currentUserId);
+        anniversaries = anniversaries.stream()
+                .filter(a -> a.getNodeId() == null || visibleNodeIds == null
+                        || visibleNodeIds.contains(a.getNodeId()))
+                .collect(Collectors.toList());
         // 批量解析关联节点名称
         List<Long> nodeIds = anniversaries.stream()
                 .map(FamilyAnniversary::getNodeId)

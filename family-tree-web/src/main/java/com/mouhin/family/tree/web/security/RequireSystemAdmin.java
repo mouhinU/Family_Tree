@@ -20,4 +20,9 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.RUNTIME)
 @Documented
 public @interface RequireSystemAdmin {
+
+    /**
+     * 是否允许使用独立指标抓取 Token；仅指标端点可启用
+     */
+    boolean allowMetricsToken() default false;
 }

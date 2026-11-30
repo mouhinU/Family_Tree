@@ -69,6 +69,14 @@ public class FamilyStatusInterceptor implements HandlerInterceptor {
             return true;
         }
         Long familyId = (Long) session.getAttribute(FamilyTreeConsts.SESSION_FAMILY_ID);
+        if (familyId != null) {
+            Long userId = (Long) session.getAttribute(FamilyTreeConsts.SESSION_USER_ID);
+            if (!familyStatusGuardService.isMember(familyId, userId)) {
+                session.removeAttribute(FamilyTreeConsts.SESSION_FAMILY_ID);
+                reject(response, HttpServletResponse.SC_FORBIDDEN, "您已不属于该家族");
+                return false;
+            }
+        }
         FamilyStatusEnum status = familyStatusGuardService.statusOf(familyId);
         if (status == FamilyStatusEnum.NORMAL) {
             return true;

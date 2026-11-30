@@ -86,9 +86,13 @@ public class FamilyNodeRepositoryImpl implements FamilyNodeRepository {
     }
 
     @Override
-    public void update(FamilyNode entity) {
+    public int update(FamilyNode entity) {
         FamilyNodeDO doObj = FamilyNodeConverter.toDO(entity);
-        mapper.updateById(doObj);
+        int updated = mapper.updateById(doObj);
+        if (updated > 0) {
+            entity.setVersion(doObj.getVersion());
+        }
+        return updated;
     }
 
     @Override
@@ -110,15 +114,29 @@ public class FamilyNodeRepositoryImpl implements FamilyNodeRepository {
     }
 
     @Override
-    public void batchUpdateGeneration(List<FamilyNode> nodes) {
+    public int batchUpdateGeneration(List<FamilyNode> nodes) {
+        if (nodes == null || nodes.isEmpty()) {
+            return 0;
+        }
+        int updated = 0;
         for (FamilyNode node : nodes) {
+            if (node.getVersion() == null) {
+                continue;
+            }
             LambdaUpdateWrapper<FamilyNodeDO> wrapper = new LambdaUpdateWrapper<>();
             wrapper.eq(FamilyNodeDO::getId, node.getId())
+                    .eq(FamilyNodeDO::getVersion, node.getVersion())
                     .set(FamilyNodeDO::getGeneration, node.getGeneration())
+                    .setSql("version = version + 1")
                     .set(FamilyNodeDO::getUpdateTime, node.getUpdateTime() != null
                             ? node.getUpdateTime() : LocalDateTime.now());
-            mapper.update(null, wrapper);
+            int rows = mapper.update(null, wrapper);
+            if (rows > 0) {
+                updated += rows;
+                node.setVersion(node.getVersion() + 1);
+            }
         }
+        return updated;
     }
 
     @Override
@@ -141,6 +159,7 @@ public class FamilyNodeRepositoryImpl implements FamilyNodeRepository {
     public void updateFamilyIdByUserId(Long userId, Long newFamilyId) {
         LambdaUpdateWrapper<FamilyNodeDO> wrapper = new LambdaUpdateWrapper<>();
         wrapper.set(FamilyNodeDO::getFamilyId, newFamilyId);
+        wrapper.setSql("version = version + 1");
         wrapper.eq(FamilyNodeDO::getUserId, userId);
         mapper.update(null, wrapper);
     }
@@ -149,6 +168,7 @@ public class FamilyNodeRepositoryImpl implements FamilyNodeRepository {
     public void updateColorLabel(Long familyId, List<Long> nodeIds, String colorLabel) {
         LambdaUpdateWrapper<FamilyNodeDO> wrapper = new LambdaUpdateWrapper<>();
         wrapper.set(FamilyNodeDO::getColorLabel, colorLabel);
+        wrapper.setSql("version = version + 1");
         wrapper.eq(FamilyNodeDO::getFamilyId, familyId);
         wrapper.in(FamilyNodeDO::getId, nodeIds);
         mapper.update(null, wrapper);

@@ -25,8 +25,9 @@ public interface FamilyRelationRepository {
      * 更新关系
      *
      * @param relation 关系领域对象
+     * @return 更新行数，版本冲突时为 0
      */
-    void update(FamilyRelation relation);
+    int update(FamilyRelation relation);
 
     /**
      * 根据ID查询关系

@@ -34,6 +34,7 @@ public class DeathAnniversaryController extends BaseController {
     public Result<?> upcoming(@RequestParam(defaultValue = "30") int days,
                               HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
-        return Result.success(deathAnniversaryService.getUpcoming(familyId, days));
+        Long userId = getCurrentUserId(session);
+        return Result.success(deathAnniversaryService.getUpcoming(familyId, userId, days));
     }
 }

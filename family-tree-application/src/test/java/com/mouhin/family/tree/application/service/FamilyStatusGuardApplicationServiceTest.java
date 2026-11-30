@@ -2,6 +2,8 @@ package com.mouhin.family.tree.application.service;
 
 import com.mouhin.family.tree.common.enums.FamilyStatusEnum;
 import com.mouhin.family.tree.domain.entity.Family;
+import com.mouhin.family.tree.domain.entity.FamilyMember;
+import com.mouhin.family.tree.domain.repository.FamilyMemberRepository;
 import com.mouhin.family.tree.domain.repository.FamilyRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -9,6 +11,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -31,6 +35,9 @@ class FamilyStatusGuardApplicationServiceTest {
     @Mock
     private FamilyRepository familyRepository;
 
+    @Mock
+    private FamilyMemberRepository familyMemberRepository;
+
     private Family familyWithStatus(String status) {
         Family family = new Family();
         family.setId(FAMILY_ID);
@@ -41,7 +48,7 @@ class FamilyStatusGuardApplicationServiceTest {
 
     @Test
     void missingFamilyIdSkipsRepository() {
-        FamilyStatusGuardApplicationService service = new FamilyStatusGuardApplicationService(familyRepository);
+        FamilyStatusGuardApplicationService service = new FamilyStatusGuardApplicationService(familyRepository, familyMemberRepository);
 
         assertEquals(FamilyStatusEnum.NORMAL, service.statusOf(null));
         verify(familyRepository, never()).findById(any());
@@ -49,7 +56,7 @@ class FamilyStatusGuardApplicationServiceTest {
 
     @Test
     void unknownFamilyFallsBackToNormal() {
-        FamilyStatusGuardApplicationService service = new FamilyStatusGuardApplicationService(familyRepository);
+        FamilyStatusGuardApplicationService service = new FamilyStatusGuardApplicationService(familyRepository, familyMemberRepository);
         when(familyRepository.findById(FAMILY_ID)).thenReturn(null);
 
         assertEquals(FamilyStatusEnum.NORMAL, service.statusOf(FAMILY_ID));
@@ -57,15 +64,35 @@ class FamilyStatusGuardApplicationServiceTest {
 
     @Test
     void legacyRowWithoutStatusColumnValueFallsBackToNormal() {
-        FamilyStatusGuardApplicationService service = new FamilyStatusGuardApplicationService(familyRepository);
+        FamilyStatusGuardApplicationService service = new FamilyStatusGuardApplicationService(familyRepository, familyMemberRepository);
         when(familyRepository.findById(FAMILY_ID)).thenReturn(familyWithStatus(null));
 
         assertEquals(FamilyStatusEnum.NORMAL, service.statusOf(FAMILY_ID));
     }
 
     @Test
+    void membershipIsReadFromRepositoryInRealTime() {
+        FamilyStatusGuardApplicationService service =
+                new FamilyStatusGuardApplicationService(familyRepository, familyMemberRepository);
+        when(familyMemberRepository.findByFamilyIdAndUserId(FAMILY_ID, 7L)).thenReturn(new FamilyMember());
+
+        assertTrue(service.isMember(FAMILY_ID, 7L));
+    }
+
+    @Test
+    void removedMembershipAndMissingContextFailClosed() {
+        FamilyStatusGuardApplicationService service =
+                new FamilyStatusGuardApplicationService(familyRepository, familyMemberRepository);
+
+        assertFalse(service.isMember(FAMILY_ID, 7L));
+        assertFalse(service.isMember(null, 7L));
+        assertFalse(service.isMember(FAMILY_ID, null));
+        verify(familyMemberRepository).findByFamilyIdAndUserId(FAMILY_ID, 7L);
+    }
+
+    @Test
     void governanceMarksAreReturnedAsIs() {
-        FamilyStatusGuardApplicationService service = new FamilyStatusGuardApplicationService(familyRepository);
+        FamilyStatusGuardApplicationService service = new FamilyStatusGuardApplicationService(familyRepository, familyMemberRepository);
         when(familyRepository.findById(FAMILY_ID)).thenReturn(familyWithStatus("FROZEN"));
         assertEquals(FamilyStatusEnum.FROZEN, service.statusOf(FAMILY_ID));
 

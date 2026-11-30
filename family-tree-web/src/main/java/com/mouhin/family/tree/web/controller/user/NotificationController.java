@@ -62,8 +62,8 @@ public class NotificationController extends BaseController {
      * 标记单条通知为已读
      */
     @PostMapping("/{id}/read")
-    public Result<Void> markAsRead(@PathVariable Long id) {
-        notificationRepository.markAsRead(id);
+    public Result<Void> markAsRead(@PathVariable Long id, HttpSession session) {
+        notificationRepository.markAsRead(id, getCurrentUserId(session));
         return Result.success(null);
     }
 

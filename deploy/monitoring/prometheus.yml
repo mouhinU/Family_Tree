@@ -5,11 +5,17 @@ global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
+rule_files:
+  - /etc/prometheus/family-tree-alerts.yml
+
 scrape_configs:
   # 应用指标
   - job_name: "family-tree"
     metrics_path: "/actuator/prometheus"
     scrape_interval: 10s
+    # 文件内容为随机抓取 Token（不含 Bearer 前缀），由部署侧以 0400 权限挂载
+    authorization:
+      credentials: /etc/prometheus/scrape-token
     static_configs:
       - targets: [ "family-tree:8090" ]
         labels:

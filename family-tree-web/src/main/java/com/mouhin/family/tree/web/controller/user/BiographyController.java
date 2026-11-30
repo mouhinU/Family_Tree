@@ -40,6 +40,7 @@ public class BiographyController extends BaseController {
         Map<String, Object> data = new HashMap<>(4);
         data.put("nodeId", nodeId);
         data.put("biography", biography);
+        data.put("version", biographyApplicationService.getNodeVersion(familyId, nodeId));
         return Result.success(data);
     }
 

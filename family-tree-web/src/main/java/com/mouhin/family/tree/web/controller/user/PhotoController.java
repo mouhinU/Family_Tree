@@ -10,6 +10,8 @@ import com.mouhin.family.tree.common.exception.BusinessException;
 import com.mouhin.family.tree.common.result.Result;
 import com.mouhin.family.tree.domain.entity.FamilyPhoto;
 import com.mouhin.family.tree.web.storage.PhotoStorage;
+import com.mouhin.family.tree.web.security.NodeAccessActionEnum;
+import com.mouhin.family.tree.web.security.RequireNodeAccess;
 import jakarta.servlet.http.HttpSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -112,7 +114,8 @@ public class PhotoController extends BaseController {
      */
     @DeleteMapping("/{id}")
     public Result<Void> removePhoto(@PathVariable Long id, HttpSession session) {
-        PhotoVO removed = photoApplicationService.removePhoto(id, getCurrentUserId(session));
+        Long familyId = getCurrentFamilyId(session);
+        PhotoVO removed = photoApplicationService.removePhoto(familyId, id, getCurrentUserId(session));
         photoStorage.deleteByUrl(removed.getPhotoUrl());
         return Result.success();
     }
@@ -121,6 +124,7 @@ public class PhotoController extends BaseController {
      * 为照片标记人物
      */
     @PostMapping("/{photoId}/tags")
+    @RequireNodeAccess(node = "#dto.nodeId", action = NodeAccessActionEnum.OPERATE)
     public Result<PhotoTagVO> addTag(@PathVariable Long photoId,
                                      @RequestBody PhotoTagDTO dto,
                                      HttpSession session) {
@@ -164,6 +168,12 @@ public class PhotoController extends BaseController {
             filePath = photoStorage.resolve(familyId, fileName);
         } catch (BusinessException e) {
             return ResponseEntity.badRequest().build();
+        }
+        try {
+            photoApplicationService.assertPhotoFileVisible(familyId, getCurrentUserId(session),
+                    photoStorage.urlOf(familyId, fileName));
+        } catch (BusinessException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
         if (!Files.isRegularFile(filePath)) {
             return ResponseEntity.notFound().build();

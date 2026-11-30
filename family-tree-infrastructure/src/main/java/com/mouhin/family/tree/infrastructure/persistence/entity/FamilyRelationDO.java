@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.Version;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -68,6 +69,9 @@ public class FamilyRelationDO {
      * 婚姻终止方式：DIVORCED / WIDOWED / ALIVE
      */
     private String endType;
+
+    @Version
+    private Integer version;
 
     private LocalDateTime createTime;
 

@@ -3,6 +3,7 @@ package com.mouhin.family.tree.infrastructure.persistence.entity;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.Version;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -97,6 +98,9 @@ public class FamilyNodeDO {
      * 人物传记（富文本，服务端已白名单清洗）
      */
     private String biography;
+
+    @Version
+    private Integer version;
 
     private LocalDateTime createTime;
 

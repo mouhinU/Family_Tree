@@ -37,6 +37,7 @@ public class BirthdayReminderController extends BaseController {
     public Result<List<BirthdayReminderVO>> upcoming(@RequestParam(defaultValue = "30") int days,
                                                      HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
-        return Result.success(birthdayReminderApplicationService.getUpcoming(familyId, days));
+        Long userId = getCurrentUserId(session);
+        return Result.success(birthdayReminderApplicationService.getUpcoming(familyId, userId, days));
     }
 }

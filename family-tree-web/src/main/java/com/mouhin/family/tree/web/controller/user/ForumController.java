@@ -1,7 +1,8 @@
 package com.mouhin.family.tree.web.controller.user;
 
-import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.application.service.ForumApplicationService;
+import com.mouhin.family.tree.web.controller.BaseController;
+import com.mouhin.family.tree.web.storage.PhotoStorage;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.ForumReplyVO;
 import com.mouhin.family.tree.common.dto.ForumTopicDTO;
@@ -12,17 +13,12 @@ import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.UUID;
 
 /**
  * 家族论坛控制器
@@ -36,23 +32,12 @@ public class ForumController extends BaseController {
 
     private static final Logger logger = LoggerFactory.getLogger(ForumController.class);
 
-    /**
-     * 允许的图片类型（论坛富文本配图）
-     */
-    private static final String[] ALLOWED_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"};
-
-    /**
-     * 配图最大 5MB
-     */
-    private static final long MAX_SIZE = 5L * 1024 * 1024;
-
     private final ForumApplicationService forumApplicationService;
+    private final PhotoStorage photoStorage;
 
-    @Value("${family-tree.photo.dir:./data/photos}")
-    private String photoDir;
-
-    public ForumController(ForumApplicationService forumApplicationService) {
+    public ForumController(ForumApplicationService forumApplicationService, PhotoStorage photoStorage) {
         this.forumApplicationService = forumApplicationService;
+        this.photoStorage = photoStorage;
     }
 
     /**
@@ -137,33 +122,12 @@ public class ForumController extends BaseController {
     public Result<Map<String, Object>> uploadImage(@RequestParam("file") MultipartFile file,
                                                    HttpSession session) {
         Long userId = getCurrentUserId(session);
-        getCurrentFamilyId(session);
-
-        if (file.isEmpty()) {
-            return Result.fail(400, "请选择图片文件");
-        }
-        if (file.getSize() > MAX_SIZE) {
-            return Result.fail(400, "图片大小不能超过5MB");
-        }
-        String contentType = file.getContentType();
-        boolean typeOk = false;
-        for (String allowed : ALLOWED_TYPES) {
-            if (allowed.equals(contentType)) {
-                typeOk = true;
-                break;
-            }
-        }
-        if (!typeOk) {
-            return Result.fail(400, "仅支持 JPG/PNG/GIF/WebP 格式");
-        }
+        Long familyId = getCurrentFamilyId(session);
 
         try {
-            Path dirPath = Paths.get(photoDir);
-            Files.createDirectories(dirPath);
-            String ext = contentType.substring(contentType.lastIndexOf('/') + 1);
-            String fileName = "forum_" + userId + "_" + UUID.randomUUID() + "." + ext;
-            file.transferTo(dirPath.resolve(fileName).toFile());
-            String url = "/api/photo/" + fileName;
+            // 与相册共用类型、大小及像素校验，落盘路径严格限制在当前家族目录
+            String fileName = photoStorage.store(familyId, userId, file);
+            String url = photoStorage.urlOf(familyId, fileName);
             logger.info("用户 {} 上传论坛配图: {}", userId, url);
 
             Map<String, Object> data = new HashMap<>(4);

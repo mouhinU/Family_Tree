@@ -10,8 +10,8 @@ import java.util.Objects;
 /**
  * 用户-家族-族谱节点绑定实体（"标记为我"）
  *
- * <p>绑定关系按家族隔离：同一用户在不同家族可绑定不同节点，
- * 因此 (familyId, userId) 唯一，nodeId 为该家族内对应的族谱节点。</p>
+ * <p>绑定关系按家族隔离：同一用户在不同家族可绑定不同节点；同一家族内
+ * (familyId, userId) 与 (familyId, nodeId) 均唯一，一个账号只能标记一个节点，一个节点也只能由一个账号标记。</p>
  *
  * @author Family-Tree
  * @date 2026-11-05

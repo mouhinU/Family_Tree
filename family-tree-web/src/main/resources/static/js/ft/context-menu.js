@@ -20,7 +20,7 @@
     }
 
     // 未绑定成员自愈通道：本家族无绑定节点的非管理员，可见集合为空导致操作门全闭，
-    // 需放行右键入口以触达「标记为我」；后端 bindMyNode 仅校验节点属于当前家族，其余操作接口仍独立拦截。
+    // 后端 bindMyNode 校验成员资格、节点归属与节点占用，其余操作接口仍独立拦截。
     function canOpenMenu(nodeId) {
         if (canOperateNode(nodeId)) {
             return true;

@@ -1,5 +1,7 @@
 package com.mouhin.family.tree.application.service;
 
+import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
+import com.mouhin.family.tree.common.exception.ConflictException;
 import com.mouhin.family.tree.domain.entity.FamilyGeneration;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.entity.FamilyRelation;
@@ -21,6 +23,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -79,6 +82,7 @@ class GenerationRepairApplicationServiceTest {
         when(familyRelationRepository.findByFamilyId(FAMILY_ID)).thenReturn(List.of(relation(1L, 2L)));
         FamilyNode changedNode = node(2L, 1);
         when(generationRepairDomainService.repair(anyList(), anyList())).thenReturn(List.of(changedNode));
+        when(familyNodeRepository.batchUpdateGeneration(List.of(changedNode))).thenReturn(1);
 
         GenerationRepairApplicationService.RepairResult result =
                 generationRepairApplicationService.repairIfUnmanaged(FAMILY_ID);
@@ -96,6 +100,7 @@ class GenerationRepairApplicationServiceTest {
         when(familyNodeRepository.findByFamilyId(FAMILY_ID)).thenReturn(List.of(node(1L), changedNode));
         when(familyRelationRepository.findByFamilyId(FAMILY_ID)).thenReturn(List.of(relation(1L, 2L)));
         when(generationRepairDomainService.repair(anyList(), anyList())).thenReturn(List.of(changedNode));
+        when(familyNodeRepository.batchUpdateGeneration(List.of(changedNode))).thenReturn(1);
 
         int updated = generationRepairApplicationService.repairFamily(FAMILY_ID);
 
@@ -105,6 +110,26 @@ class GenerationRepairApplicationServiceTest {
         ArgumentCaptor<FamilyTreeUpdatedEvent> event = ArgumentCaptor.forClass(FamilyTreeUpdatedEvent.class);
         verify(eventPublisher).publishEvent(event.capture());
         assertEquals(FAMILY_ID, event.getValue().familyId());
+    }
+
+    /**
+     * 任一节点快照过期时必须抛出冲突异常，且不能发布修复成功事件。
+     */
+    @Test
+    void repairFamilyThrowsConflictWhenBatchUpdateHasStaleSnapshot() {
+        FamilyNode first = node(2L, 2);
+        FamilyNode second = node(3L, 2);
+        List<FamilyNode> changed = List.of(first, second);
+        when(familyNodeRepository.findByFamilyId(FAMILY_ID)).thenReturn(List.of(node(1L), first, second));
+        when(familyRelationRepository.findByFamilyId(FAMILY_ID)).thenReturn(List.of());
+        when(generationRepairDomainService.repair(anyList(), anyList())).thenReturn(changed);
+        when(familyNodeRepository.batchUpdateGeneration(changed)).thenReturn(1);
+
+        ConflictException exception = assertThrows(ConflictException.class,
+                () -> generationRepairApplicationService.repairFamily(FAMILY_ID));
+
+        assertEquals(FamilyTreeConsts.OPTIMISTIC_LOCK_CONFLICT_MESSAGE, exception.getMessage());
+        verify(eventPublisher, never()).publishEvent(any());
     }
 
     @Test
@@ -142,6 +167,7 @@ class GenerationRepairApplicationServiceTest {
         node.setFamilyId(FAMILY_ID);
         node.setName("节点" + id);
         node.setGeneration(generation);
+        node.setVersion(0);
         return node;
     }
 

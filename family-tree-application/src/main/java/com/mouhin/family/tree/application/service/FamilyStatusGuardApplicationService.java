@@ -2,6 +2,8 @@ package com.mouhin.family.tree.application.service;
 
 import com.mouhin.family.tree.common.enums.FamilyStatusEnum;
 import com.mouhin.family.tree.domain.entity.Family;
+import com.mouhin.family.tree.domain.entity.FamilyMember;
+import com.mouhin.family.tree.domain.repository.FamilyMemberRepository;
 import com.mouhin.family.tree.domain.repository.FamilyRepository;
 import org.springframework.stereotype.Service;
 
@@ -18,9 +20,12 @@ import org.springframework.stereotype.Service;
 public class FamilyStatusGuardApplicationService {
 
     private final FamilyRepository familyRepository;
+    private final FamilyMemberRepository familyMemberRepository;
 
-    public FamilyStatusGuardApplicationService(FamilyRepository familyRepository) {
+    public FamilyStatusGuardApplicationService(FamilyRepository familyRepository,
+                                                FamilyMemberRepository familyMemberRepository) {
         this.familyRepository = familyRepository;
+        this.familyMemberRepository = familyMemberRepository;
     }
 
     /**
@@ -35,5 +40,20 @@ public class FamilyStatusGuardApplicationService {
         }
         Family family = familyRepository.findById(familyId);
         return family == null ? FamilyStatusEnum.NORMAL : family.statusOrDefault();
+    }
+
+    /**
+     * 实时校验用户是否仍属于指定家族。
+     *
+     * @param familyId 家族ID
+     * @param userId   用户ID
+     * @return 成员关系存在时返回 true
+     */
+    public boolean isMember(Long familyId, Long userId) {
+        if (familyId == null || userId == null) {
+            return false;
+        }
+        FamilyMember member = familyMemberRepository.findByFamilyIdAndUserId(familyId, userId);
+        return member != null;
     }
 }

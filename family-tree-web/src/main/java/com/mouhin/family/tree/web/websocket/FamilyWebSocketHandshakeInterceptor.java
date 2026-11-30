@@ -1,5 +1,6 @@
 package com.mouhin.family.tree.web.websocket;
 
+import com.mouhin.family.tree.application.service.FamilyStatusGuardApplicationService;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,6 +38,12 @@ public class FamilyWebSocketHandshakeInterceptor implements HandshakeInterceptor
     /** WebSocket 会话属性键：家族ID */
     public static final String ATTR_FAMILY_ID = "familyId";
 
+    private final FamilyStatusGuardApplicationService familyStatusGuardService;
+
+    public FamilyWebSocketHandshakeInterceptor(FamilyStatusGuardApplicationService familyStatusGuardService) {
+        this.familyStatusGuardService = familyStatusGuardService;
+    }
+
     @Override
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
                                    WebSocketHandler wsHandler, Map<String, Object> attributes) {
@@ -62,6 +69,10 @@ public class FamilyWebSocketHandshakeInterceptor implements HandshakeInterceptor
         }
 
         Long familyId = (Long) session.getAttribute(FamilyTreeConsts.SESSION_FAMILY_ID);
+        if (familyId == null || !familyStatusGuardService.isMember(familyId, userId)) {
+            logger.warn("WebSocket handshake rejected: user {} is not a member of family {}", userId, familyId);
+            return false;
+        }
         attributes.put(ATTR_USER_ID, userId);
         attributes.put(ATTR_FAMILY_ID, familyId);
         return true;

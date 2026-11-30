@@ -16,6 +16,7 @@ import java.time.LocalDate;
 public class FamilyRelationDTO {
 
     private Long id;
+    private Integer version;
     private Long fromNodeId;
     private Long toNodeId;
     private Integer relationType;

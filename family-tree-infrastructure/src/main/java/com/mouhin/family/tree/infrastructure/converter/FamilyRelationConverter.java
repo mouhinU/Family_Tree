@@ -41,6 +41,7 @@ public final class FamilyRelationConverter {
         entity.setWidowed(doObj.getWidowed());
         entity.setMarriageOrder(doObj.getMarriageOrder());
         entity.setEndType(doObj.getEndType());
+        entity.setVersion(doObj.getVersion());
         entity.setCreateTime(doObj.getCreateTime());
         entity.setUpdateTime(doObj.getUpdateTime());
         return entity;
@@ -69,6 +70,7 @@ public final class FamilyRelationConverter {
         doObj.setWidowed(entity.getWidowed());
         doObj.setMarriageOrder(entity.getMarriageOrder());
         doObj.setEndType(entity.getEndType());
+        doObj.setVersion(entity.getVersion());
         doObj.setCreateTime(entity.getCreateTime());
         doObj.setUpdateTime(entity.getUpdateTime());
         return doObj;

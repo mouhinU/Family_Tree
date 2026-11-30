@@ -51,6 +51,7 @@ public final class FamilyNodeConverter {
         entity.setSpouseName(doObj.getSpouseName());
         entity.setSpouseOriginFamily(doObj.getSpouseOriginFamily());
         entity.setBiography(doObj.getBiography());
+        entity.setVersion(doObj.getVersion());
         entity.setCreateTime(doObj.getCreateTime());
         entity.setUpdateTime(doObj.getUpdateTime());
         return entity;
@@ -89,6 +90,7 @@ public final class FamilyNodeConverter {
         doObj.setSpouseName(entity.getSpouseName());
         doObj.setSpouseOriginFamily(entity.getSpouseOriginFamily());
         doObj.setBiography(entity.getBiography());
+        doObj.setVersion(entity.getVersion());
         doObj.setCreateTime(entity.getCreateTime());
         doObj.setUpdateTime(entity.getUpdateTime());
         return doObj;

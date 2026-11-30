@@ -77,6 +77,8 @@ public class VersionControlController extends BaseController {
                                                            @RequestParam(defaultValue = "20") int size,
                                                            HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
+        Long userId = getCurrentUserId(session);
+        versionControlService.assertRelationHistoryVisible(relationId, familyId, userId);
         List<RelationHistory> historyList = versionControlService.getRelationHistory(relationId, familyId, page, size);
         long total = versionControlService.countRelationHistory(relationId, familyId);
 
@@ -122,7 +124,10 @@ public class VersionControlController extends BaseController {
                                                                   @RequestParam Integer v2,
                                                                   HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
-        Map<String, Object[]> differences = versionControlService.compareRelationVersions(relationId, v1, v2, familyId);
+        Long userId = getCurrentUserId(session);
+        versionControlService.assertRelationHistoryVisible(relationId, familyId, userId);
+        Map<String, Object[]> differences = versionControlService.compareRelationVersions(relationId, v1, v2, familyId,
+                userId);
         return Result.success(differences);
     }
 

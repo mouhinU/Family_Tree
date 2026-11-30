@@ -17,4 +17,9 @@ public class BiographyUpdateDTO {
      * 富文本传记内容（空串表示清空传记）
      */
     private String biography;
+
+    /**
+     * 打开传记时取得的节点版本号
+     */
+    private Integer version;
 }

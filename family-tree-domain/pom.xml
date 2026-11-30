@@ -14,6 +14,11 @@
     <name>Family Tree Domain</name>
     <description>领域层：实体、值对象、领域服务、仓储接口、领域事件</description>
 
+    <properties>
+        <!-- 2026-11-30 现有测试基线：行覆盖率 44.0678% -->
+        <jacoco.minimum.line-coverage>0.4406</jacoco.minimum.line-coverage>
+    </properties>
+
     <dependencies>
         <!-- 公共模块 -->
         <dependency>

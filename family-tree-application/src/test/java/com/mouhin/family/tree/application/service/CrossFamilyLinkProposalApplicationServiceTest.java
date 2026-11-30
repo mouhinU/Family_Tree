@@ -44,6 +44,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -52,6 +53,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -70,6 +72,7 @@ class CrossFamilyLinkProposalApplicationServiceTest {
     private static final Long FAMILY_ID = 100L;
     private static final Long OTHER_FAMILY_ID = 200L;
     private static final Long NODE_ID = 10L;
+    private static final Long OTHER_LOCAL_NODE_ID = 40L;
     private static final Long OTHER_NODE_ID = 30L;
     private static final Long PROPOSAL_ID = 1L;
     private static final Long MANAGER_ID = 99L;
@@ -89,6 +92,7 @@ class CrossFamilyLinkProposalApplicationServiceTest {
     @Mock private UserRepository userRepository;
     @Mock private PlatformSettingApplicationService platformSettingService;
     @Mock private ApplicationEventPublisher eventPublisher;
+    @Mock private FamilyNodeVisibilityApplicationService visibilityService;
 
     private CrossFamilyLinkProposalApplicationService service;
     private CrossFamilyLinkProposal proposal;
@@ -100,7 +104,10 @@ class CrossFamilyLinkProposalApplicationServiceTest {
         service = new CrossFamilyLinkProposalApplicationService(proposalRepository, voteRepository,
                 eventRepository, linkRepository, familyNodeRepository, familyRepository,
                 familyMemberRepository, familyUserNodeRepository, familySettingRepository,
-                userRepository, platformSettingService, new FamilySettingDomainService(), eventPublisher);
+                userRepository, platformSettingService, new FamilySettingDomainService(), visibilityService,
+                eventPublisher);
+        when(visibilityService.resolveDetailVisibleNodeIds(FAMILY_ID, MANAGER_ID)).thenReturn(null);
+        when(visibilityService.resolveDetailVisibleNodeIds(FAMILY_ID, FIRST_VOTER_ID)).thenReturn(null);
         proposal = proposal();
         bindVoter(FAMILY_ID, FIRST_VOTER_ID, NODE_ID);
         bindVoter(OTHER_FAMILY_ID, SECOND_VOTER_ID, OTHER_NODE_ID);
@@ -170,6 +177,42 @@ class CrossFamilyLinkProposalApplicationServiceTest {
         assertEquals(Long.valueOf(1L), result.getSrcAgreementCount());
         assertEquals(Long.valueOf(1L), result.getDstAgreementCount());
         assertEquals(CrossFamilyLinkProposalVoteStatusEnum.ACTIVE.name(), result.getVotes().get(0).getStatus());
+    }
+
+    @Test
+    void agree_bindingToOtherNodeInSameFamily_rejected() {
+        bindVoter(FAMILY_ID, FIRST_VOTER_ID, OTHER_LOCAL_NODE_ID);
+        when(familyNodeRepository.findById(OTHER_LOCAL_NODE_ID))
+                .thenReturn(node(OTHER_LOCAL_NODE_ID, FAMILY_ID));
+
+        assertThrows(BusinessException.class, () -> service.agree(
+                PROPOSAL_ID, FAMILY_ID, FIRST_VOTER_ID, "first", "127.0.0.1"));
+
+        assertTrue(votes.isEmpty());
+        verify(voteRepository, never()).save(any());
+        verify(visibilityService, never()).assertDetailVisible(FAMILY_ID, FIRST_VOTER_ID, NODE_ID);
+    }
+
+    @Test
+    void agree_invisibleEndpoint_rejected() {
+        doThrow(new BusinessException("无权查看该族人详情")).when(visibilityService)
+                .assertDetailVisible(FAMILY_ID, FIRST_VOTER_ID, NODE_ID);
+
+        assertThrows(BusinessException.class, () -> service.agree(
+                PROPOSAL_ID, FAMILY_ID, FIRST_VOTER_ID, "first", "127.0.0.1"));
+
+        assertTrue(votes.isEmpty());
+        verify(voteRepository, never()).save(any());
+        verify(visibilityService).assertDetailVisible(FAMILY_ID, FIRST_VOTER_ID, NODE_ID);
+    }
+
+    @Test
+    void agree_boundToEndpoint_passesVisibilityGateAndSavesVote() {
+        service.agree(PROPOSAL_ID, FAMILY_ID, FIRST_VOTER_ID, "first", "127.0.0.1");
+
+        verify(visibilityService).assertDetailVisible(FAMILY_ID, FIRST_VOTER_ID, NODE_ID);
+        verify(voteRepository).save(any());
+        assertEquals(NODE_ID, votes.get(0).getNodeId());
     }
 
     @Test
@@ -299,8 +342,11 @@ class CrossFamilyLinkProposalApplicationServiceTest {
     @Test
     void agree_managerHasNoAdditionalVoteWeight() {
         proposal.setSrcRequirement(2);
-        bindVoter(FAMILY_ID, MANAGER_ID, 40L);
-        when(familyNodeRepository.findById(40L)).thenReturn(node(40L, FAMILY_ID));
+        proposal.setSrcNodeId(OTHER_LOCAL_NODE_ID);
+        proposal.setActiveSrcNodeId(OTHER_LOCAL_NODE_ID);
+        bindVoter(FAMILY_ID, MANAGER_ID, OTHER_LOCAL_NODE_ID);
+        when(familyNodeRepository.findById(OTHER_LOCAL_NODE_ID))
+                .thenReturn(node(OTHER_LOCAL_NODE_ID, FAMILY_ID));
 
         CrossFamilyLinkProposalVO result = service.agree(
                 PROPOSAL_ID, FAMILY_ID, MANAGER_ID, "manager", "127.0.0.1");
@@ -359,6 +405,19 @@ class CrossFamilyLinkProposalApplicationServiceTest {
     }
 
     @Test
+    void approve_historicalVoteBoundToOtherNode_doesNotCountTowardThreshold() {
+        proposal.changeStatus(CrossFamilyLinkProposalStatusEnum.READY_FOR_REVIEW, LocalDateTime.now());
+        bindVoter(FAMILY_ID, FIRST_VOTER_ID, OTHER_LOCAL_NODE_ID);
+        when(familyNodeRepository.findById(OTHER_LOCAL_NODE_ID))
+                .thenReturn(node(OTHER_LOCAL_NODE_ID, FAMILY_ID));
+        votes.add(vote(FAMILY_ID, FIRST_VOTER_ID, OTHER_LOCAL_NODE_ID));
+
+        assertThrows(BusinessException.class,
+                () -> service.approve(PROPOSAL_ID, null, ADMIN_ID, "admin", "127.0.0.1"));
+        verify(linkRepository, never()).save(any());
+    }
+
+    @Test
     void cancel_terminalStateCannotBeChanged() {
         service.cancel(PROPOSAL_ID, FAMILY_ID, MANAGER_ID, "manager", "127.0.0.1");
 
@@ -389,6 +448,32 @@ class CrossFamilyLinkProposalApplicationServiceTest {
     void listFamilyProposals_invalidPaginationRejected() {
         assertThrows(BusinessException.class, () -> service.listFamilyProposals(FAMILY_ID, FIRST_VOTER_ID, 0, 20));
         assertThrows(BusinessException.class, () -> service.listFamilyProposals(FAMILY_ID, FIRST_VOTER_ID, 1, 101));
+    }
+
+    @Test
+    void listFamilyProposals_filtersHiddenLocalEndpointBeforePagination() {
+        CrossFamilyLinkProposal hidden = proposal();
+        hidden.setId(2L);
+        hidden.setSrcNodeId(99L);
+        when(proposalRepository.listByFamilyId(FAMILY_ID)).thenReturn(List.of(hidden, proposal));
+        when(visibilityService.resolveDetailVisibleNodeIds(FAMILY_ID, FIRST_VOTER_ID))
+                .thenReturn(Set.of(NODE_ID));
+
+        var result = service.listFamilyProposals(FAMILY_ID, FIRST_VOTER_ID, 1, 1);
+
+        assertEquals(1L, result.getTotal());
+        assertEquals(PROPOSAL_ID, result.getRecords().get(0).getId());
+    }
+
+    @Test
+    void getFamilyProposal_rejectsInvisibleLocalEndpoint() {
+        doThrow(new BusinessException("无权查看该族人详情")).when(visibilityService)
+                .assertDetailVisible(FAMILY_ID, FIRST_VOTER_ID, NODE_ID);
+
+        assertThrows(BusinessException.class,
+                () -> service.getFamilyProposal(PROPOSAL_ID, FAMILY_ID, FIRST_VOTER_ID));
+
+        verify(eventRepository, never()).listByProposalId(PROPOSAL_ID);
     }
 
     @Test

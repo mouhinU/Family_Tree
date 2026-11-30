@@ -15,11 +15,13 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.core.script.RedisScript;
 
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -113,6 +115,37 @@ class SmsCodeApplicationServiceTest {
         }).when(valueOperations).set(anyString(), anyString(), any(Duration.class));
         lenient().when(stringRedisTemplate.delete(anyString())).thenAnswer(invocation ->
                 redisStore.remove(invocation.<String>getArgument(0)) != null);
+        lenient().doAnswer(invocation -> {
+            List<String> keys = invocation.getArgument(1);
+            String code = invocation.getArgument(2);
+            String maxAttemptsValue = invocation.getArgument(4);
+            String stored = redisStore.get(keys.get(0));
+            if (stored == null) {
+                return 0L;
+            }
+            int fails = Integer.parseInt(redisStore.getOrDefault(keys.get(1), "0"));
+            int maxAttempts = Integer.parseInt(maxAttemptsValue);
+            if (fails >= maxAttempts) {
+                redisStore.remove(keys.get(0));
+                redisStore.remove(keys.get(1));
+                return -1L;
+            }
+            if (!stored.equals(code)) {
+                int nextFails = fails + 1;
+                if (nextFails >= maxAttempts) {
+                    redisStore.remove(keys.get(0));
+                    redisStore.remove(keys.get(1));
+                    return -1L;
+                }
+                redisStore.put(keys.get(1), String.valueOf(nextFails));
+                return -2L;
+            }
+            redisStore.remove(keys.get(0));
+            redisStore.remove(keys.get(1));
+            return 1L;
+        }).when(stringRedisTemplate).<Long>execute(
+                org.mockito.ArgumentMatchers.<RedisScript<Long>>any(),
+                org.mockito.ArgumentMatchers.<List<String>>any(), any(), any(), any());
     }
 
     private static String codeKey(SmsSceneEnum scene) {

@@ -10,6 +10,13 @@
 
     const FT = window.FT;
 
+    /** 栅格化后的最大像素数（1600 万），与长边 6000px 共同限制浏览器内存 */
+    const MAX_EXPORT_PIXELS = 16000000;
+    const MAX_EXPORT_EDGE = 6000;
+    /** jsPDF 2.5.1 默认用户单位上限，防止页尺寸被静默截断后导致图片比例失真 */
+    const MAX_PDF_PAGE_SIZE = 14400;
+    const PNG_DATA_URL_PREFIX = 'data:image/png;base64,';
+
     // 计算全量布局（忽略折叠与「只看健在」「隐藏外嫁」过滤），返回布局节点、连线及树的宽高。
     // 临时清空 collapsedNodes / hideDeceased / hideMarryOut，结束后恢复，不影响当前视图。
     function layoutWholeTree() {
@@ -113,6 +120,8 @@
         const padBottom = 80;
         const width = layout.treeWidth + padX * 2;
         const height = layout.treeHeight + padTop + padBottom;
+        // 创建 SVG 前拦截异常布局，避免把无效尺寸写入 DOM 或继续执行复杂绘制
+        validateExportDimensions(width, height);
 
         const svgNS = 'http://www.w3.org/2000/svg';
         const svgEl = document.createElementNS(svgNS, 'svg');
@@ -141,8 +150,22 @@
         return { svgEl: svgEl, width: width, height: height };
     }
 
+    function validateExportDimensions(width, height) {
+        if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+            throw new Error('族谱画布尺寸无效');
+        }
+        if (width * height > MAX_EXPORT_PIXELS) {
+            throw new Error('族谱尺寸超过1600万像素上限，请缩小族谱后重试');
+        }
+    }
+
     function fetchAsDataUrl(url) {
-        return fetch(url).then(function (r) { return r.blob(); }).then(function (blob) {
+        return fetch(url).then(function (r) {
+            if (!r.ok) {
+                throw new Error('族谱背景图加载失败');
+            }
+            return r.blob();
+        }).then(function (blob) {
             return new Promise(function (resolve, reject) {
                 const reader = new FileReader();
                 reader.onloadend = function () { resolve(reader.result); };
@@ -152,11 +175,23 @@
         });
     }
 
+    function releaseImage(img) {
+        if (!img) {
+            return;
+        }
+        img.onload = null;
+        img.onerror = null;
+        img.removeAttribute('src');
+    }
+
     function loadImage(src) {
         return new Promise(function (resolve, reject) {
             const img = new Image();
             img.onload = function () { resolve(img); };
-            img.onerror = reject;
+            img.onerror = function () {
+                releaseImage(img);
+                reject(new Error('族谱图片加载失败'));
+            };
             img.src = src;
         });
     }
@@ -227,6 +262,19 @@
     // 导出过程中显示全屏进度蒙层，各阶段更新提示文字。
     async function exportToPdf() {
         var btn = document.getElementById('btn-export');
+        if (!btn) {
+            FT.toast('导出按钮不可用', 'error');
+            return;
+        }
+        if (!FT.state.treeData || FT.state.treeData.length === 0) {
+            FT.toast('当前家族暂无族谱数据，无法导出', 'warning');
+            return;
+        }
+        if (!window.jspdf || typeof window.jspdf.jsPDF !== 'function') {
+            FT.toast('PDF 组件未加载，请刷新页面后重试', 'error');
+            return;
+        }
+
         var originalText = btn.textContent;
         btn.disabled = true;
         btn.textContent = '导出中…';
@@ -241,33 +289,62 @@
             progress.setMessage('正在渲染族谱…');
             var built = buildExportSvg(dragonDataUrl);
 
+            var scale = Math.min(2, MAX_EXPORT_EDGE / Math.max(built.width, built.height),
+                Math.sqrt(MAX_EXPORT_PIXELS / (built.width * built.height)));
+            var canvasWidth = Math.round(built.width * scale);
+            var canvasHeight = Math.round(built.height * scale);
+            validateExportDimensions(canvasWidth, canvasHeight);
+            if (canvasWidth > MAX_EXPORT_EDGE || canvasHeight > MAX_EXPORT_EDGE) {
+                throw new Error('族谱导出尺寸超过浏览器上限');
+            }
+
             var svgStr = new XMLSerializer().serializeToString(built.svgEl);
             var svgUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgStr);
-            var img = await loadImage(svgUrl);
+            var img;
+            var canvas;
+            try {
+                img = await loadImage(svgUrl);
+                if (!Number.isFinite(img.naturalWidth) || !Number.isFinite(img.naturalHeight)
+                        || img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+                    throw new Error('族谱图片尺寸无效');
+                }
 
-            // 阶段二：栅格化为位图
-            progress.setMessage('正在生成图片…');
-            // 放大以提升清晰度，同时限制画布总尺寸避免超出浏览器上限（6000px）
-            var scale = Math.min(2, 6000 / Math.max(built.width, built.height));
-            var canvas = document.createElement('canvas');
-            canvas.width = Math.round(built.width * scale);
-            canvas.height = Math.round(built.height * scale);
-            var ctx = canvas.getContext('2d');
-            ctx.fillStyle = '#f0e8d2';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            var pngUrl = canvas.toDataURL('image/png');
-
-            // 释放中间对象，避免大族谱导出时内存占用过高
-            img.src = '';
-            canvas.width = 0;
-            canvas.height = 0;
+                // 阶段二：栅格化为位图
+                progress.setMessage('正在生成图片…');
+                canvas = document.createElement('canvas');
+                canvas.width = canvasWidth;
+                canvas.height = canvasHeight;
+                var ctx = canvas.getContext('2d');
+                if (!ctx) {
+                    throw new Error('浏览器无法创建画布');
+                }
+                ctx.fillStyle = '#f0e8d2';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                var pngUrl = canvas.toDataURL('image/png');
+                if (typeof pngUrl !== 'string' || pngUrl.indexOf(PNG_DATA_URL_PREFIX) !== 0
+                        || pngUrl.length === PNG_DATA_URL_PREFIX.length) {
+                    throw new Error('族谱图片生成失败');
+                }
+            } finally {
+                // 成功或异常均释放中间对象，避免大族谱导出时内存占用过高
+                releaseImage(img);
+                if (canvas) {
+                    canvas.width = 0;
+                    canvas.height = 0;
+                }
+            }
 
             // 阶段三：生成 PDF
             progress.setMessage('正在生成 PDF…');
-            // 单页 PDF，页面尺寸按族谱实际比例（px → pt）
-            var wPt = built.width * 0.75;
-            var hPt = built.height * 0.75;
+            // 单页 PDF，页面尺寸按族谱实际比例（px → pt），并遵守 jsPDF 的页面上限
+            var pdfScale = Math.min(0.75, MAX_PDF_PAGE_SIZE / built.width, MAX_PDF_PAGE_SIZE / built.height);
+            var wPt = built.width * pdfScale;
+            var hPt = built.height * pdfScale;
+            if (!Number.isFinite(wPt) || !Number.isFinite(hPt) || wPt <= 0 || hPt <= 0
+                    || wPt > MAX_PDF_PAGE_SIZE || hPt > MAX_PDF_PAGE_SIZE) {
+                throw new Error('PDF 页面尺寸无效');
+            }
             var pdf = new window.jspdf.jsPDF({
                 orientation: wPt >= hPt ? 'landscape' : 'portrait',
                 unit: 'pt',

@@ -7,6 +7,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
+import javax.imageio.IIOException;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -16,6 +21,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.util.Locale;
+import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.UUID;
 
@@ -45,9 +51,14 @@ public class PhotoStorage {
     private static final Set<String> ALLOWED_SUBTYPES = Set.of("jpeg", "png", "gif", "webp");
 
     /**
-     * 魔数识别所需的头部字节数（WebP 的标识位于第 8~11 字节）
+     * 单张图片最大 5MB，与 multipart 请求限制保持一致
      */
-    private static final int MAGIC_BYTES = 12;
+    public static final long MAX_IMAGE_BYTES = 5L * 1024 * 1024;
+
+    /**
+     * 解码前允许的最大像素数，防止压缩图片引发内存耗尽
+     */
+    private static final long MAX_IMAGE_PIXELS = 20_000_000L;
 
     private final Path rootDir;
 
@@ -66,17 +77,14 @@ public class PhotoStorage {
      */
     public String store(Long familyId, Long userId, MultipartFile file) throws IOException {
         String subType = resolveSubType(file.getContentType());
+        byte[] content = validateImage(file, subType);
         Path dir = familyDir(familyId);
         Files.createDirectories(dir);
 
         String fileName = userId + "_" + UUID.randomUUID() + "." + extensionOf(subType);
         Path target = dir.resolve(fileName);
-        try (InputStream in = file.getInputStream();
-             OutputStream out = Files.newOutputStream(target, StandardOpenOption.CREATE_NEW)) {
-            byte[] head = in.readNBytes(MAGIC_BYTES);
-            verifyMagic(subType, head);
-            out.write(head);
-            in.transferTo(out);
+        try {
+            Files.write(target, content, StandardOpenOption.CREATE_NEW);
         } catch (IOException | RuntimeException e) {
             deleteQuietly(target);
             throw e;
@@ -148,6 +156,53 @@ public class PhotoStorage {
             return Files.isRegularFile(resolve(familyId, fileName));
         } catch (BusinessException e) {
             return false;
+        }
+    }
+
+    /**
+     * 写盘前复核大小、魔数和图片头中的像素尺寸，不进行完整解码。
+     */
+    private byte[] validateImage(MultipartFile file, String subType) throws IOException {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException("请选择图片文件");
+        }
+        if (file.getSize() > MAX_IMAGE_BYTES) {
+            throw new BusinessException("图片大小不能超过5MB");
+        }
+        try (InputStream in = file.getInputStream()) {
+            byte[] content = in.readNBytes((int) MAX_IMAGE_BYTES + 1);
+            if (content.length > MAX_IMAGE_BYTES) {
+                throw new BusinessException("图片大小不能超过5MB");
+            }
+            verifyMagic(subType, content);
+            verifyDimensions(content);
+            return content;
+        }
+    }
+
+    /**
+     * 仅读取图片头尺寸；当前 ImageIO 不支持 WebP 时明确拒绝，避免只验魔数而放过残缺文件。
+     */
+    private void verifyDimensions(byte[] content) throws IOException {
+        try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(content))) {
+            ImageReader reader = ImageIO.getImageReaders(input).next();
+            try {
+                reader.setInput(input, true, true);
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                if (width <= 0 || height <= 0 || (long) width * height > MAX_IMAGE_PIXELS) {
+                    throw new BusinessException("图片像素尺寸超过2000万上限");
+                }
+            } finally {
+                reader.dispose();
+            }
+        } catch (NoSuchElementException e) {
+            if (matchesAscii(content, 0, "RIFF") && asciiAt(content, 8, "WEBP")) {
+                throw new BusinessException("当前运行环境不支持 WebP，请转换为 JPG/PNG/GIF 后上传");
+            }
+            throw new BusinessException("图片文件损坏或格式不支持");
+        } catch (IIOException e) {
+            throw new BusinessException("图片文件损坏或格式不支持");
         }
     }
 

@@ -39,9 +39,13 @@ public class FamilyRelationRepositoryImpl implements FamilyRelationRepository {
     }
 
     @Override
-    public void update(FamilyRelation entity) {
+    public int update(FamilyRelation entity) {
         FamilyRelationDO doObj = FamilyRelationConverter.toDO(entity);
-        mapper.updateById(doObj);
+        int updated = mapper.updateById(doObj);
+        if (updated > 0) {
+            entity.setVersion(doObj.getVersion());
+        }
+        return updated;
     }
 
     @Override
@@ -98,6 +102,7 @@ public class FamilyRelationRepositoryImpl implements FamilyRelationRepository {
     public void updateFamilyIdByUserId(Long userId, Long newFamilyId) {
         LambdaUpdateWrapper<FamilyRelationDO> wrapper = new LambdaUpdateWrapper<>();
         wrapper.set(FamilyRelationDO::getFamilyId, newFamilyId);
+        wrapper.setSql("version = version + 1");
         wrapper.eq(FamilyRelationDO::getUserId, userId);
         mapper.update(null, wrapper);
     }
