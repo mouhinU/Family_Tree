@@ -7,6 +7,7 @@ import com.mouhin.family.tree.common.exception.ResourceNotFoundException;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -28,6 +29,11 @@ class GlobalExceptionHandlerTest {
         assertStatus(409, handler.handleDuplicateKey(new DuplicateKeyException("duplicate")));
         assertStatus(400, handler.handleBusinessException(new BusinessException("参数错误")));
         assertStatus(500, handler.handleException(new IllegalStateException("failure")));
+    }
+
+    @Test
+    void mapsUnsupportedMethodTo405() {
+        assertStatus(405, handler.handleMethodNotSupported(new HttpRequestMethodNotSupportedException("GET")));
     }
 
     private void assertStatus(int expected, ResponseEntity<?> response) {

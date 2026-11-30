@@ -6,6 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -46,6 +47,18 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Void> handleNoResourceFound(NoResourceFoundException e) {
         logger.debug("Resource not found: {}", e.getResourcePath());
         return ResponseEntity.notFound().build();
+    }
+
+    /**
+     * 请求方法不被支持时返回 405；扫描器反复命中，不记 ERROR 堆栈。
+     *
+     * @param e 方法不匹配异常
+     * @return 405 响应
+     */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<Result<Void>> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {
+        logger.debug("Unsupported request method: {}", e.getMessage());
+        return ResponseEntity.status(405).body(Result.fail(405, "请求方法不被支持"));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
