@@ -17,6 +17,59 @@
 
 ---
 
+## v100 — 成员鉴权 P0 收口、并发与关系唯一约束、HTTP 错误语义统一
+
+| 项目 | 内容 |
+|---|---|
+| 发布时间 | 2026-11-30 22:04:38 CST / 2026-11-30 14:04:38 UTC |
+| 发布内容 | 修复被移除成员仍可绑定节点的越权链路：`/api/auth/my-node` 位于 `/api/auth` 豁免前缀，改在应用层强制校验 `(familyId, userId)` 仍是 `family_member` 实时成员，绑定时不再触发对非本家族节点的自动账号回收；「标记为我」改为跨账号排他，节点已被他人标记时不可再标记；`family_node`/`family_relation` 加乐观锁版本列，账号绑定与关系边补唯一约束（V45–V47）；加固 CSRF 校验、登出与在途请求竞态、短信验证码一次性消费；统一 HTTP 错误语义（403/404/405/409/429/400/500 与 `Result` 包体并存）；Prometheus 指标端点改由平台管理员切面保护，匿名不再可达 |
+| 代码版本 | `2e8d8ecce6fbfdbbeaeaf82efb79acc95b4c8304`（`补 405 语义并按修复重打绿槽镜像`）+ `c4c1a338bf98b01f5c858adca8f8302f0cc824ee`（`加固成员鉴权、并发控制与发布验证`）；相对 v99 `c82561d` 共 135 个文件、+5,412/−566 |
+| 发布镜像 | `family-tree:v100b-local`；镜像 ID `sha256:42430194b930db749d5e15f3627f9125ba3f91f01a7e66bb9396dacc216dcf3a`；332,269,613 字节；`FROM family-tree:app-base`，层数 2 |
+| jar 校验 | SHA256 `949fc3ac725ba941343160684ce87f70e2bab2889a168bd9ba473940f4ab266e`；140,526,856 字节；本地 target、实例 `/root/ft-build/app.jar`、镜像内 `/app/app.jar` 三处一致；H2/MySQL 的 V45–V47 均已打入 jar |
+| containerd 清单 | `sha256:0e0ecc9fa9f216077a31edf1980394d50f0ef6f93de1ba142b0d912f9e028db2`（318.5 MiB） |
+| 数据库备份 | `/opt/family-tree/backups/family_tree_20261130_195736.sql.gz`；78,029 字节；SHA256 `ab9d65543c586d509cdcc71165f6d2b033d661d47d43b5a0ba6c978c0e9665ee`；切流前另存 nginx 原件（见下） |
+| 数据库变更 | V45 checksum `1232538567`、V46 `1766355062`、V47 `-2105906110` 均 `success=1`；已应用的 V44 `-148763501`、V43 `1436372546` checksum 未变，失败迁移 0；表数仍为 35；`uk_*` 唯一约束 16 个，新增 `uk_user_node_family_node`、`uk_user_node_family_user`、`uk_relation_family_directed`、`uk_relation_family_spouse` |
+| 部署槽位 | 绿槽 `127.0.0.1:8092` 旁路拉起后再切流；Pod `family-tree-app-green-c445d7d7f-rhv6h` 1/1 Running（Pod IP `172.21.169.176`）；nginx 六处上游由 8091 改为 8092（旧引用 0、新引用 6），`nginx -t` 通过、reload rc=0；切流 `14:04:37Z` 开始、**`14:04:38Z` 完成**，用户可见中断 0 次 |
+| 在任版本 | `family-tree-app-green`：`v100b-local`，replicas=1、Ready=1/1 |
+| 回滚锚 | 蓝槽 `family-tree-app-blue`：`v99-local`，replicas=0，docker `202916f24ea8` 与 containerd 清单均保留；切流前 nginx 原件 `/etc/nginx/conf.d/family-tree.conf.bak.pre-v100-20261130_220412` |
+| 清单校验 | 仓库 `deploy/ecs/k8s/deployment-green.yaml` SHA256 `270afc467b39802dcc30b9f1bf8389dd35da3f7ad6f4b26504fe27ab63eb819f`（`image: …:v100b-local`）；旁路验收脚本入库为 `deploy/ecs/ops/ft-sidecar-accept.sh` SHA256 `f5a2697804aa96f6bf4061b32912b6eb770ebbc74e1c8dc37792950d86273f03` |
+
+### 发布内容明细
+
+- **成员鉴权收口**：`FamilyUserNodeApplicationService` 在绑定/解绑路径先查 `family_member` 实时关系，非成员直接抛业务异常；不再依赖 `FamilyStatusInterceptor` 对 `/api/auth/**` 的豁免前缀，会话中残留的 `familyId` 不再构成授权凭证。回归用例覆盖「成员被移除后既不能绑定节点，也不能触发该节点原有自动账号回收」。
+- **标记为我排他**：`family_user_node` 以 `uk_user_node_family_node` 保证同家族同节点唯一、`uk_user_node_family_user` 保证一人一绑定；节点已被其它账号标记时，后端拒绝二次标记并返回可读冲突。
+- **并发与一致性**：V46 为 `family_node`/`family_relation` 增加 `version` 列并接入 MyBatis-Plus 乐观锁；V45 迁移既有 `sys_user.node_id` 绑定并按新唯一键去重；V47 用 `(family_id, 有向父子)` 唯一键与生成列 `spouse_node_min/max` 实现配偶边无序唯一。
+- **HTTP 语义统一**：`GlobalExceptionHandler` 按异常类型映射状态码——`AccessDeniedException`→403、`ConflictException`/`DuplicateKeyException`→409、`ResourceNotFoundException`→404、`NoResourceFoundException`→404（debug）、`HttpRequestMethodNotSupportedException`→405（debug）、通用 `BusinessException`→400、兜底 `Exception`→500（ERROR）；响应体仍为 `Result`（`code`/`message`），前端 `api.js` 与 `login.js` 按包体判定，用户可见文案不变。
+- **指标端点保护**：新增 `PrometheusController` 代理 Micrometer 抓取，因原生 Actuator 路径不进 MVC 切面；`/actuator/prometheus` 由 `@RequireSystemAdmin(allowMetricsToken = true)` 守护，匿名返回 403 `未登录`，抓取端可用 ≥32 位独立 Bearer Token 常量时间比对。
+- **旁路验收脚本**：`deploy/ecs/ops/ft-sidecar-accept.sh` 固化 18 项断言（health/auth config/静态页与 `?v=` 资产/匿名 401/405/403/登录失败语义/指标不泄露），从本次临时脚本转正入库，后续发版直接复用。
+- 缓存版本同步为 `api.js?v=20261130a`。
+
+### 验收结果
+
+- 全量测试：`./mvnw -B clean verify` 五模块 surefire 汇总 **910** 用例（common 19 / domain 122 / infrastructure 43 / application 521 / web 205），0 失败、0 错误；web 模块 5 条 `MysqlPersistenceIntegrationTest` 在默认 profile 跳过，随后在本地 Docker MySQL 上单跑 **5/5 通过**，未把回归打到生产。JaCoCo 门禁达标：application 0.7574、domain 0.4406、infrastructure 0.1167、common 0.0612。
+- 旁路验收（切流前，8092）：`sh ft-sidecar-accept.sh 8092` 输出 `FT_SIDECAR_ACCEPTANCE_OK port=8092`、rc=0，18 项全 OK，含 `GET /api/auth/my-node 405`、`PUT /api/auth/my-node 403`、`/api/menu/current`+`/api/notification/list 401`、`/actuator/prometheus 403`。
+- 两处断言纠偏：首轮 `/actuator/prometheus` 期望 401、实际 403——v100 走切面抛 `AccessDeniedException`，为正确行为；v99 该路径无 Controller，落到静态资源分支返回 HTTP 200 包裹 `code:500`（响应体 55 字节，不含指标），并在错误日志留下 52 条 `NoResourceFoundException` 堆栈。据此把断言改为 403 + `"code":403` + 显式「不得出现 `jvm_memory_used_bytes`」防泄露守卫。
+- 关键修复来源：首轮绿槽旁路 `GET /api/auth/my-node` 返回 500，根因是缺少 405 映射（扫描器与方法误用反复命中并打 ERROR 堆栈），补 `handleMethodNotSupported` 后重打 `v100b-local`，因此 `v100-local` 未上线。
+- 日志：切流前基线 `/opt/family-tree/logs/family-tree-error.log` 11,411 行，验收窗口后 11,567 行且**窗口内新增 0 条 ERROR**；该窗口内 `http-nio-8092` 线程 0 条（仅有的两条 8092 ERROR 属已废弃的 `v100-local`）。
+- 哨兵：`mode=k3s base=http://127.0.0.1:8092`，MySQL `127.0.0.1:3308`、Redis `127.0.0.1:6381`、`health 8092=200`、假凭据登录 0 秒返回 HTTP 400，`sentinel rc=0`。
+- 实例内 nginx：80 与「`-H Host: msjzp.xyz` 的 443」均为 `/` 200、`/home` 200、`/login.html` 200、`/api/auth/config` 200、`/api/menu/current` 401、`/api/notification/list` 401、`/actuator/prometheus` 403。
+- 公网：从开发机访问 `http://8.153.176.50`，`/` 200、`/api/auth/config` 200、`/api/menu/current` 401、`/actuator/prometheus` 403（nginx 错误页），`GET /api/auth/my-node` 返回 **405 + `{"code":405,"data":null,"message":"请求方法不被支持"}`**——只有 v100 才有的语义，证明流量已落到绿槽；`/index.html` 实际引用 `api.js?v=20261130a`。
+- 生产业务读数（切流后只读查询）：`family 19 / account 204 / family_node 246 / family_member 211 / family_node_link 30 / family_user_node 215 / family_relation 236`，表数 35；`notification 121 / operation_log 1640 / menu 22 / role 5 / role_menu 64 / platform_setting 5` 与 v99 基线一致。
+- 资源：`/dev/vda3` 40G、已用 18G、可用 20G（48%）；内存总量 3,563MB、available 2,023MB。
+
+### 遗留事项
+
+- `msjzp.xyz` 443 仍未完成 ICP 备案（任务 #365），大陆网络侧 HTTPS 握手被重置；本次公网验证走 IP:80，实例内 HTTPS 用 `Host` 头复核为等价口径。
+- 切流基线时 Redis 活跃会话为 0，跨槽「不掉线」只能由共享 Redis + 只有 v100 才返回的 405/403 经 nginx 命中间接证明，未做真实登录会话端到端连续性实测。
+- 未使用真实生产账号执行已登录写操作（绑定节点、标记为我、并发编辑）回归；相关链路由单元/集成测试与旁路只读验收覆盖。
+- `FamilyStatusInterceptor` 仍可能在部分 GET 上清除过期 `SESSION_FAMILY_ID`，且除 `/api/auth/me` 外的普通 GET 不持会话写锁；本批只收口了授权判定，未改窗口，属已知残余。
+- Prometheus/Grafana 服务端尚未部署，本批只交付受保护抓取端点与面板模板。
+- V45–V47 在切流前已作用于共享库（当时 v99 蓝槽仍在任），因其仅新增列与唯一约束、不改变 v99 读写语义。
+- 废弃镜像 `family-tree:v100-local`（docker `40e2a52e3ebd`、containerd `a869a23b3e74`）仍留在实例，清理需另行授权。
+- 实例 `/opt/family-tree/k8s/deployment-green.yaml` 此前仍 pin `v97-local`，本次随文档同步为 `v100b-local`，避免误 apply 旧清单把绿槽降版。
+
+---
+
 ## v99 — 菜单置顶并移除添加始祖
 
 | 项目 | 内容 |

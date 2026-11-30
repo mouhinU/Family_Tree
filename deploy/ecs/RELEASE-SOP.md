@@ -333,6 +333,7 @@ docker exec family-tree-redis redis-cli ttl "$(docker exec family-tree-redis red
 
 | 日期 | 镜像 | 代码 | repair | 备注 |
 |---|---|---|---|---|
+| 2026-11-30 | `family-tree:v100b-local` | `c4c1a33`（加固成员鉴权、并发控制与发布验证）+ `2e8d8ec`（补 405 语义并重打绿槽镜像） | 否（新增 V45 `1232538567` / V46 `1766355062` / V47 `-2105906110` 均正常迁移 `success=1`，V44/V43 checksum 未变） | 22:04:38 CST 切绿槽 8092（nginx 六处 8091→8092，old_left=0/new_cnt=6，切流耗时 1s 零中断）；发版前备份 `backups/family_tree_20261130_195736.sql.gz`（78,029B / sha `ab9d6554…`）；jar `949fc3ac…`（140,526,856B）三点一致、镜像 `42430194b930` 332,269,613B/层数 2、containerd `0e0ecc9fa9f2`；`./mvnw -B clean verify` **910 用例**（0 失败，web 5 条 MySQL IT 默认跳过、本地 Docker 单跑 5/5）；旁路验收用入库脚本 `sh /opt/family-tree/ft-sidecar-accept.sh 8092` → `FT_SIDECAR_ACCEPTANCE_OK`、18 项 OK；**首轮两处 FAIL 均为断言口径错而非应用缺陷**：`/actuator/prometheus` 匿名 403（v99 是 HTTP 200 包裹 `code:500` 并打 52 条堆栈）与登录失败 HTTP 400（v100 统一语义）；首轮真实缺陷 `GET /api/auth/my-node` 500 由缺 405 映射引起，修复后重打 `v100b`；哨兵 `mode=k3s base=http://127.0.0.1:8092` rc=0；切流窗口 error.log 零新增、`http-nio-8092` 0 条；公网 IP 侧 `GET /api/auth/my-node`=405 + `{"code":405,…}` 为新槽强证据、`/actuator/prometheus` 403；读数 35 表、`family/account/node/member/link/user_node/relation` = `19/204/246/211/30/215/236`、`uk_*` 16 个；蓝槽 `v99-local` scale 0 回滚锚；完整摘要见 [`RELEASE-LOG.md`](RELEASE-LOG.md) v100 |
 | 2026-11-29 | `family-tree:v99-local` | `cc46ffa`（菜单置顶并移除添加始祖） | 否（新增 V44 正常迁移，V43 checksum `1436372546` 未变） | 20:09:57 CST 蓝槽 8091 同槽 Recreate Ready（停机 98s）；V44 含破坏性配置删除，按 §11.3 禁止蓝绿重叠；792 用例、哨兵/公网/日志验收通过；22 菜单/5 角色/64 授权、`ADD_ROOT` 清零，35 表；nginx 保持 8091 六处引用；绿槽 `v97-local` replicas=0 回滚锚，v98 镜像保留；完整摘要见 [`RELEASE-LOG.md`](RELEASE-LOG.md) v99 |
 | 2026-11-29 | `family-tree:v98-local` | `6f2b248`（菜单 RBAC 下发与动态渲染） | 否（新增 V43 正常迁移，V42 checksum 未变） | 11:29:37 CST 切蓝槽 8091；792 用例、旁路/哨兵/公网验收通过；V43 写入 23 菜单/5 角色/66 授权，35 表；绿槽 `v97-local` replicas=0 回滚锚；完整摘要见 [`RELEASE-LOG.md`](RELEASE-LOG.md) v98 |
 | 2026-11-29 | `family-tree:v97-local` | `1797007`（功能）+ `e830871`（V42 字典） | 否（新增 V42 正常迁移，V41 checksum 未变） | 08:44:11 CST 切绿槽 8092；752 用例、旁路/哨兵/公网验收通过；V42 写入 5 个角色，33 表；蓝槽 `v96b-local` replicas=0 回滚锚；完整摘要见 [`RELEASE-LOG.md`](RELEASE-LOG.md) v97 |
@@ -379,6 +380,7 @@ v73 一层的实测数（下次发版拿它当对照，别看旧文档里的数�
 | 路径 | 作用 |
 |---|---|
 | `/opt/family-tree/ft-sentinel.sh` | 第 3/6/7 步的验收脚本 |
+| `/opt/family-tree/ft-sidecar-accept.sh` | 空闲槽切流前的旁路验收电池（18 项断言，参数为槽口 8091/8092），源头见下表 `ops/ft-sidecar-accept.sh` |
 | `/usr/local/sbin/ft-firewall-guard.sh` | 网桥 → trusted 的幂等重绑 |
 | `/etc/systemd/system/ft-firewall-guard.{service,timer}` | 开机 60s + 每 5min 兜底（面板重启 firewalld 会自己长回来） |
 | `/etc/systemd/system/ft-boot-recover.service` | 开机自愈：补数据盘 bind → 清陈旧 trusted 绑定 → 拉起 compose mysql/redis → 确认在任应用槽 health（见 §12、§13） |
@@ -399,10 +401,11 @@ v73 一层的实测数（下次发版拿它当对照，别看旧文档里的数�
 | `ops/ft-v7-checksum-fix.sh` | `/tmp/` | 第 5 节的 SQL 兜底（带旧值守卫，只对 V7 这一行） |
 | `ops/ft-boot-recover.sh` | `/usr/local/sbin/`（755） | 开机/手动自愈执行体（见 §12、§13），2026-11-28 20:29 重传（加数据盘 bind 守卫 + 槽位自适应），sha256 前缀 `4a35c8d1744666a3`；上一版 `c841381a19d134c0` 留 `/usr/local/sbin/ft-boot-recover.sh.bak.pre-datadisk` |
 | `ops/ft-boot-recover.service` | `/etc/systemd/system/` + `enable`（进 `multi-user.target.wants`） | 上面脚本的开机触发，`Type=oneshot`+`RemainAfterExit`，`TimeoutStartSec=1800` |
+| `ops/ft-sidecar-accept.sh` | `/opt/family-tree/ft-sidecar-accept.sh`（755） | 空闲槽切流前的旁路验收电池：health/公开开关/静态页与 `?v=` 资产/匿名 401/405/403/指标不泄露/登录失败语义，18 项断言，末行 `FT_SIDECAR_ACCEPTANCE_OK port=`。2026-11-30 发 v100 时由 `/tmp/ft-v100-sidecar.sh` 转正入库，sha256 前缀 `f5a2697804aa`。**每次发版必须就地改两处**：`api.js?v=` 的缓存版本号与探针用户名（形如 `__vNNN_sidecar_missing__`），否则会把上一版的资产当成新版；HTTP 语义断言随本版错误映射变化同步调整（v100 起登录失败 = HTTP 400/429、`/actuator/prometheus` 匿名 = 403） |
 
 ## 11. ECS 单机 k3s 蓝绿发版（2026-11-24 起新增部署面）
 
-ECS 上另装了单机 k3s v1.30.14（cgroup v1 主机锁 1.30；严禁升 1.31+）。compose 栈继续承担 MySQL(:3308)/Redis(:6381) 数据面（2026-11-28 起两者的数据目录已落数据盘，见 §13）；应用层在 k3s 蓝绿双槽（蓝 :8091 / 绿 :8092）间零停机互切。当前在任=**蓝槽 8091（`v99-local`，2026-11-29 20:09:57 CST 同槽 Recreate Ready；菜单置顶并移除添加始祖，V44 正常应用为 22 菜单/64 授权）**，绿槽 `v97-local` replicas=0 休眠锚（docker `14e7cb12bed72a` 与 containerd `sha256:52c0aff030481552b517ff8ea36ca8c2becb1a47cf6636ee9cd388e12ad0c944` 均保留），同槽前一版 `v98-local` 镜像亦保留。v99 功能 commit `cc46ffa`；本次因 V44 删除 `ADD_ROOT` 属破坏性 Flyway 迁移，按 §11.3 禁止蓝绿重叠，采用同槽 Recreate，停机 98 秒，nginx 六处上游保持 8091。镜像摘要与验收见 [`RELEASE-LOG.md`](RELEASE-LOG.md) v99。**compose app 已于 2026-11-24 退役**（容器 Exited 保留、其父镜像 `v81-local` 暂保留）。
+ECS 上另装了单机 k3s v1.30.14（cgroup v1 主机锁 1.30；严禁升 1.31+）。compose 栈继续承担 MySQL(:3308)/Redis(:6381) 数据面（2026-11-28 起两者的数据目录已落数据盘，见 §13）；应用层在 k3s 蓝绿双槽（蓝 :8091 / 绿 :8092）间零停机互切。当前在任=**绿槽 8092（`family-tree:v100b-local`，2026-11-30 22:04:38 CST 由 nginx 六处上游 8091→8092 切流完成；成员鉴权 P0 收口、「标记为我」跨账号排他、V45–V47 乐观锁与唯一约束、HTTP 错误语义统一、Prometheus 端点保护）**，蓝槽 `v99-local` replicas=0 休眠锚（docker `sha256:202916f24ea8…`），被替换的 `v100-local`（缺 405 修复，docker `40e2a52e3ebd` / containerd `a869a23b3e74`）仍在实例未清理。v100 功能 commit `c4c1a33` + 修复 commit `2e8d8ec`；V45–V47 只新增列与唯一约束、不改旧读写语义，故本版**允许蓝绿重叠**（与 §11.3 那条破坏性迁移禁令不冲突），实测切流耗时 1 秒、零中断。镜像摘要与验收见 [`RELEASE-LOG.md`](RELEASE-LOG.md) v100。**compose app 已于 2026-11-24 退役**（容器 Exited 保留、其父镜像 `v81-local` 暂保留）。
 
 > ⚠️ 退役后的 compose app **不是版本回滚锚**：它的镜像已经是 `family-tree:v81-local`，`docker start family-tree-app` + nginx 切回 8090 只是把「应用跑在哪个面」换回去（拓扑回滚），代码版本仍是当前版。要回旧版本得按 [`RELEASE-LOG.md`](RELEASE-LOG.md) 的镜像/jar 记录重建（v79/v80 镜像已 prune，只有归档 jar）。
 
@@ -420,7 +423,7 @@ ECS 上另装了单机 k3s v1.30.14（cgroup v1 主机锁 1.30；严禁升 1.31+
 1. 第 1~4 步照旧（预检/备份/jar 按 §4c `FROM family-tree:app-base` 构建 `family-tree:vNN-local`，体积恒定 ~330MB）。
 2. 导入 k3s：`docker save family-tree:vNN-local | k3s ctr -n k8s.io images import -`
 3. 起**空闲槽**（当前在任的反面）：`sed 's/green/blue/g; s/8092/8091/g' deployment-green.yaml > deployment-blue.yaml`（反向同理），改 image tag 后 `k3s kubectl -n prod apply -f` + `rollout status --timeout=180s`（实测 ~87s）。
-4. 旁路验收打空闲槽端口（8091/8092）：health UP、`/api/auth/config`、`login.html ?v=`、读数。日志按 §9 的口径读**宿主文件**（`/opt/family-tree/logs/family-tree-error.log` 切启动时间戳之后的切片），**不要用 `k3s kubectl logs` 的 stdout 判 ERROR**——profile 是 `mysql`，stdout 里只有启动横幅，`grep " ERROR "` 恒 0 属假绿。
+4. 旁路验收打空闲槽端口（8091/8092）：直接跑 `sh /opt/family-tree/ft-sidecar-accept.sh <槽口>`（先按 §10 说明把 `?v=` 与探针用户名改成本版），期望末行 `FT_SIDECAR_ACCEPTANCE_OK`、`rc=0`；任一项 FAIL 先判是断言口径过期还是应用缺陷，再决定改脚本还是重打镜像（v100 首轮两处 FAIL 是口径，一处 500 是真缺陷）。同时补读数。日志按 §9 的口径读**宿主文件**（`/opt/family-tree/logs/family-tree-error.log` 切启动时间戳之后的切片），**不要用 `k3s kubectl logs` 的 stdout 判 ERROR**——profile 是 `mysql`，stdout 里只有启动横幅，`grep " ERROR "` 恒 0 属假绿。
 5. 切流：备份 conf → `sed -i 's|127.0.0.1:809X|127.0.0.1:809Y|g' /etc/nginx/conf.d/family-tree.conf`（6 处全量，sed 后要拿 `grep -c 127.0.0.1:809X` 复确认 =0、新端口 =6）→ `nginx -t && systemctl reload nginx` → 入口复验（root80/config/login.html/公网）。会话在 Redis，切流本身不销毁会话数据——**但「用户端不掉线」要能验才有意义**：`docker exec family-tree-redis redis-cli --scan --pattern "spring:session:sessions:*" | wc -l` 得 >0 才有活会话可对照；用户空闲（会话 TTL 30m）时键数本来就是 0，既不能当证据也不能当反证，那种窗口只能靠「流量确实落到新槽」间接判：`grep -oE "http-nio-809[12]" /opt/family-tree/logs/family-tree.log | tail -400 | sort | uniq -c` 看线程名（2026-11-25 20:48 那次切流即属此类：入口四项 200、末 400 行里 351 行是 `8092`，`spring:session` 0 键是因为最后一次真实 LOGIN 在 09:45 CST）。
 6. 旧槽 `scale --replicas=0` 转休眠锚（内存即回 ~700MB）。compose 数据面全程不动。
 7. 登记 [`RELEASE-LOG.md`](RELEASE-LOG.md)：记录实际切流完成的 **CST/UTC 发布时间**、用户可读的 **发布内容**、commit、镜像/jar 摘要、备份、验收结果、在任槽位与回滚锚；台账与 SOP 同步上传实例后按 ECS 发版约定 commit+push。
