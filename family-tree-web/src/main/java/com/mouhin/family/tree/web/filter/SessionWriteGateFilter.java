@@ -36,6 +36,7 @@ public class SessionWriteGateFilter implements Filter {
     private static final String AUTH_ME_PATH = "/api/auth/me";
     private static final String LOCK_SESSION_ID_ATTRIBUTE = SessionWriteGateFilter.class.getName() + ".sessionId";
     private static final String LOCK_OWNER_ATTRIBUTE = SessionWriteGateFilter.class.getName() + ".owner";
+    private static final String LOCK_REQUEST_ATTRIBUTE = SessionWriteGateFilter.class.getName() + ".request";
     private static final DefaultRedisScript<Long> RELEASE_SCRIPT = new DefaultRedisScript<>(
             "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0",
             Long.class);
@@ -73,6 +74,7 @@ public class SessionWriteGateFilter implements Filter {
         }
         httpRequest.setAttribute(LOCK_SESSION_ID_ATTRIBUTE, sessionId);
         httpRequest.setAttribute(LOCK_OWNER_ATTRIBUTE, owner);
+        httpRequest.setAttribute(LOCK_REQUEST_ATTRIBUTE, httpRequest);
         chain.doFilter(request, response);
     }
 
@@ -83,13 +85,19 @@ public class SessionWriteGateFilter implements Filter {
     static void releaseLock(HttpServletRequest request, StringRedisTemplate redisTemplate) {
         Object sessionId = request.getAttribute(LOCK_SESSION_ID_ATTRIBUTE);
         Object owner = request.getAttribute(LOCK_OWNER_ATTRIBUTE);
+        Object gatedRequest = request.getAttribute(LOCK_REQUEST_ATTRIBUTE);
         request.removeAttribute(LOCK_SESSION_ID_ATTRIBUTE);
         request.removeAttribute(LOCK_OWNER_ATTRIBUTE);
+        request.removeAttribute(LOCK_REQUEST_ATTRIBUTE);
         if (sessionId == null || owner == null) {
             return;
         }
         // 会话失效或登录换会话后，旧锁必须保留到租约到期。
-        HttpSession currentSession = request.getSession(false);
+        // 判定必须用闸门当时收到的请求：Spring Session 只在 SessionRepositoryFilter 包装后的请求上暴露会话，
+        // 而本方法由包装之外的释放过滤器调用，直接用它拿到的原始请求会恒得 null，把每个正常写请求的锁泄漏满租约。
+        HttpServletRequest gated = gatedRequest instanceof HttpServletRequest
+                ? (HttpServletRequest) gatedRequest : request;
+        HttpSession currentSession = gated.getSession(false);
         if (currentSession == null || !sessionId.equals(currentSession.getId())) {
             return;
         }

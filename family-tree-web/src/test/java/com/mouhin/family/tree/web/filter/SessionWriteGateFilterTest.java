@@ -9,10 +9,17 @@ import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.session.MapSession;
+import org.springframework.session.MapSessionRepository;
 import org.springframework.session.web.http.SessionRepositoryFilter;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -171,6 +178,27 @@ class SessionWriteGateFilterTest {
     }
 
     @Test
+    void releasesLockThroughRealSessionRepositoryFilterChain() throws Exception {
+        when(valueOperations.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenReturn(true);
+
+        executeThroughSessionStore(new MockHttpServletRequest("POST", "/api/node"), new MockHttpServletResponse(),
+                (req, res) -> {});
+
+        verify(redisTemplate).execute(any(), any(List.class), any());
+    }
+
+    @Test
+    void retainsLockThroughRealSessionRepositoryFilterChainWhenLogoutInvalidatesSession() throws Exception {
+        when(valueOperations.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenReturn(true);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/auth/logout");
+
+        executeThroughSessionStore(request, new MockHttpServletResponse(), (req, res) ->
+                ((HttpServletRequest) req).getSession(false).invalidate());
+
+        verify(redisTemplate, never()).execute(any(), any(List.class), any());
+    }
+
+    @Test
     void releaseFilterWrapsSessionPersistenceFilter() {
         assertTrue(SessionWriteReleaseFilter.order() < SessionRepositoryFilter.DEFAULT_ORDER);
         assertTrue(SessionRepositoryFilter.DEFAULT_ORDER < SessionWriteGateFilter.order());
@@ -183,17 +211,54 @@ class SessionWriteGateFilterTest {
 
     private MockHttpServletRequest writeRequest() {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/node");
-        MockHttpSession session = new MockHttpSession();
-        session.setAttribute(FamilyTreeConsts.SESSION_USER_ID, 1L);
-        request.setSession(session);
+        request.setSession(authenticatedSession());
         return request;
     }
 
     private MockHttpServletRequest logoutRequest() {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/auth/logout");
+        request.setSession(authenticatedSession());
+        return request;
+    }
+
+    private MockHttpSession authenticatedSession() {
         MockHttpSession session = new MockHttpSession();
         session.setAttribute(FamilyTreeConsts.SESSION_USER_ID, 1L);
-        request.setSession(session);
-        return request;
+        return session;
+    }
+
+    /**
+     * 按生产链路顺序执行：释放过滤器 → SessionRepositoryFilter → 写闸门 → 业务链。
+     *
+     * <p>会话只在 {@code SessionRepositoryFilter} 包装后的请求上可见，包装之外的原始请求恒得 null。
+     * 释放判定必须越过这层包装差异拿到闸门当时的请求，否则每个正常写请求的锁都会泄漏到租约到期。</p>
+     *
+     * <p>会话 Cookie 先由登录请求经同一过滤器下发再原样回传：序列化器只读容器解析出的 Cookie 数组，
+     * 且按自身编码规则解码，测试手拼明文 {@code SESSION=<id>} 会被判为无效 Cookie 而退化成匿名请求。</p>
+     */
+    private void executeThroughSessionStore(MockHttpServletRequest request, MockHttpServletResponse response,
+                                            jakarta.servlet.FilterChain chain) throws Exception {
+        MapSessionRepository sessionRepository = new MapSessionRepository(new ConcurrentHashMap<>());
+        SessionRepositoryFilter<MapSession> sessionFilter = new SessionRepositoryFilter<>(sessionRepository);
+
+        MockHttpServletResponse loginResponse = new MockHttpServletResponse();
+        MockHttpServletRequest loginRequest = new MockHttpServletRequest("POST", "/api/auth/login");
+        sessionFilter.doFilter(loginRequest, loginResponse, (req, res) -> ((HttpServletRequest) req).getSession()
+                .setAttribute(FamilyTreeConsts.SESSION_USER_ID, 1L));
+        request.setCookies(sessionCookies(loginResponse.getHeader("Set-Cookie")));
+
+        releaseFilter.doFilter(request, response, (req, res) -> sessionFilter.doFilter(req, res,
+                (innerReq, innerRes) -> filter.doFilter(innerReq, innerRes, chain)));
+    }
+
+    /**
+     * 把响应的 {@code Set-Cookie} 还原成后续请求要携带的 Cookie。
+     *
+     * @param setCookieHeader 登录响应下发的 Set-Cookie 头
+     * @return 仅含会话 Cookie 的数组
+     */
+    private Cookie[] sessionCookies(String setCookieHeader) {
+        String[] nameAndValue = setCookieHeader.split(";")[0].split("=", 2);
+        return new Cookie[] {new Cookie(nameAndValue[0], nameAndValue[1])};
     }
 }
