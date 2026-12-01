@@ -194,6 +194,11 @@ services:
       - "${PROMETHEUS_PORT:-9090}:9090"
     volumes:
       - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      # rule_files 指向的文件必须存在，否则 Prometheus 启动即报读不到配置
+      - ./deploy/monitoring/family-tree-alerts.yml:/etc/prometheus/family-tree-alerts.yml:ro
+      # 抓取 Token 文件（0400 且属主 uid 65534，内容与 PROMETHEUS_SCRAPE_TOKEN 一致）；
+      # Prometheus 容器以 nobody 运行，root 私有的 0400 会让抓取侧报 permission denied
+      - ${SCRAPE_TOKEN_FILE:-./deploy/monitoring/scrape-token}:/etc/prometheus/scrape-token:ro
       - prometheus-data:/prometheus
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
@@ -212,10 +217,13 @@ services:
     volumes:
       - grafana-data:/var/lib/grafana
       - ./deploy/monitoring/grafana-datasource.yml:/etc/grafana/provisioning/datasources/family-tree.yml:ro
+      # 只有 dashboards provider 声明后，下面的 json 才会被 Grafana 读取
+      - ./deploy/monitoring/grafana-dashboard-provider.yml:/etc/grafana/provisioning/dashboards/family-tree.yml:ro
       - ./deploy/monitoring/grafana-dashboard.json:/var/lib/grafana/dashboards/family-tree.json:ro
     environment:
       - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
-      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
+      # 不设默认口令：忘记导出 GRAFANA_ADMIN_PASSWORD 时直接起不来，好过带着 admin/admin 上线
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is required}
       - GF_USERS_ALLOW_SIGN_UP=false
     depends_on:
       - prometheus

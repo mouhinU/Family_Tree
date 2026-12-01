@@ -17,6 +17,57 @@
 
 ---
 
+## 运维变更 2026-12-01（下）— 生产监控栈上线：Prometheus 抓取受保护的 `/actuator/prometheus` + Grafana 面板（#515）
+
+本次含一次真实切流（8092→8091），按发版口径登记。操作对象为实例上的旁路监控栈与应用 env，**无代码变更、无迁移、无镜像构建**。
+
+| 项目 | 内容 |
+|---|---|
+| 关键时刻 | 2026-12-01 21:07:54 CST / 13:07:54 UTC 监控配置首次落位 → 21:08:35 CST Token 写入 `green.env` 并更新 secret → 21:08:52 CST 蓝槽 `set image v102-local` → 21:10:38 CST / 13:10:38 UTC nginx 六处上游切流完成 → 21:16:10 CST Prometheus 生效重建 → 21:17:31 CST Grafana 就绪 |
+| 变更内容 | ① 在实例上拉起独立监控栈（`family-tree-prometheus` / `family-tree-grafana`），常驻抓取蓝绿两槽的 `/actuator/prometheus`；② 给应用注入抓取 Token（secret `ft-app-env` 由 18 键增至 19 键，新增 `PROMETHEUS_SCRAPE_TOKEN`）；③ 为让新 Token 生效，把 v102 发布到蓝槽 8091 并回切流量、绿槽缩 0；④ 修正两处真实缺陷（见下） |
+| 在任版本 | `family-tree-app-blue`：`v102-local`，replicas=1、1/1 Running、`/actuator/health` 200；`family-tree-app-green`：`v102-local`，`spec.replicas=0`（同镜像，不再充当旧版回滚锚） |
+| 回滚锚 | 退化为「蓝槽 `set image family-tree:v101-local` + 冷启动」，containerd 镜像 `sha256:bdce40013880…` 仍在实例；`type: Recreate` 故有 ≤3.5min 停机窗口。可回滚 jar 另有归档 `/opt/family-tree/backup/jars-pre-prune-20261201/v100.jar` |
+| 落点与边界 | 编排 `/opt/family-tree/docker-compose.monitoring.yml`；配置 `/opt/family-tree/monitoring/{prometheus.ecs.yml,family-tree-alerts.yml,scrape-token,grafana-*.yml/json}`；数据 `/data/family-tree/monitoring/{prometheus,grafana}`（属主 65534 / 472）；口令 `/opt/family-tree/.monitoring.env`（0600）与 `/root/grafana-admin-password.txt`（0600，值不入台账）。`network_mode: host` 但显式绑 `127.0.0.1:9090` / `127.0.0.1:3000`，`ss -ltn` 无对外监听；本机公网探测 `8.153.176.50:9090`、`:3000` 均连接失败（`000`），未动安全组 |
+| 镜像来源 | `prom/prometheus:v2.53.0`（271MB，`sha256:075b1ba2c4ebb04bc3a6ab86c06ec8d8099f8fda1c96ef6d104d9bb1def1d8bc`）、`grafana/grafana:11.1.0`（453MB），均为实例侧 detached `docker pull`（前台 pull 撞 workbench `--timeout`），未使用本地 Docker |
+| 修改的仓库文件 | `deploy/monitoring/family-tree-alerts.yml`（`min by (job)` → `max by (job)`，SHA256 前缀 `af6d43bdc9bbe80c`）、`deploy/ecs/monitoring/*`（新增旁路栈编排与 `prometheus.ecs.yml`）、`deploy/monitoring/grafana-dashboard-provider.yml`（新增 provider）、`docker-compose.yml` 与 `deploy/ecs/monitoring/docker-compose.monitoring.yml` 头部（补 Token 文件属主/权限口径）、`deploy/ecs/k8s/app-env.keys.txt`（19 键）、`deploy/ecs/k8s/deployment-blue.yaml`（tag → `v102-local`）、`deploy/DEPLOY.md` §5.1/§5.2、`deploy/ecs/RELEASE-SOP.md` §8/§11/新增 §15 |
+
+### 修掉的两个真实缺陷
+
+- **抓取 100% 失败**：`/api/v1/targets` 报 `unable to read file /etc/prometheus/scrape-token: permission denied`——Token 文件是 `root:root 0400`，而 Prometheus 容器以 `nobody`(65534) 运行。`chown 65534:65534 && chmod 400` 后 20s 内 8091 变 `health=up`、`lastError` 清空；属主要求已写入 compose 与 ECS 两份文件的注释及 SOP §15.2。
+- **`FamilyTreeTargetDown` 必然误报**：规则写的是 `min by (job) (up) == 0`，与它自己注释的意图（「所有槽都抓不到才告警」）相反——蓝绿双槽常驻抓取时任一休眠槽就 pending→firing（实测 `activeAt 2026-12-01T13:12:44Z`、`value=0`）。改为 `max by (job)` 后仓库与实例同步；单目标部署下 `max` 即 `up`，判定不变。
+- **改完规则仍跑旧表达式的排查坑**：`/-/reload` 返回成功、容器内 `promtool check config` 也显示 `SUCCESS: 8 rules found`，但 `/api/v1/rules` 的 `query` 仍是旧的——单文件 bind mount 绑 inode，`sed -i` 与覆盖上传都换 inode。最终用 `up -d --force-recreate prometheus` 生效，判据与处置写进 SOP §15.3。
+
+### 验收结果
+
+- `promtool check config /etc/prometheus/prometheus.yml` → `SUCCESS: 8 rules found`。
+- `/api/v1/targets`：`127.0.0.1:8091` `health=up` 且 `lastError` 空；`127.0.0.1:8092` `connect: connection refused`（绿槽 replicas=0，属预期）；self `up`。
+- `/api/v1/alerts` → `{"alerts":[]}`；`max by (job) (up{job="family-tree"})` 为 1，不再触发宕机告警。
+- 指标覆盖：`up{job="family-tree"}` 两实例序列齐全；`/api/v1/label/__name__/values` 含会话写锁四项 `ft_session_write_lock_{keys,conflicts_total,max_ttl_seconds,retained_total}`；`ft_session_write_lock_keys` 查询带 `slot="blue", instance="127.0.0.1:8091"` 且有值。
+- Grafana：`/login` 200；数据源 health 返回 `{"status":"OK","message":"Successfully queried the Prometheus API."}`；面板 `uid=family-tree-overview`（`Family Tree 监控面板`）已随 provider 预配可见。
+- 应用侧鉴权（切流前在 8091 就地验证）：`Authorization: Bearer <token>` 200（响应 27,324 字节、含 14 条 `http_server_requests_seconds` 与 `ft_session_write_lock_keys=4`）；匿名 403；错 Token 403。
+- 业务面无回归：nginx `nginx -t` 通过、六处上游全指 8091（`c8091=6 c8092=0`），绿槽缩 0 后 `ft-sentinel.sh` rc=0，公网只读冒烟 `portal=200 / login=200 / config=200`。
+- 资源：`free -m` available 1,935MB（与栈启动前 1,934–1,963MB 同档）；`docker stats` `family-tree-prometheus 22.7MiB / 384MiB`；数据盘可用 33G。
+- 备份：`/etc/nginx/conf.d/family-tree.conf.bak-pre-metrics-20261201`（切流前原件，即 19:08 那份六处指 8092 的配置，回滚可 `cp` 回 + reload）；`/opt/family-tree/k8s/green.env.bak-pre-metrics-20261201`（Token 注入前 env 原件）。
+
+### 遗留事项
+
+- Token 一旦轮换，需同步三处（secret、`/opt/family-tree/monitoring/scrape-token`、`app-env.keys.txt` 清单）并重启在任槽（`envFrom` 不热更）——已写入 SOP §15.2。
+- 告警目前只落 Prometheus，未接外发通道（无 Alertmanager、无短信/webhook）；firing 只能靠人看面板，属已知取舍。
+- v100/v101 台账里「Grafana 面板暂为空图」「四项指标尚未被抓取」两条欠账随本次关闭。
+
+## 运维变更 2026-12-01（中）— 清理被取代的 `family-tree:v100-local` 镜像（#525）
+
+| 项目 | 内容 |
+|---|---|
+| 执行时刻 | 2026-12-01 20:43:58 CST / 12:43:58 UTC 完成 jar 归档，随后删除镜像 |
+| 授权 | 用户点名授权（指令「开始 515 525」），属清理生产资源、非常规发版 |
+| 取证 | 删除前核对 `v100-local` 引用面：无任何 k8s 清单/Deployment、compose `.env`、脚本引用该 tag；缺 405 修复且已被 v100b/v101/v102 三代取代 |
+| 归档 | `/opt/family-tree/backup/jars-pre-prune-20261201/v100.jar`；140,526,697 字节；SHA256 `1007fb89271dd4b5d0607cbfb0e6ff74621d9d128da84992c4888c9b8403c95b` |
+| 删除动作 | `docker rmi family-tree:v100-local`；`k3s ctr -n k8s.io images rm docker.io/library/family-tree:v100-local`（删除后 containerd 侧计数 `AFTER=0`） |
+| 删除前复验 | 当时在任绿槽 `family-tree-app-green` 1/1 Running、`app8092=200`、`nginx=200`、`ft-sentinel.sh` rc=0、数据盘可用 33G——确认删除不影响在线服务 |
+| 影响 | 回滚链不含 v100：要回该版只能按 §4c 用归档 jar 从 `app-base` 重建镜像 |
+| 遗留事项 | 更早的 `v99-local` 及 `v98/v97/…/v88/v85/v86/v81-local` 仍保留（前者是历史版本，后者仅因 Exited 容器 `family-tree-app` 的父镜像而挂着），未纳入本次授权范围 |
+
 ## v102 — 只读请求不再占用会话写闸门，写锁冲突改为自动排队重试
 
 | 项目 | 内容 |
@@ -56,8 +107,8 @@
 
 ### 遗留事项
 
-- 四项新指标与三条告警只经单测和 `/actuator/prometheus` 匿名 403 语义验证，尚未被 Prometheus 抓取（#515 需点名授权后才上线），Grafana 面板暂为空图。
-- 三只种子库电池（r3/r4/r6）未在 v102 复跑：本轮为避免把含 PII 的生产备份导入临时栈，RG 段改由 `rg_gate.py` 在空库 scratch 复验，r4 末段共用同一实现；`v100-local` 镜像清理仍待点名授权（#525）。
+- 四项新指标与三条告警只经单测和 `/actuator/prometheus` 匿名 403 语义验证，尚未被 Prometheus 抓取（#515 需点名授权后才上线），Grafana 面板暂为空图。**〔已闭环：见上文「运维变更 2026-12-01（下）」，抓取与面板已上线验收；抓取告警规则同时修正了 `min→max` 误报〕**
+- 三只种子库电池（r3/r4/r6）未在 v102 复跑：本轮为避免把含 PII 的生产备份导入临时栈，RG 段改由 `rg_gate.py` 在空库 scratch 复验，r4 末段共用同一实现；`v100-local` 镜像清理仍待点名授权（#525）。**〔清理已闭环：见上文「运维变更 2026-12-01（中）」；种子库电池复跑仍属未做项〕**
 - 切流窗口内无真实用户登录，跨槽「不掉线」仍由共享 Redis 会话 + 流量确落 8092 间接证明；后续以只读方式跟看 `session:write:*` 是否只随真实写请求短暂出现。
 
 ---

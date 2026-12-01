@@ -2,7 +2,9 @@ groups:
   - name: family-tree
     rules:
       - alert: FamilyTreeTargetDown
-        expr: up{job="family-tree"} == 0
+        # 蓝绿双槽常驻抓取时，休眠槽必然 up=0，所以只看「所有槽都抓不到」；
+        # 单目标部署（如仓库 docker-compose）max 即 up，判定不变。
+        expr: max by (job) (up{job="family-tree"}) == 0
         for: 2m
         labels:
           severity: critical

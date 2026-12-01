@@ -13,9 +13,11 @@ scrape_configs:
   - job_name: "family-tree"
     metrics_path: "/actuator/prometheus"
     scrape_interval: 10s
-    # 文件内容为随机抓取 Token（不含 Bearer 前缀），由部署侧以 0400 权限挂载
+    # 文件内容为随机抓取 Token（不含 Bearer 前缀），由部署侧以 0400 权限挂载。
+    # 必须用 credentials_file：`credentials` 是字面量，写成路径会把路径本身当 Token 发出去。
     authorization:
-      credentials: /etc/prometheus/scrape-token
+      type: Bearer
+      credentials_file: /etc/prometheus/scrape-token
     static_configs:
       - targets: [ "family-tree:8090" ]
         labels:

@@ -319,7 +319,7 @@ docker exec family-tree-redis redis-cli ttl "$(docker exec family-tree-redis red
 
 ## 8. 回滚
 
-> 本节是 **compose 应用面**的回滚路线（2026-11-24 起应用面在 k3s，见 §11.3）。它仍然管用的是因为 `.env` + `ecs-setup.sh app` 这条链没拆——但要注意实例上当前发版链保留的 docker 镜像为 `app-base`（发版基座）、`v102-local`（在任）、`v101-local`（蓝槽休眠锚）、`v100b-local`（v101 的休眠锚，containerd 侧仍可唤回）、`v100-local`（废弃未清理）、`v99-local` 及更早的 `v98/v97/…/v88/v85/v86/v81-local`（仅因 Exited 容器 `family-tree-app` 的父镜像而保留）。历史镜像不假定齐全，回滚前先按 [`RELEASE-LOG.md`](RELEASE-LOG.md) 与 §9 核对；回滚到 v81 之前得先用归档 jar（`backup/jars-pre-prune-20261124|20261126`、`jars-pre-retire-20261124`）走 §4c `FROM app-base` 重建镜像。
+> 本节是 **compose 应用面**的回滚路线（2026-11-24 起应用面在 k3s，见 §11.3）。它仍然管用的是因为 `.env` + `ecs-setup.sh app` 这条链没拆——但要注意实例上当前发版链保留的 docker 镜像为 `app-base`（发版基座）、`v102-local`（蓝槽在任）、`v101-local`（上一版，containerd 侧仍可唤回作回滚锚）、`v100b-local`、`v99-local` 及更早的 `v98/v97/…/v88/v85/v86/v81-local`（仅因 Exited 容器 `family-tree-app` 的父镜像而保留）。被取代且缺 405 修复的 `v100-local` 已于 2026-12-01 经点名授权删除（docker 与 containerd 双侧，jar 归档见 [`RELEASE-LOG.md`](RELEASE-LOG.md)）。历史镜像不假定齐全，回滚前先按 [`RELEASE-LOG.md`](RELEASE-LOG.md) 与 §9 核对；回滚到 v81 之前得先用归档 jar（`backup/jars-pre-prune-20261124|20261126`、`jars-pre-retire-20261124`、`backup/jars-pre-prune-20261201`）走 §4c `FROM app-base` 重建镜像。
 
 改回 `FT_IMAGE` 再 `./ecs-setup.sh app` 就行——**但第 5 步做过 `repair` 的话，旧镜像对不上被改写后的历史表，回滚同样是「起不来」**。所以：
 
@@ -407,7 +407,7 @@ v73 一层的实测数（下次发版拿它当对照，别看旧文档里的数�
 
 ## 11. ECS 单机 k3s 蓝绿发版（2026-11-24 起新增部署面）
 
-ECS 上另装了单机 k3s v1.30.14（cgroup v1 主机锁 1.30；严禁升 1.31+）。compose 栈继续承担 MySQL(:3308)/Redis(:6381) 数据面（2026-11-28 起两者的数据目录已落数据盘，见 §13）；应用层在 k3s 蓝绿双槽（蓝 :8091 / 绿 :8092）间零停机互切。当前在任=**绿槽 8092（`family-tree:v102-local`，2026-12-01 19:08:45 CST 由 nginx 六处上游 8091→8092 切流完成；`GET /api/auth/me` 不再占用会话写闸门且只纠偏失效会话，前端撞锁改为按锁剩余时长排队重发一次，并新增写锁四项指标）**，蓝槽 `family-tree:v101-local` replicas=0 休眠锚（containerd `sha256:bdce40013880…`）。v102 基于 v101 `bbc5f20`（+文档 `d868ed4`）之上的 `ac7ea88`，无新迁移，故本版**允许蓝绿重叠**（与 §11.3 那条破坏性迁移禁令不冲突）。被替换的 `v100-local`（缺 405 修复，docker `40e2a52e3ebd` / containerd `a869a23b3e74`）仍在实例未清理。镜像摘要与验收见 [`RELEASE-LOG.md`](RELEASE-LOG.md) v102。**compose app 已于 2026-11-24 退役**（容器 Exited 保留、其父镜像 `v81-local` 暂保留）。
+ECS 上另装了单机 k3s v1.30.14（cgroup v1 主机锁 1.30；严禁升 1.31+）。compose 栈继续承担 MySQL(:3308)/Redis(:6381) 数据面（2026-11-28 起两者的数据目录已落数据盘，见 §13）；应用层在 k3s 蓝绿双槽（蓝 :8091 / 绿 :8092）间零停机互切。当前在任=**蓝槽 8091（`family-tree:v102-local`）**：v102 于 2026-12-01 19:08:43 CST 首发绿槽 8092（`GET /api/auth/me` 不再占用会话写闸门且只纠偏失效会话，前端撞锁改为按锁剩余时长排队重发一次，并新增写锁四项指标），同日 21:10:38 CST（13:10:38 UTC）为给应用注入 `PROMETHEUS_SCRAPE_TOKEN`（§15）而重建 secret 并把蓝槽 `set image v102-local` + `scale 1`、nginx 六处上游 8092→8091 回切、绿槽缩 0。绿槽 `family-tree-app-green` spec.replicas=0、镜像仍是 `v102-local`，**已不构成「旧版休眠锚」**：可回滚版本只剩 `v101-local`（containerd `sha256:bdce40013880…`，仍在实例），回滚动作 = 蓝槽 `set image v101-local` + 冷启动 ≤3.5min（`type: Recreate`，有停机窗口）。v102 基于 v101 `bbc5f20`（+文档 `d868ed4`）之上的 `ac7ea88`，无新迁移，故蓝绿可同镜像重叠（与 §11.3 那条破坏性迁移禁令不冲突）。被取代且缺 405 修复的 `v100-local`（docker `40e2a52e3ebd` / containerd `a869a23b3e74`）已于 2026-12-01 20:44 CST（归档目录 mtime 20:43:58）经点名授权删除，jar 先归档到 `/opt/family-tree/backup/jars-pre-prune-20261201/v100.jar`（sha256 `1007fb89271dd4b5…`）。镜像摘要与验收见 [`RELEASE-LOG.md`](RELEASE-LOG.md)。**compose app 已于 2026-11-24 退役**（容器 Exited 保留、其父镜像 `v81-local` 暂保留）。
 
 > ⚠️ 退役后的 compose app **不是版本回滚锚**：它的镜像已经是 `family-tree:v81-local`，`docker start family-tree-app` + nginx 切回 8090 只是把「应用跑在哪个面」换回去（拓扑回滚），代码版本仍是当前版。要回旧版本得按 [`RELEASE-LOG.md`](RELEASE-LOG.md) 的镜像/jar 记录重建（v79/v80 镜像已 prune，只有归档 jar）。
 
@@ -697,3 +697,50 @@ DB：tables=32 families=19 accounts=205 nodes=246 members=211 links=29 flyway_ok
 - `/root/ft-migrate/` 的镜像 tar、`/opt/family-tree/*.bak.pre-datadisk-*` 文档副本留着未清，属主动保留。
 - 数据根手术只在「整机停机窗口」做过一次；如果将来想不停机迁盘，得改用 `docker daemon` 迁移或 lvm/卷级快照，不要拿 `rsync`（实例上没装）+ 在线 `cp -a` 赌一致性。
 
+
+## 15. 生产监控栈（Prometheus + Grafana，2026-12-01 上线）
+
+与 §13 的数据面、§11 的应用面完全隔离：独立编排文件、独立容器名、独立数据目录，不参与数据面 compose 的 profile，`docker compose ps` 在 `docker-compose.yml` 里看不到它。
+
+### 15.1 落点
+
+| 内容 | 位置 |
+|---|---|
+| 编排文件 | `/opt/family-tree/docker-compose.monitoring.yml`（仓库 [`monitoring/docker-compose.monitoring.yml`](monitoring/docker-compose.monitoring.yml)） |
+| 配置目录 | `/opt/family-tree/monitoring/`：`prometheus.ecs.yml`、`family-tree-alerts.yml`、`scrape-token`、`grafana-datasource.yml`、`grafana-dashboard-provider.yml`、`grafana-dashboard.json`。仓库真源：前两者与 `grafana-datasource` 在 [`monitoring/`](monitoring/)（后者实例落名去掉 `.ecs`，host 网络下只剩环回地址可用），`grafana-dashboard-provider.yml` / `grafana-dashboard.json` 复用 [`deploy/monitoring/`](../monitoring/) 的同名文件 |
+| 口令/env | `/opt/family-tree/.monitoring.env`（0600，只放 `GRAFANA_ADMIN_PASSWORD` 等）；Grafana 口令副本另存 `/root/grafana-admin-password.txt`（0600，**口令值严禁进对话或仓库**） |
+| 数据目录 | `/data/family-tree/monitoring/{prometheus,grafana}`（数据盘），属主分别 `65534:65534` / `472:472` |
+| 镜像 | `prom/prometheus:v2.53.0`、`grafana/grafana:11.1.0`（实例侧 `docker pull`，detached 到 `/tmp/pullA.log` 等，前台 pull 会撞 workbench `--timeout`） |
+
+启动：`cd /opt/family-tree && docker compose -f docker-compose.monitoring.yml --env-file .monitoring.env up -d`。
+
+### 15.2 抓取链路（为什么必须带 Token）
+
+`/actuator/prometheus` 由 `PrometheusController` 代理并被 `@RequireSystemAdmin(allowMetricsToken = true)` 保护：只认 **`Authorization: Bearer <PROMETHEUS_SCRAPE_TOKEN>`** 或平台管理员会话，匿名与错 Token 一律 403。因此：
+
+- Token 三处必须同源：secret `ft-app-env` 里的 `PROMETHEUS_SCRAPE_TOKEN`（应用侧）、`/opt/family-tree/monitoring/scrape-token`（抓取侧）、`app-env.keys.txt`（清单）。改应用侧 Token 要重建 secret 并**重启在任槽**（`envFrom` 不热更），否则抓取侧拿旧值 → 403。
+- `prometheus.ecs.yml` 用 `authorization.type: Bearer` + `credentials_file`（**不是 `credentials`**，后者是字面量，填路径等于把路径当 Token 发出去）。
+- ⚠️ `scrape-token` 属主必须是 `nobody:nobody`（uid 65534）+ 0400。`root:root 0400` 时 Prometheus 日志与 `/api/v1/targets` 的 `lastError` 报 `open /etc/prometheus/scrape-token: permission denied`，两个 target 同时 down——这个形态在 2026-12-01 首启时真实发生过，别当成应用侧故障去查。
+
+### 15.3 蓝绿切流与告警规则
+
+- 两个槽（`127.0.0.1:8091` / `:8092`）**常驻抓取**，切流时不改本目录、不重载 Prometheus。休眠槽 `up=0` 属预期，所以 `FamilyTreeTargetDown` 必须用 `max by (job) (up{job="family-tree"}) == 0`（只有两槽同时抓不到才告警）。仓库与实例的 `family-tree-alerts.yml` 之前写的是 `min by (job)`，在蓝绿形态下任一休眠槽就必然误报——2026-12-01 已双侧改正（`af6d43bdc9bbe80c…`）。
+- ⚠️ **改完规则文件 `/-/reload` 可能不生效**：单文件 bind mount 绑的是 inode，`sed -i` 或覆盖上传都会产生新 inode，容器里看到的仍是旧文件（`promtool check config` 在容器内跑也是 SUCCESS，容易误判成"已经生效"）。判据用 `/api/v1/rules` 里的 `query` 字段；确认没换就用 `up -d --force-recreate prometheus`。
+
+### 15.4 验收口径（一次性，2026-12-01 13:16–13:18 UTC 全绿）
+
+```bash
+docker exec family-tree-prometheus promtool check config /etc/prometheus/prometheus.yml   # SUCCESS: 8 rules found
+curl -s "http://127.0.0.1:9090/api/v1/targets" | tr "," "\n" | grep -E "instance|health|lastError"
+curl -s "http://127.0.0.1:9090/api/v1/alerts"                       # 期望 {"alerts":[]}
+curl -s 'http://127.0.0.1:9090/api/v1/query?query=ft_session_write_lock_keys' | head -c 400
+curl -s "http://127.0.0.1:3000/api/datasources/1/health" -u "ftadmin:$(cat /root/grafana-admin-password.txt)"
+curl -s "http://127.0.0.1:3000/api/dashboards/uid/family-tree-overview" -u "ftadmin:$(cat /root/grafana-admin-password.txt)" | head -c 200
+ss -ltn | grep -E "9090|3000"      # 只允许 127.0.0.1
+```
+
+`curl` 里的 URL 含 `&` 时必须整体加引号，否则会被 shell 当命令分隔；JSON 用 `grep -o` 抓嵌套字段常落空，改 `tr "," "\n"` 线性化再判读。
+
+### 15.5 对每次发版的影响
+
+常规发版**不需要**动监控栈，只有一条硬要求：**发版后确认 `up{job="family-tree",slot="<新在任槽>"}==1`**（新槽起来后 Prometheus 15s 内自动抓到，无需 reload）。若改动 Token 或 `application-*.yml` 的 `family-tree.monitoring.*`，按 §15.2 同步三处并 `--force-recreate`。资源上限 `PROM_MEM_LIMIT:-384m` / `GRAFANA_MEM_LIMIT:-256m`、`cpus 0.5`；实测启动后 Prometheus 占 22.7MiB、宿主 `available` 仍 ~1935MB，对 8GB 单机无可感影响。

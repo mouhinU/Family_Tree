@@ -192,14 +192,36 @@ chmod +x deploy/scripts/restore.sh
 
 ### 5.1 启用 Prometheus + Grafana
 
+监控栈有两套形态，配置目录同源（`deploy/monitoring/`）：
+
+| 形态 | 编排文件 | 网络 | 适用 |
+|---|---|---|---|
+| 与数据面同机 | `docker-compose.yml` + `--profile monitoring` | compose  bridge，抓 `family-tree:8090` | 单机试用 |
+| ECS 生产旁路 | [`ecs/monitoring/docker-compose.monitoring.yml`](ecs/monitoring/docker-compose.monitoring.yml) | `network_mode: host`，只绑 `127.0.0.1`，抓蓝绿两槽环回端口 | 生产（不参与数据面 profile） |
+
 ```bash
+# 同机形态
 docker compose --profile mysql --profile monitoring up -d
+# ECS 旁路形态（详见该文件头部步骤）
+docker compose -f docker-compose.monitoring.yml --env-file .monitoring.env up -d
 ```
 
-- Prometheus: `http://your-server:9090`（建议通过 Nginx 限制访问）
-- Grafana: `http://your-server:3000`（默认账号 admin/admin，首次登录请修改密码）
+**抓取 Token（必需，否则 100% 抓不到）**：`/actuator/prometheus` 受 `@RequireSystemAdmin` 保护，Prometheus 必须带 Bearer Token。
 
-Grafana 已预配置 Prometheus 数据源和 Family Tree 监控面板，包含 JVM 内存、GC 暂停、HTTP 请求速率/延迟、缓存命中率等指标。
+1. 生成 ≥32 字符随机值（短于此长度会被 `SystemAccessAspect.validMetricsToken` 直接判 403），写入应用的 `PROMETHEUS_SCRAPE_TOKEN`（compose 走 `.env`，k3s 走 secret `ft-app-env`），内容不含 `Bearer ` 前缀。
+2. 同一份值放进 Prometheus 侧的 token 文件并挂载为 `/etc/prometheus/scrape-token:ro`，配置里用 `authorization.credentials_file`（写成 `credentials` 会把路径本身当 Token 发出去）。
+3. **该文件属主必须是容器运行用户 uid 65534（nobody）、权限 0400**；`root:root 0400` 会让 Prometheus 报 `open /etc/prometheus/scrape-token: permission denied`（实测踩过）。
+4. Token 文件与 `.monitoring.env` 都已进 `.gitignore`，严禁入库。
+
+**访问边界与口令**：
+
+- 生产侧 Prometheus/Grafana 只监听 `127.0.0.1:9090` / `127.0.0.1:3000`，公网与局域网都摸不到，也不动安全组。查看用 SSH 隧道：
+  `ssh -L 9090:127.0.0.1:9090 -L 3000:127.0.0.1:3000 root@<实例>`。
+- Grafana 管理员口令**无默认值**：`GF_SECURITY_ADMIN_PASSWORD` 用 `${VAR:?}` 声明，忘记导出就直接起不来（好过 `admin/admin` 上线）；用户名为 `GRAFANA_ADMIN_USER`（生产默认 `ftadmin`），`GF_USERS_ALLOW_SIGN_UP=false`。
+
+Grafana 已预配 Prometheus 数据源（`grafana-datasource.yml`）与面板（需 `grafana-dashboard-provider.yml` 声明 provider，`grafana-dashboard.json` 才会被读取），面板 `family-tree-overview` 覆盖 JVM 内存、GC 暂停、HTTP 速率/延迟/错误率、会话写锁四项指标。
+
+> ⚠️ 改了 `prometheus.ecs.yml` / `family-tree-alerts.yml` 之后，`curl -X POST http://127.0.0.1:9090/-/reload` 可能读到旧内容：单文件 bind mount 绑的是 inode，`sed -i` 或覆盖上传都会换 inode。热加载只在同一 inode 上换内容才有效，否则要 `up -d --force-recreate prometheus`。
 
 ### 5.2 Actuator 端点
 
@@ -209,6 +231,8 @@ Grafana 已预配置 Prometheus 数据源和 Family Tree 监控面板，包含 J
 - `/actuator/info` — 应用信息
 - `/actuator/metrics` — 指标列表
 - `/actuator/prometheus` — Prometheus 格式指标
+
+`prod` profile 下原生 Actuator 只 expose `health,info`；`/actuator/prometheus` 由 `PrometheusController` 以 MVC 接口代理 Micrometer 抓取（原生端点不进 MVC 切面，所以保护只能走这条代理），鉴权为 **Bearer 抓取 Token 或平台管理员会话**，二者皆无 → 403。
 
 Nginx 配置已限制 `/actuator/` 仅允许内网 IP 访问（127.0.0.1、10.0.0.0/8、172.16.0.0/12、192.168.0.0/16）。
 

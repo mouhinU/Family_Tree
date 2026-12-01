@@ -1,0 +1,33 @@
+# ECS 侧 Prometheus 抓取配置（单机蓝绿双槽常驻）
+# 与 deploy/monitoring/prometheus.yml 的差异：目标是宿主环回上的 k3s hostNetwork 槽位，
+# 蓝绿互切时不需要改本文件，也不需要重载 Prometheus。
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/family-tree-alerts.yml
+
+scrape_configs:
+  # 两个槽位都抓：休眠槽 replicas=0 时该目标 up=0，属预期；
+  # 告警按 max by (job) 判定，只有两槽同时抓不到才告警（见 family-tree-alerts.yml）
+  - job_name: "family-tree"
+    metrics_path: "/actuator/prometheus"
+    scrape_interval: 15s
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/scrape-token
+    static_configs:
+      - targets: [ "127.0.0.1:8091" ]
+        labels:
+          application: "family-tree"
+          slot: "blue"
+      - targets: [ "127.0.0.1:8092" ]
+        labels:
+          application: "family-tree"
+          slot: "green"
+
+  - job_name: "prometheus"
+    static_configs:
+      - targets: [ "127.0.0.1:9090" ]

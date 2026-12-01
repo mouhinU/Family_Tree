@@ -1,0 +1,14 @@
+# Grafana 面板自动装载（provisioning）
+# 只挂载 dashboards/*.json 不会出现在界面里，必须有本文件的 provider 声明才会被读取
+apiVersion: 1
+
+providers:
+  - name: "Family Tree"
+    orgId: 1
+    folder: ""
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards

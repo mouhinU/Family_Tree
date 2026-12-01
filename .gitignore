@@ -48,3 +48,8 @@ fonts/*.ttf
 
 # k8s 真实口令文件（模板 secret.yaml.example 入库，实体绝不入库）
 k8s/secret.yaml
+
+# 监控栈凭据：Bearer 抓取 Token 与 Grafana 口令只落实例 0600 文件，绝不入库
+deploy/monitoring/scrape-token
+deploy/ecs/monitoring/scrape-token
+.monitoring.env

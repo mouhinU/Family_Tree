@@ -1,0 +1,80 @@
+# ECS 侧监控栈（Prometheus + Grafana）
+#
+# 用法（在实例上，与数据面 docker-compose.yml 完全隔离，不参与其 profile）：
+#   1. 本文件放 /opt/family-tree/docker-compose.monitoring.yml
+#   2. 配置目录 /opt/family-tree/monitoring/ 内放（仓库 deploy/ecs/monitoring/ 与 deploy/monitoring/ 同源）：
+#        prometheus.ecs.yml（本目录，抓取两个蓝绿槽环回端口）
+#        family-tree-alerts.yml（本目录，告警规则）
+#        scrape-token（0400 且属主 65534，值 = secret ft-app-env 里的 PROMETHEUS_SCRAPE_TOKEN；
+#                     Prometheus 以 nobody 运行，root/0400 会导致抓取报 permission denied）
+#        grafana-datasource.yml（仓库源文件为本目录 grafana-datasource.ecs.yml，落实例时改此名；
+#                                url 必须走宿主环回，compose 服务名在 host 网络下解析不到）
+#        grafana-dashboard-provider.yml / grafana-dashboard.json（仓库 deploy/monitoring/，两端共用）
+#   3. /opt/family-tree/.monitoring.env（0600）写 GRAFANA_ADMIN_PASSWORD=...
+#   4. mkdir -p /data/family-tree/monitoring/{prometheus,grafana}
+#      chown -R 65534:65534 /data/family-tree/monitoring/prometheus
+#      chown 65534:65534 /opt/family-tree/monitoring/scrape-token
+#      chown -R 472:472 /data/family-tree/monitoring/grafana
+#   5. docker compose -f docker-compose.monitoring.yml --env-file .monitoring.env up -d
+#
+# 安全边界：network_mode: host + 只绑 127.0.0.1，公网/局域网都摸不到 9090 与 3000。
+# 查看方式是在实例上做 SSH 隧道：ssh -L 9090:127.0.0.1:9090 -L 3000:127.0.0.1:3000 root@<实例>
+# 因此不需要动安全组，也不新增任何对外监听端口。
+
+services:
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: family-tree-prometheus
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: ${PROM_MEM_LIMIT:-384m}
+    cpus: 0.5
+    volumes:
+      - /opt/family-tree/monitoring/prometheus.ecs.yml:/etc/prometheus/prometheus.yml:ro
+      - /opt/family-tree/monitoring/family-tree-alerts.yml:/etc/prometheus/family-tree-alerts.yml:ro
+      - /opt/family-tree/monitoring/scrape-token:/etc/prometheus/scrape-token:ro
+      - /data/family-tree/monitoring/prometheus:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      # 15d 与本栈体量匹配（两个 target、15s 间隔约 1.5G 上限），与数据面同盘但独立目录
+      - "--storage.tsdb.retention.time=15d"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.listen-address=127.0.0.1:9090"
+      # 改配置后可用 curl -X POST http://127.0.0.1:9090/-/reload 热加载，不必重启容器
+      - "--web.enable-lifecycle"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: family-tree-grafana
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: ${GRAFANA_MEM_LIMIT:-256m}
+    cpus: 0.5
+    volumes:
+      - /data/family-tree/monitoring/grafana:/var/lib/grafana
+      - /opt/family-tree/monitoring/grafana-datasource.yml:/etc/grafana/provisioning/datasources/family-tree.yml:ro
+      - /opt/family-tree/monitoring/grafana-dashboard-provider.yml:/etc/grafana/provisioning/dashboards/family-tree.yml:ro
+      - /opt/family-tree/monitoring/grafana-dashboard.json:/var/lib/grafana/dashboards/family-tree.json:ro
+    environment:
+      # host 网络下显式绑环回，否则 Grafana 默认 0.0.0.0:3000 直接暴露公网
+      - GF_SERVER_HTTP_ADDR=127.0.0.1
+      - GF_SERVER_HTTP_PORT=3000
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-ftadmin}
+      # 无默认口令：忘记导出 GRAFANA_ADMIN_PASSWORD 时起不来，好过 admin/admin 上线
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is required}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      # 单机自托管，关闭匿名统计上报与首页推广
+      - GF_ANALYTICS_REPORTING_ENABLED=false
+      - GF_ANALYTICS_CHECK_FOR_UPDATES=false
+    depends_on:
+      - prometheus
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
