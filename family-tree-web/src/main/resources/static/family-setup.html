@@ -107,6 +107,13 @@
             border: 1px solid #b7eb8f;
             color: #389e0d;
         }
+        /* 排队态：锁冲突自动重发中，用赭金区别于红色错误，避免误报成提交失败 */
+        #setup-message.pending {
+            display: block;
+            background: #fdf8ec;
+            border: 1px solid #e6d3a3;
+            color: #8a6d3b;
+        }
     </style>
 </head>
 <body class="family-setup-body">
@@ -142,9 +149,9 @@
     <div id="setup-message"></div>
 </div>
 
-<script src="/js/ft/core.js?v=20261129c"></script>
+<script src="/js/ft/core.js?v=20261201a"></script>
 <script src="/js/lib/lunar.js?v=20261114a"></script>
 <script src="/js/ft/birth-calendar.js?v=20261119a"></script>
-<script src="/js/ft/family-setup.js?v=20261119a"></script>
+<script src="/js/ft/family-setup.js?v=20261201a"></script>
 </body>
 </html>

@@ -83,8 +83,8 @@
     /**
      * 拉取该账号归属的家族列表
      *
-     * <p>依赖 profileReady 先完成：/api/auth/me 每次调用都会轮换 CSRF Token，
-     * 切换家族的 PUT 必须使用刷新后的 Token，否则被安全校验拒绝。</p>
+     * <p>依赖 profileReady 先完成：CSRF Token 在会话内固定，但新开标签页或本地缓存丢失时
+     * sessionStorage 里没有令牌，切换家族的 PUT 必须先拿到它，否则被安全校验拒绝。</p>
      */
     async function loadMyFamilies() {
         if (await profileReady === 'expired') {
@@ -208,18 +208,29 @@
     }
 
     /**
-     * 带会话自愈的写请求：CSRF 被拒（403）时先经 /api/auth/me 刷新令牌再重试一次。
+     * 带会话自愈的写请求：写锁冲突（409）排队重发，CSRF 被拒（403）刷新令牌再重试一次。
      *
-     * <p>会话为容器内存存储，发版重启或闲置超时后会话即失效，此时旧令牌会被 CSRF 过滤器
+     * <p>会话存于 Redis，发版重启仍存活，但闲置超时或在别处登出后旧令牌会被 CSRF 过滤器
      * 以 403 拒绝；这里区分「令牌过期」与「会话过期」，后者提示并返回登录页，避免把
      * 登录态问题误报成 CSRF 校验失败。</p>
+     *
+     * <p>409 需先于 403 判定：同一会话的写请求会被服务端串行化（另一标签页或连点即冲突），
+     * 这属正常排队，若当成失败提示，用户会看到「另一请求处理中」横幅而实际无需任何操作。</p>
      *
      * @param url 请求地址
      * @param options fetch 配置（headers 会在重试时替换为刷新后的令牌）
      * @return 响应体 Result 对象
      */
     async function writeJson(url, options) {
-        var res = await fetch(url, options);
+        var outcome = await FT.retryAfterLock(fetch(url, options), function () {
+            return fetch(url, options);
+        }, function () {
+            showMessage('上一个操作仍在处理，正在排队重试...', 'pending');
+        });
+        if (outcome.res === null) {
+            return {code: 409, message: FT.lockQueueMessage(outcome.waitMs)};
+        }
+        var res = outcome.res;
         var data = await res.json();
         if (res.status === 403 || data.code === 403) {
             var state = await loadProfile();
@@ -238,8 +249,8 @@
     /**
      * 读取账号资料，刷新 CSRF Token 并确定当前家族。
      *
-     * <p>/api/auth/me 每次调用都会重新生成 CSRF Token，因此必须把返回值写回 sessionStorage，
-     * 否则后续 PUT/POST 会因安全校验失败被拒。其 familyId 即当前家族，用于列表标记「当前」。
+     * <p>CSRF Token 在会话生命周期内保持不变，这里仍把返回值写回 sessionStorage，
+     * 用于覆盖新开标签页本地令牌缺失的情况。其 familyId 即当前家族，用于列表标记「当前」。
      * 会话过期时提示并返回登录页；其它读取失败不阻塞页面其他操作。</p>
      *
      * @return 'ok' 读取成功；'expired' 会话过期（已安排跳转登录页）；'error' 其它失败

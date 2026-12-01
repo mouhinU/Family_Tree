@@ -352,5 +352,8 @@ def main(b):
             note="AI 查询（无 key 时应给出可控错误）")
     b.check("R9", "OWNER", "POST", "/api/timeline/backfill", 200, note="时间线回填")
 
+    # ---------- RG 会话写闸门 ----------
+    reg.rg_session_gate(b, "OWNER", b.get("rootId"), b.get("myOriginNode"))
+
 
 reg.run_main(main, "R4/R8/R9 写路径电池")

@@ -1,6 +1,6 @@
 /**
  * 族谱前端 - API 模块
- * 统一请求封装（401 跳登录）、主动登出跳转与族谱/辈分数据加载。
+ * 统一请求封装（401 跳登录、写锁 409 排队重发）、主动登出跳转与族谱/辈分数据加载。
  *
  * @author Family-Tree
  * @date 2026-08-02
@@ -41,13 +41,15 @@
         if (csrfToken) {
             headers['X-CSRF-TOKEN'] = csrfToken;
         }
-        var res;
-        try {
-            res = await fetch(url, {method: 'POST', headers: headers, body: formData});
-        } catch (networkErr) {
-            FT.toast('网络连接失败，请检查网络后重试', 'error');
-            throw new Error('network.error');
+        async function sendUpload() {
+            try {
+                return await fetch(url, {method: 'POST', headers: headers, body: formData});
+            } catch (networkErr) {
+                FT.toast('网络连接失败，请检查网络后重试', 'error');
+                throw new Error('network.error');
+            }
         }
+        var res = await gateRetry(sendUpload(), sendUpload);
         if (res.status === 401) {
             FT.toast('登录已过期，请重新登录', 'warning');
             window.location.href = '/login.html';
@@ -72,20 +74,46 @@
         return body;
     }
 
-    async function api(url, options) {
+    /**
+     * 写锁冲突排队重试后交出响应：闸门 409 等锁落地原样重发一次，业务 409 直接进状态判定。
+     *
+     * <p>重试判定与等待时长由 FT.retryAfterLock 统一维护，与本模块共用的提示通道（toast）在此处理。</p>
+     *
+     * @param {Promise<Response>} pending 首次响应
+     * @param {Function} resend 重发请求的函数
+     * @returns {Promise<Response>} 最终交由 respond 处理的响应
+     */
+    async function gateRetry(pending, resend) {
+        var outcome = await FT.retryAfterLock(pending, resend);
+        if (outcome.res === null) {
+            FT.toast(FT.lockQueueMessage(outcome.waitMs), 'warning');
+            throw new Error('session.locked');
+        }
+        return outcome.res;
+    }
+
+    async function request(url, options) {
         var headers = {'Content-Type': 'application/json'};
         if (csrfToken) {
             headers['X-CSRF-TOKEN'] = csrfToken;
         }
-        var res;
         var opts = options || {};
         var mergedHeaders = Object.assign({}, headers, opts.headers || {});
         try {
-            res = await fetch(url, Object.assign({}, opts, {headers: mergedHeaders}));
+            return await fetch(url, Object.assign({}, opts, {headers: mergedHeaders}));
         } catch (networkErr) {
             FT.toast('网络连接失败，请检查网络后重试', 'error');
             throw new Error('network.error');
         }
+    }
+
+    async function api(url, options) {
+        return respond(await gateRetry(request(url, options), function () {
+            return request(url, options);
+        }));
+    }
+
+    async function respond(res) {
         if (res.status === 401) {
             FT.toast('登录已过期，请重新登录', 'warning');
             window.location.href = '/login.html';

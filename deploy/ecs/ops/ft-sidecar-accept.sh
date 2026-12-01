@@ -34,12 +34,25 @@ check_status /home 200
 check_status /login.html 200
 grep -q 'login.js?v=' /tmp/ft-sidecar-response
 check_status /index.html 200
-grep -q 'api.js?v=20261130a' /tmp/ft-sidecar-response
+grep -q 'api.js?v=20261201a' /tmp/ft-sidecar-response
+grep -q 'core.js?v=20261201a' /tmp/ft-sidecar-response
 check_status /admin.html 200
-grep -q 'api.js?v=20261130a' /tmp/ft-sidecar-response
+grep -q 'api.js?v=20261201a' /tmp/ft-sidecar-response
+# portal/family-setup 不加载 api.js，写锁排队靠 core.js 的 FT.retryAfterLock，故版本串与内容都要断言
 check_status /portal.html 200
+grep -q 'core.js?v=20261201a' /tmp/ft-sidecar-response
+grep -q 'portal.js?v=20261201a' /tmp/ft-sidecar-response
 check_status /family-setup.html 200
-check_status /js/ft/api.js?v=20261130a 200
+grep -q 'core.js?v=20261201a' /tmp/ft-sidecar-response
+grep -q 'family-setup.js?v=20261201a' /tmp/ft-sidecar-response
+check_status /js/ft/core.js?v=20261201a 200
+grep -q 'X-Session-Lock-Remaining' /tmp/ft-sidecar-response
+check_status /js/ft/api.js?v=20261201a 200
+grep -q 'FT.retryAfterLock' /tmp/ft-sidecar-response
+check_status /js/ft/portal.js?v=20261201a 200
+grep -q 'FT.retryAfterLock' /tmp/ft-sidecar-response
+check_status /js/ft/family-setup.js?v=20261201a 200
+grep -q 'FT.retryAfterLock' /tmp/ft-sidecar-response
 check_status /js/ft/modal-node.js 200
 check_status /js/ft/modal-biography.js 200
 check_status /api/menu/current 401
@@ -56,9 +69,9 @@ if grep -q 'jvm_memory_used_bytes' /tmp/ft-sidecar-response; then
 fi
 check_status /api/auth/config 200
 grep -q '"smsLoginEnabled":true' /tmp/ft-sidecar-response
-login_code=$(curl -sS -o /tmp/ft-sidecar-login-response -w '%{http_code}' --max-time 10 \
+login_code=$(curl -sS -o /tmp/ft-sidecar-login-response -D /tmp/ft-sidecar-login-headers -w '%{http_code}' --max-time 10 \
     -H 'Content-Type: application/json' \
-    -d '{"username":"__v101_sidecar_missing__","password":"invalid-test-password"}' \
+    -d '{"username":"__v102_sidecar_missing__","password":"invalid-test-password"}' \
     "${base}/api/auth/login")
 # v100 起统一 HTTP 语义：登录失败按 BusinessException 返回 HTTP 400（含限流 429），响应体仍保留 Result code/message 供 login.js 按 code 判定
 if [ "$login_code" != "400" ] && [ "$login_code" != "429" ]; then
@@ -67,4 +80,15 @@ if [ "$login_code" != "400" ] && [ "$login_code" != "429" ]; then
 fi
 grep -q '"message":"用户名或密码错误"\|"操作过于频繁"' /tmp/ft-sidecar-login-response
 echo "OK invalid-login ${login_code}"
+# v102 写锁自愈断言：匿名写请求不进会话写闸门，因此既不会 409，也不得带 X-Session-Lock-Remaining。
+# 旁路验收阶段禁止对生产发起已认证写请求，锁泄漏的写后残留断言由 scratch 电池 RG 段覆盖。
+if [ "$login_code" = "409" ]; then
+    echo "FAIL anonymous write gated as session conflict"
+    exit 1
+fi
+if grep -qi 'X-Session-Lock-Remaining' /tmp/ft-sidecar-login-headers; then
+    echo 'FAIL lock header leaked on anonymous write'
+    exit 1
+fi
+echo "OK ungated-anonymous-write ${login_code}"
 echo "FT_SIDECAR_ACCEPTANCE_OK port=${port}"

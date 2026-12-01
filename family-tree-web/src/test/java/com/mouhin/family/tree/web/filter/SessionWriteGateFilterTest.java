@@ -1,9 +1,12 @@
 package com.mouhin.family.tree.web.filter;
 
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
+import org.springframework.data.redis.core.Cursor;
+import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -14,8 +17,10 @@ import org.springframework.session.MapSessionRepository;
 import org.springframework.session.web.http.SessionRepositoryFilter;
 
 import java.time.Duration;
+import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -45,14 +50,18 @@ class SessionWriteGateFilterTest {
     private ValueOperations<String, String> valueOperations;
     private SessionWriteGateFilter filter;
     private SessionWriteReleaseFilter releaseFilter;
+    private SessionWriteLockMetrics metrics;
+    private SimpleMeterRegistry meterRegistry;
 
     @BeforeEach
     void setUp() {
         redisTemplate = mock(StringRedisTemplate.class);
         valueOperations = mock(ValueOperations.class);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        filter = new SessionWriteGateFilter(redisTemplate);
-        releaseFilter = new SessionWriteReleaseFilter(redisTemplate);
+        meterRegistry = new SimpleMeterRegistry();
+        metrics = new SessionWriteLockMetrics(redisTemplate, meterRegistry);
+        filter = new SessionWriteGateFilter(redisTemplate, metrics);
+        releaseFilter = new SessionWriteReleaseFilter(redisTemplate, metrics);
     }
 
     @Test
@@ -68,15 +77,92 @@ class SessionWriteGateFilterTest {
     @Test
     void rejectsConcurrentWriteWithConflict() throws Exception {
         when(valueOperations.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenReturn(false);
+        when(redisTemplate.getExpire(anyString(), any(TimeUnit.class))).thenReturn(12L);
         MockHttpServletResponse response = new MockHttpServletResponse();
         boolean[] invoked = {false};
 
         execute(writeRequest(), response, (req, res) -> invoked[0] = true);
 
         assertEquals(409, response.getStatus());
+        assertEquals("12", response.getHeader("X-Session-Lock-Remaining"));
         assertTrue(response.getContentAsString().contains("另一请求处理中"));
         assertFalse(invoked[0]);
         verify(redisTemplate, never()).execute(any(), any(List.class), any());
+    }
+
+    @Test
+    void conflictResponseStillCarriesZeroTtlWhenRedisTtlReadFails() throws Exception {
+        when(valueOperations.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenReturn(false);
+        when(redisTemplate.getExpire(anyString(), any(TimeUnit.class)))
+                .thenThrow(new IllegalStateException("redis unavailable"));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        execute(writeRequest(), response, (req, res) -> {});
+
+        assertEquals(409, response.getStatus());
+        assertEquals("0", response.getHeader("X-Session-Lock-Remaining"));
+    }
+
+    @Test
+    void absentLockKeyReportsZeroRemaining() throws Exception {
+        when(valueOperations.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenReturn(false);
+        when(redisTemplate.getExpire(anyString(), any(TimeUnit.class))).thenReturn(-2L);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        execute(writeRequest(), response, (req, res) -> {});
+
+        assertEquals("0", response.getHeader("X-Session-Lock-Remaining"));
+    }
+
+    @Test
+    void rejectedWriteCountsLockConflictMetric() throws Exception {
+        when(valueOperations.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenReturn(false);
+        when(redisTemplate.getExpire(anyString(), any(TimeUnit.class))).thenReturn(7L);
+
+        execute(writeRequest(), new MockHttpServletResponse(), (req, res) -> {});
+
+        assertEquals(1.0, meterRegistry.get("ft.session.write.lock.conflicts").counter().count());
+        assertEquals(0.0, meterRegistry.get("ft.session.write.lock.retained").counter().count());
+    }
+
+    @Test
+    void retainedLockCountsRetentionMetric() throws Exception {
+        when(valueOperations.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenReturn(true);
+
+        execute(logoutRequest(), new MockHttpServletResponse(), (req, res) ->
+                ((MockHttpServletRequest) req).getSession(false).invalidate());
+
+        assertEquals(1.0, meterRegistry.get("ft.session.write.lock.retained").counter().count());
+        assertEquals(0.0, meterRegistry.get("ft.session.write.lock.conflicts").counter().count());
+    }
+
+    @Test
+    void releasedLockCountsNeitherMetric() throws Exception {
+        when(valueOperations.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenReturn(true);
+
+        execute(writeRequest(), new MockHttpServletResponse(), (req, res) -> {});
+
+        assertEquals(0.0, meterRegistry.get("ft.session.write.lock.retained").counter().count());
+        assertEquals(0.0, meterRegistry.get("ft.session.write.lock.conflicts").counter().count());
+    }
+
+    @Test
+    void lockStatsGaugeScansKeysAndMaxTtl() {
+        Cursor<String> cursor = lockCursor("session:write:a", "session:write:b");
+        when(redisTemplate.scan(any(ScanOptions.class))).thenReturn(cursor);
+        when(redisTemplate.getExpire("session:write:a", TimeUnit.SECONDS)).thenReturn(30L);
+        when(redisTemplate.getExpire("session:write:b", TimeUnit.SECONDS)).thenReturn(1_780L);
+
+        assertEquals(2.0, metrics.lockKeyCount());
+        assertEquals(1_780.0, metrics.lockMaxTtlSeconds());
+    }
+
+    @Test
+    void lockStatsGaugeSurvivesRedisFailure() {
+        when(redisTemplate.scan(any(ScanOptions.class))).thenThrow(new IllegalStateException("redis unavailable"));
+
+        assertEquals(0.0, metrics.lockKeyCount());
+        assertEquals(0.0, metrics.lockMaxTtlSeconds());
     }
 
     @Test
@@ -135,16 +221,16 @@ class SessionWriteGateFilterTest {
     }
 
     @Test
-    void serializesAuthMeBecauseItUpdatesSession() throws Exception {
+    void bypassesAuthMeSinceItOnlyRepairsDeadSessionFamily() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/auth/me");
         MockHttpSession session = new MockHttpSession();
         session.setAttribute(FamilyTreeConsts.SESSION_USER_ID, 1L);
         request.setSession(session);
-        when(valueOperations.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenReturn(true);
 
         execute(request, new MockHttpServletResponse(), (req, res) -> {});
 
-        verify(valueOperations).setIfAbsent(anyString(), anyString(), any(Duration.class));
+        verify(redisTemplate, never()).opsForValue();
+        verify(redisTemplate, never()).execute(any(), any(List.class), any());
     }
 
     @Test
@@ -202,6 +288,21 @@ class SessionWriteGateFilterTest {
     void releaseFilterWrapsSessionPersistenceFilter() {
         assertTrue(SessionWriteReleaseFilter.order() < SessionRepositoryFilter.DEFAULT_ORDER);
         assertTrue(SessionRepositoryFilter.DEFAULT_ORDER < SessionWriteGateFilter.order());
+    }
+
+    /**
+     * 造一个只遍历给定键名的 SCAN 游标，替代真实 Redis 连接。
+     *
+     * @param keys 游标要返回的锁键
+     * @return 依次为 keys 出数的游标
+     */
+    @SuppressWarnings("unchecked")
+    private Cursor<String> lockCursor(String... keys) {
+        Cursor<String> cursor = mock(Cursor.class);
+        Iterator<String> iterator = List.of(keys).iterator();
+        when(cursor.hasNext()).thenAnswer(invocation -> iterator.hasNext());
+        when(cursor.next()).thenAnswer(invocation -> iterator.next());
+        return cursor;
     }
 
     private void execute(MockHttpServletRequest request, MockHttpServletResponse response,

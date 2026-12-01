@@ -21,9 +21,11 @@ import java.io.IOException;
 public class SessionWriteReleaseFilter implements Filter {
 
     private final StringRedisTemplate redisTemplate;
+    private final SessionWriteLockMetrics metrics;
 
-    public SessionWriteReleaseFilter(StringRedisTemplate redisTemplate) {
+    public SessionWriteReleaseFilter(StringRedisTemplate redisTemplate, SessionWriteLockMetrics metrics) {
         this.redisTemplate = redisTemplate;
+        this.metrics = metrics;
     }
 
     @Override
@@ -32,7 +34,7 @@ public class SessionWriteReleaseFilter implements Filter {
         try {
             chain.doFilter(request, response);
         } finally {
-            SessionWriteGateFilter.releaseLock((HttpServletRequest) request, redisTemplate);
+            SessionWriteGateFilter.releaseLock((HttpServletRequest) request, redisTemplate, metrics);
         }
     }
 

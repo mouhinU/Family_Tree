@@ -35,17 +35,28 @@
     }
 
     /**
-     * 带会话自愈的写请求：CSRF 被拒（403）时先经 /api/auth/me 刷新令牌再重试一次。
+     * 带会话自愈的写请求：写锁冲突（409）排队重发，CSRF 被拒（403）刷新令牌再重试一次。
      *
      * <p>会话为容器内存存储，发版重启或闲置超时后会话即失效，旧令牌会被 CSRF 过滤器以 403
      * 拒绝；这里区分「令牌过期」与「会话过期」，后者提示并返回登录页。</p>
+     *
+     * <p>409 需先于 403 判定：本页预填资料会占住会话写锁，随后的 POST 撞上它属正常排队，
+     * 直接当失败提示会让用户误以为提交出错。</p>
      *
      * @param url 请求地址
      * @param options fetch 配置（headers 会在重试时替换为刷新后的令牌）
      * @return 响应体 Result 对象
      */
     async function writeJson(url, options) {
-        var res = await fetch(url, options);
+        var outcome = await FT.retryAfterLock(fetch(url, options), function () {
+            return fetch(url, options);
+        }, function () {
+            showMessage('上一个操作仍在处理，正在排队重试...', 'pending');
+        });
+        if (outcome.res === null) {
+            return {code: 409, message: FT.lockQueueMessage(outcome.waitMs)};
+        }
+        var res = outcome.res;
         var data = await res.json();
         if (res.status === 403 || data.code === 403) {
             var state = await prefillProfile();
@@ -64,8 +75,9 @@
     /**
      * 预填初始节点信息（昵称、出生日期），供创建者按需修改。
      *
-     * <p>/api/auth/me 每次调用都会重新生成 CSRF Token，因此必须把返回值写回 sessionStorage，
-     * 否则后续 POST 会因安全校验失败被拒。会话过期时提示并返回登录页；其它预填失败不阻塞创建家族。</p>
+     * <p>CSRF Token 在会话生命周期内保持不变，这里仍把返回值写回 sessionStorage 以覆盖
+     * 新开标签页本地令牌缺失的情况，否则后续 POST 会因安全校验失败被拒。
+     * 会话过期时提示并返回登录页；其它预填失败不阻塞创建家族。</p>
      *
      * @return 'ok' 读取成功；'expired' 会话过期（已安排跳转登录页）；'error' 其它失败
      */

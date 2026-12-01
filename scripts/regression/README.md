@@ -62,6 +62,7 @@ until curl -s -o /dev/null http://127.0.0.1:8093/api/auth/me; do sleep 2; done
 | `FT_REG_OWNER_USER` / `FT_REG_OWNER_PWD` | `admin` / `123456` | 平台白名单管理员 |
 | `FT_REG_MEMBER_USER` / `FT_REG_MEMBER_PWD` | `蒙子羽` / `123456` | 同家族普通成员 |
 | `FT_REG_TEST_PWD` | `Reg@2026reg` | 电池新建账号的统一口令 |
+| `FT_REG_REDIS_CLI` | 空 | 直读 Redis 的命令行前缀，如 `docker exec family-tree-redis redis-cli -n 12`；留空则「无残留写锁」断言记 SKIP |
 
 ## 三只电池
 
@@ -70,9 +71,43 @@ cd scripts/regression
 python3 r3_readonly.py     # R3 认证/会话/CSRF、R4 只读面、R5 权限矩阵、R8 日志读、D-04 邀请码、D-08 已知项
 python3 r4_r9_write.py     # R4 节点/关系/版本写、R8 快照、R9 辈分/留言/私信/纪念日/祭祀/相册/导出/AI/时间线
 python3 r6_r10_platform.py # R6 三级配置生效链与平台开关、R7 家族治理、R10 注册建族与每账号家族数上限、R9 账号口令
+python3 rg_gate.py         # RG 会话写闸门：自注册账号→建族带始祖→真实登录态无残留锁断言（空库可跑、可反复跑）
 ```
 
 退出码 0 表示没有 FAIL；命中「已知缺陷」的用例记为 KNOWN，不影响退出码。
+
+前三只电池沿用生产备份里的账号与家族，必须有备份种子库；`rg_gate.py` 自带数据前置，
+只要目标环境是干净的（空库 + 可用注册），不需要任何备份，也不导入 PII，因此 scratch 可以随手重跑。
+RG 断言本体在 `ft_reg_common.rg_session_gate()`，r4 末段与 rg_gate 共用同一份实现。
+
+## RG：真实登录态的会话写锁断言（r4 末段 + rg_gate.py）
+
+v100 的锁泄漏只在「请求结束后锁没释放」时体现，HTTP 头只能证明本次请求撞过锁，证明不了释放。
+所以 r4 末段 `session_gate_checks` 除了看 `X-Session-Lock-Remaining`，还在每个写用例之后用
+`FT_REG_REDIS_CLI` 直扫 `session:write:*` 键空间（`Battery.add_lock_clean`）断言此刻无残留：
+
+| 断言位置 | 覆盖点 |
+|---|---|
+| 写主链路收尾 | R4/R9 整轮节点·关系·版本写跑完后键空间为空 |
+| `GET /api/auth/me` x2 | v102 起 `/me` 不再占用写闸门，两次只读都不带锁头、不留锁 |
+| `PUT /api/generation/layout`（单次） | 紧跟 `/me` 的写不被自己会话的旧锁挡住 |
+| `PUT /api/generation/layout` x5 并发 | 撞锁经排队重试全部落定，落定后无残留；报表行另记 `lock_hits`（含首发在内真实撞锁的次数） |
+| `PUT /api/family/switch/{id}` | 切家族后不留锁，且后续只读 `/me` 不会把会话踩回旧家族（P2-2 依据） |
+| `PUT /api/auth/my-node` | `/api/auth` 豁免前缀内的写（P0 绕过点）只靠写闸门串行化，落定后不留锁、不改会话家族 |
+| `POST /api/auth/login`（匿名） | 匿名写不进闸门，既不 409 也不带锁头 |
+
+未配置 `FT_REG_REDIS_CLI` 时上述「无残留」行记 **SKIP**（报表显式区分「断言过」与「没读到」），
+其余断言照常执行。切换家族会给管理员账号临时多建一个「回归锁族RG」家族并留在库里，只作用于 scratch。
+
+并发段用 `threading.Barrier` 把 5 个请求的首发对齐：线程错开启动时这批写根本没重叠，
+「全部落定」就退化成空断言，所以 `lock_hits` 必须看见大于 0 才算闸门真的生效。电池在这一步给的
+排队预算是 `RG_CONCURRENCY+1` 次，比前端 `core.js retryAfterLock`（只重发一次，且锁剩余超过
+`LOCK_RETRY_MAX_WAIT=2000ms` 就放弃排队并提示）更宽——该步要证的是「同会话写串行化后每一个最终都能
+落定、落定后不泄漏锁」，而不是复现前端的放弃策略；前端口径由 P1-1 的评审与单测覆盖。
+
+v102 空库实测（`rg_gate.py` + `family-tree:v102-rg` scratch，端口 8095、Redis 库 9）：
+共 20 项，PASS 20 / FAIL 0 / SKIP 0，`lock_hits=10` 即 5 路并发写确有撞锁且全部经排队落定；
+同一份断言在桩服务上反向注入残留锁键后得到 12 项 FAIL，证明直读断言不是空断言。
 
 当前基线（`family-tree:v57-local` + 由 v56 生产备份导入的全新 scratch 库
 `family_tree_v57reg`、端口 8098、Redis 库 12）：三只 test battery 共 306 项，FAIL 0，KNOWN 2
@@ -91,6 +126,10 @@ v57 scratch 环境实测通过：收紧段 4 行（覆盖为 1 后已属家族�
 
 三段分别为 r3 64 项（PASS 62 / KNOWN 2）、r4 103 项（PASS 103 / KNOWN 0）、r6 139 项（PASS 139 / KNOWN 0），
 退出码均为 0；全量单测基线 500 例（多家族链路 9 例 + 每账号家族数上限 4 例，其中「默认 2 放行第二个家族」为默认值调整新增）。
+上面 r4 的 103 项是 v57 轮基线：RG 段在 v102 轮又加了直读 `session:write:*` 的无残留断言与切家族·标记为我两个步骤，
+r4 自身的项数要在有种子库的 scratch 上复跑才准。本轮为避免把生产备份（含 PII）导入临时栈，
+RG 段改由 `rg_gate.py` 在 v102 空库 scratch 上复验（同一份 `rg_session_gate()` 实现，20 项全绿、0 SKIP），
+r4 末段沿用该实现，因此这两条红字修好后 r4 也会跟着变绿。
 
 scratch 库是从生产备份复制的，备份里的 `admin` 与 `蒙子羽` 存的是 BCrypt 散列而非默认口令，
 直接按 `123456` 登录会失败并累计登录失败次数。复跑前先在 scratch 实例注册一个临时账号拿到可用散列，
@@ -101,6 +140,7 @@ docker exec family-tree-mysql mysql -uroot -p"$(grep ^MYSQL_ROOT_PASSWORD= .env 
   UPDATE family_tree_v57reg.account SET password_hash='<临时账号的散列>', must_change_password=0 \
   WHERE username IN ('admin','蒙子羽');"
 export FT_REG_BASE=http://127.0.0.1:8098 FT_REG_OWNER_PWD='Reg@2026reg' FT_REG_MEMBER_PWD='Reg@2026reg'
+export FT_REG_REDIS_CLI='docker exec family-tree-redis redis-cli -n 12'
 ```
 
 电池内新建的测试账号（`regv50a`、`regpwd1` 等）用户名固定，**同一库重复跑会被「用户名已存在」拦住**。
@@ -116,6 +156,10 @@ export FT_REG_BASE=http://127.0.0.1:8098 FT_REG_OWNER_PWD='Reg@2026reg' FT_REG_M
 
 带 `known="D-xx"` 的用例**失败记 KNOWN、意外通过记 FIXED 并计入失败**，
 所以修完一个缺陷后要回头把这些行改成正常断言并去掉 `known=`，否则电池会一直红。
+
+**SKIP 不计入失败，但也不等于通过**：只用于「本机没有该断言所需的通道」（如未配置
+`FT_REG_REDIS_CLI`，直读键空间的无残留行就没读过）。出报告时要把 SKIP 行单列出来补跑，
+不要靠它把红字变成 0。
 
 ## 编写约定
 

@@ -31,7 +31,7 @@
                 return;
             }
             FT.state.currentUser = res.data;
-            // 刷新 CSRF Token（/api/auth/me 每次返回新 token）
+            // 回填会话级 CSRF Token（本地缺失时补齐，服务端令牌在会话内固定）
             if (res.data.csrfToken) {
                 FT.initCsrfToken(res.data.csrfToken);
                 sessionStorage.setItem('csrfToken', res.data.csrfToken);

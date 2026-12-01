@@ -204,6 +204,56 @@
           ]
         }
       }
+    },
+    {
+      "title": "会话写锁冲突与残留（每 5 分钟）",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 28
+      },
+      "targets": [
+        {
+          "expr": "increase(ft_session_write_lock_conflicts_total{application=\"family-tree\"}[5m])",
+          "legendFormat": "锁被占而返回 409"
+        },
+        {
+          "expr": "increase(ft_session_write_lock_retained_total{application=\"family-tree\"}[5m])",
+          "legendFormat": "未释放、等租约回收"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      }
+    },
+    {
+      "title": "会话写锁留存规模",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 28
+      },
+      "targets": [
+        {
+          "expr": "ft_session_write_lock_keys{application=\"family-tree\"}",
+          "legendFormat": "留存锁键数"
+        },
+        {
+          "expr": "ft_session_write_lock_max_ttl_seconds{application=\"family-tree\"}",
+          "legendFormat": "最长剩余租约（秒）"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      }
     }
   ],
   "schemaVersion": 39,

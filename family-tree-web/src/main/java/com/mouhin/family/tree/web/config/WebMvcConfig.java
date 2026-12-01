@@ -3,10 +3,12 @@ package com.mouhin.family.tree.web.config;
 import com.mouhin.family.tree.web.filter.CsrfFilter;
 import com.mouhin.family.tree.web.filter.SecurityHeadersFilter;
 import com.mouhin.family.tree.web.filter.SessionWriteGateFilter;
+import com.mouhin.family.tree.web.filter.SessionWriteLockMetrics;
 import com.mouhin.family.tree.web.filter.SessionWriteReleaseFilter;
 import com.mouhin.family.tree.web.interceptor.FamilyStatusInterceptor;
 import com.mouhin.family.tree.web.interceptor.LoginInterceptor;
 import com.mouhin.family.tree.web.interceptor.RateLimitInterceptor;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.context.annotation.Bean;
@@ -82,20 +84,30 @@ public class WebMvcConfig implements WebMvcConfigurer {
         return bean;
     }
 
+    /**
+     * 会话写锁指标：闸门与释放过滤器共用同一实例，锁统计按 SCAN 缓存后由 Actuator 暴露。
+     */
+    @Bean
+    public SessionWriteLockMetrics sessionWriteLockMetrics(StringRedisTemplate redisTemplate,
+                                                           MeterRegistry meterRegistry) {
+        return new SessionWriteLockMetrics(redisTemplate, meterRegistry);
+    }
+
     @Bean
     public FilterRegistrationBean<SessionWriteReleaseFilter> sessionWriteReleaseFilter(
-            StringRedisTemplate redisTemplate) {
+            StringRedisTemplate redisTemplate, SessionWriteLockMetrics sessionWriteLockMetrics) {
         FilterRegistrationBean<SessionWriteReleaseFilter> bean = new FilterRegistrationBean<>(
-                new SessionWriteReleaseFilter(redisTemplate));
+                new SessionWriteReleaseFilter(redisTemplate, sessionWriteLockMetrics));
         bean.setOrder(SessionWriteReleaseFilter.order());
         bean.addUrlPatterns("/api/*");
         return bean;
     }
 
     @Bean
-    public FilterRegistrationBean<SessionWriteGateFilter> sessionWriteGateFilter(StringRedisTemplate redisTemplate) {
+    public FilterRegistrationBean<SessionWriteGateFilter> sessionWriteGateFilter(
+            StringRedisTemplate redisTemplate, SessionWriteLockMetrics sessionWriteLockMetrics) {
         FilterRegistrationBean<SessionWriteGateFilter> bean = new FilterRegistrationBean<>(
-                new SessionWriteGateFilter(redisTemplate));
+                new SessionWriteGateFilter(redisTemplate, sessionWriteLockMetrics));
         bean.setOrder(SessionWriteGateFilter.order());
         bean.addUrlPatterns("/api/*");
         return bean;

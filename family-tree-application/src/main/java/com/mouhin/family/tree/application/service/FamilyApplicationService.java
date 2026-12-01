@@ -260,6 +260,29 @@ public class FamilyApplicationService {
     }
 
     /**
+     * 解析只读请求（如 {@code GET /api/auth/me}）应当绑定的家族。
+     *
+     * <p>会话里已有家族且成员关系仍在册时沿用该家族，只有会话家族缺失或已失效（被移出家族、
+     * 家族记录不存在）时才回退账号的当前家族。无条件按 account.current_family_id 覆写，会把
+     * 并发「切换家族」刚写入的新家族踩回旧值；放宽为仅纠偏失效会话后，只读请求不再需要占用
+     * 会话写闸门也能保持会话一致。</p>
+     *
+     * @param sessionFamilyId 会话中的家族ID，可为空
+     * @param userId          用户ID
+     * @return 会话应绑定的家族信息，无可用家族时返回 null
+     */
+    public FamilyDTO resolveFamilyForSession(Long sessionFamilyId, Long userId) {
+        if (sessionFamilyId != null && userId != null) {
+            FamilyMember member = familyMemberRepository.findByFamilyIdAndUserId(sessionFamilyId, userId);
+            Family sessionFamily = member == null ? null : familyRepository.findById(sessionFamilyId);
+            if (sessionFamily != null) {
+                return toDTO(sessionFamily, member.getRole());
+            }
+        }
+        return getCurrentFamily(userId);
+    }
+
+    /**
      * 根据ID获取家族信息
      *
      * @param familyId 家族ID

@@ -215,6 +215,42 @@ class FamilyApplicationServiceMultiFamilyTest {
         assertNull(familyApplicationService.getCurrentFamily(USER_ID));
     }
 
+    @Test
+    void resolveFamilyForSession_keepsSessionFamilyWhileMembershipValid() {
+        when(familyMemberRepository.findByFamilyIdAndUserId(OLD_FAMILY_ID, USER_ID))
+                .thenReturn(member(OLD_FAMILY_ID, FamilyMemberRoleEnum.MEMBER.getCode()));
+        when(familyRepository.findById(OLD_FAMILY_ID)).thenReturn(family(OLD_FAMILY_ID, "旧家族"));
+
+        FamilyDTO dto = familyApplicationService.resolveFamilyForSession(OLD_FAMILY_ID, USER_ID);
+
+        assertEquals(OLD_FAMILY_ID, dto.getId());
+        assertEquals(FamilyMemberRoleEnum.MEMBER.getCode(), dto.getCurrentRole());
+        verify(familyMemberRepository, never()).findByUserId(anyLong());
+    }
+
+    @Test
+    void resolveFamilyForSession_fallsBackWhenRemovedFromSessionFamily() {
+        when(familyMemberRepository.findByFamilyIdAndUserId(OLD_FAMILY_ID, USER_ID)).thenReturn(null);
+        givenMemberships(member(NEW_FAMILY_ID, FamilyMemberRoleEnum.OWNER.getCode()));
+        givenCurrentUser(NEW_FAMILY_ID);
+        when(familyRepository.findById(NEW_FAMILY_ID)).thenReturn(family(NEW_FAMILY_ID, "新家族"));
+
+        FamilyDTO dto = familyApplicationService.resolveFamilyForSession(OLD_FAMILY_ID, USER_ID);
+
+        assertEquals(NEW_FAMILY_ID, dto.getId());
+    }
+
+    @Test
+    void resolveFamilyForSession_fallsBackWhenSessionHasNoFamily() {
+        givenMemberships(member(OLD_FAMILY_ID, FamilyMemberRoleEnum.MEMBER.getCode()));
+        givenCurrentUser(null);
+        when(familyRepository.findById(OLD_FAMILY_ID)).thenReturn(family(OLD_FAMILY_ID, "旧家族"));
+
+        FamilyDTO dto = familyApplicationService.resolveFamilyForSession(null, USER_ID);
+
+        assertEquals(OLD_FAMILY_ID, dto.getId());
+    }
+
     private void givenMemberships(FamilyMember... records) {
         when(familyMemberRepository.findByUserId(USER_ID)).thenReturn(List.of(records));
     }

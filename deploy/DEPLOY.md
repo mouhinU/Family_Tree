@@ -212,6 +212,49 @@ Grafana 已预配置 Prometheus 数据源和 Family Tree 监控面板，包含 J
 
 Nginx 配置已限制 `/actuator/` 仅允许内网 IP 访问（127.0.0.1、10.0.0.0/8、172.16.0.0/12、192.168.0.0/16）。
 
+### 5.3 会话写锁指标与泄漏处置
+
+同一会话的写请求由 `SessionWriteGateFilter` 串行化，锁键为 `session:write:<sessionId>`，租约 30 分钟。
+四项指标由应用自身上报（`deploy/monitoring/family-tree-alerts.yml` 已按此配好规则）：
+
+| 指标（Prometheus 名）                                | 类型      | 正常形态                                                              |
+|--------------------------------------------------|---------|-------------------------------------------------------------------|
+| `ft_session_write_lock_conflicts_total`          | counter | 增长缓慢，仅并发写同一会话时出现                                                 |
+| `ft_session_write_lock_retained_total`           | counter | 登出与登录换发会话各贡献一次，非零不是故障                                            |
+| `ft_session_write_lock_keys`                     | gauge   | 约等于当前并发写请求数，个位数                                                   |
+| `ft_session_write_lock_max_ttl_seconds`          | gauge   | 秒级；单次残留会随时间递减，持续逼近 1800 才是泄漏                                      |
+
+判定泄漏只看最后两项的组合：`max_ttl` 在 30 分钟窗口内的最小值仍 > 1500，说明新锁不断以满租约出现，
+即请求结束时没有释放锁（v100 的故障形态，根因是释放判定读到了 Spring Session 包装外的原始请求）。
+
+确认泄漏后先恢复用户，再查代码：
+
+```bash
+# 列出留存的锁键与各自剩余租约（SCAN 非阻塞，与会话键共用实例也安全）
+docker exec family-tree-redis redis-cli --scan --pattern 'session:write:*' \
+  | while read k; do echo "$k ttl=$(docker exec family-tree-redis redis-cli ttl "$k")"; done
+```
+
+**留存多久算可疑**：租约 30m 只是兜底上限，正常写请求在响应结束时就释放，锁的实际持有时间等于该请求耗时。
+所以判据看「已经持有多久」而不是「还剩多久」——`held = 1800 - ttl`，**held > 90s 即可疑**（没有任何业务写会跑 90 秒），
+held 仍在 90s 以内的键属正在处理，不要清。
+
+**清理前先确认无在途请求**，否则会把别人正在跑的写请求解锁，让两个写并发落库：
+
+```bash
+# 1) 该会话近期是否还有活动（看访问日志里同一会话/同一用户的请求时间，或应用日志的 in-flight）
+# 2) 只有确认「无在途」或「在途请求早已断开」才逐键删除
+# 只清 session:write: 前缀，严禁碰 spring:session: 前缀（删了会把在线用户踢下线）
+docker exec family-tree-redis redis-cli del "session:write:<sessionId>"
+```
+
+清理的触发时机有两个：**告警触发后**（§5.1 的泄漏规则命中）与**切流/重启之后**（见
+`deploy/ecs/RELEASE-SOP.md` §11.2 的固定巡检项）。v102 起 `GET /api/auth/me` 不再占用写闸门，
+空闲时段本不该有 `session:write:*` 残留，扫到即是要查的对象。
+
+清理只解当前的堵，泄漏源头仍在，须复核 `SessionWriteGateFilter.releaseLock` 的会话判定，
+并以 `SessionWriteGateFilterTest` 的保留/释放用例（含真实 `SessionRepositoryFilter` 链路两条）回归确认。
+
 ---
 
 ## 六、运维脚本

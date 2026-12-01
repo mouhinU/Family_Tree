@@ -44,3 +44,49 @@ groups:
         annotations:
           summary: Family Tree P95 请求延迟超过 2 秒
           description: 最近 10 分钟接口 P95 延迟持续超过 2 秒，请检查数据库、Redis 与外部服务。
+
+      # 会话写锁四项：v101 曾把每个已认证写请求的锁留满 30 分钟租约，用户只在页面上看到
+      # 「另一请求处理中」横幅。登出与登录换发会话本就会让旧锁留到租约到期，所以残留计数
+      # 非零不是故障；只有与写入量同步增长的留存才是释放判定失效的泄漏形态。
+      - alert: FamilyTreeSessionWriteLockBacklog
+        expr: ft_session_write_lock_keys{job="family-tree"} > 10
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: 会话写锁留存数量持续偏高
+          description: 当前留存的 session:write:* 键超过并发写请求的合理规模，请核对释放判定是否失效。
+
+      - alert: FamilyTreeSessionWriteLockLeak
+        expr: min_over_time(ft_session_write_lock_max_ttl_seconds{job="family-tree"}[30m]) > 1500
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: 会话写锁疑似泄漏（租约持续接近上限）
+          description: >-
+            最近 30 分钟内每一刻都存在剩余租约大于 25 分钟的写锁。单次登出残留会随时间递减，
+            只有新锁不断以满租约出现才会使最小值居高不下，请按 deploy/DEPLOY.md 的锁清理流程处理。
+
+      - alert: FamilyTreeSessionWriteLockConflicts
+        expr: sum(increase(ft_session_write_lock_conflicts_total{job="family-tree"}[10m])) > 20
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 会话写锁冲突次数偏高
+          description: 最近 10 分钟有 20 次以上写请求因锁被占而返回 409，用户会看到排队或重试提示。
+
+      - alert: FamilyTreeConflictRequestRatio
+        expr: |
+          (
+            sum(rate(http_server_requests_seconds_count{job="family-tree",status="409"}[5m]))
+            /
+            clamp_min(sum(rate(http_server_requests_seconds_count{job="family-tree"}[5m])), 0.001)
+          ) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Family Tree 409 冲突响应占比超过 5%
+          description: 最近 10 分钟 409 占比持续超过 5%，请区分写锁冲突与业务冲突（后者不带 X-Session-Lock-Remaining 头）。

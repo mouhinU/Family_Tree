@@ -257,6 +257,68 @@
         FT.toast = toast;
     })();
 
+    // ========== 会话写锁冲突排队重试 ==========
+    // 各页面请求封装不同（api.js 用 FT.toast，portal/family-setup 用页面提示条），
+    // 故只在此集中判定与等待，提示通道由调用方的 onQueue 回调与返回值决定。
+
+    /** 闸门 409 透出的会话写锁剩余秒数头，与服务端 SessionWriteGateFilter 对齐 */
+    var LOCK_REMAINING_HEADER = 'X-Session-Lock-Remaining';
+
+    /** 锁剩余时间不超过该值才自动排队重试，否则说明确有长操作在跑，重试只会反复撞锁 */
+    var LOCK_RETRY_MAX_WAIT = 2000;
+
+    /** 锁释放到重发之间的缓冲，覆盖服务端写回会话的耗时 */
+    var LOCK_RETRY_PAD = 200;
+
+    /**
+     * 读取 409 响应里的锁剩余毫秒数。
+     *
+     * @param {Response} res 首次响应
+     * @returns {number|null} 没有该头说明是业务 409（数据冲突），返回 null 表示不该重试
+     */
+    function lockWaitMs(res) {
+        var raw = res.headers.get(LOCK_REMAINING_HEADER);
+        if (raw === null) {
+            return null;
+        }
+        var seconds = parseInt(raw, 10);
+        return isNaN(seconds) || seconds < 0 ? 0 : seconds * 1000;
+    }
+
+    /**
+     * 写锁冲突时排队重试一次：等锁落地再原样重发，调用方的处理态因此不会提前结束。
+     *
+     * <p>闸门在业务层之前拒绝请求，重发不会重复执行任何写操作；只重试一次，避免慢操作期间请求堆积。</p>
+     *
+     * @param {Response|Promise<Response>} pending 首次响应，可直接传 fetch 的 Promise
+     * @param {Function} resend 重发请求的函数
+     * @param {Function} [onQueue] 开始排队时的回调，供调用方展示处理态
+     * @returns {Promise<{res: Response|null, waitMs: number}>} res 为 null 表示未重试，waitMs 为建议等待时长
+     */
+    async function retryAfterLock(pending, resend, onQueue) {
+        var res = await pending;
+        if (res.status !== 409) {
+            return {res: res, waitMs: 0};
+        }
+        var wait = lockWaitMs(res);
+        if (wait === null) {
+            return {res: res, waitMs: 0};
+        }
+        if (wait > LOCK_RETRY_MAX_WAIT) {
+            return {res: null, waitMs: wait};
+        }
+        if (onQueue) {
+            onQueue();
+        }
+        await new Promise(function (resolve) { setTimeout(resolve, wait + LOCK_RETRY_PAD); });
+        return {res: await resend(), waitMs: 0};
+    }
+
+    /** 放弃排队时的用户提示文案：锁由长操作持有，需用户自行择机重试 */
+    function lockQueueMessage(waitMs) {
+        return '上一个操作仍在处理中，请约 ' + Math.ceil(waitMs / 1000) + ' 秒后再试';
+    }
+
     FT.isHorizontal = isHorizontal;
     FT.escapeHtml = escapeHtml;
     FT.escapeAttr = escapeAttr;
@@ -268,4 +330,6 @@
     FT.countDescendants = countDescendants;
     FT.collectGenerationCounts = collectGenerationCounts;
     FT.getMyGeneration = getMyGeneration;
+    FT.retryAfterLock = retryAfterLock;
+    FT.lockQueueMessage = lockQueueMessage;
 })();

@@ -270,10 +270,11 @@ public class AuthController extends BaseController {
         }
         String csrfToken = CsrfFilter.generateToken(session);
 
-        // 返回家族信息
-        FamilyDTO family = familyService.getCurrentFamily(userId);
+        // 返回家族信息：会话家族仍在册时沿用，仅在其缺失或已失效时纠偏，避免只读请求踩掉并发切换的结果
+        Long sessionFamilyId = (Long) session.getAttribute(FamilyTreeConsts.SESSION_FAMILY_ID);
+        FamilyDTO family = familyService.resolveFamilyForSession(sessionFamilyId, userId);
         Long familyId = family != null ? family.getId() : null;
-        if (!Objects.equals(session.getAttribute(FamilyTreeConsts.SESSION_FAMILY_ID), familyId)) {
+        if (!Objects.equals(sessionFamilyId, familyId)) {
             if (familyId == null) {
                 session.removeAttribute(FamilyTreeConsts.SESSION_FAMILY_ID);
             } else {

@@ -402,7 +402,7 @@ v73 一层的实测数（下次发版拿它当对照，别看旧文档里的数�
 | `ops/ft-v7-checksum-fix.sh` | `/tmp/` | 第 5 节的 SQL 兜底（带旧值守卫，只对 V7 这一行） |
 | `ops/ft-boot-recover.sh` | `/usr/local/sbin/`（755） | 开机/手动自愈执行体（见 §12、§13），2026-11-28 20:29 重传（加数据盘 bind 守卫 + 槽位自适应），sha256 前缀 `4a35c8d1744666a3`；上一版 `c841381a19d134c0` 留 `/usr/local/sbin/ft-boot-recover.sh.bak.pre-datadisk` |
 | `ops/ft-boot-recover.service` | `/etc/systemd/system/` + `enable`（进 `multi-user.target.wants`） | 上面脚本的开机触发，`Type=oneshot`+`RemainAfterExit`，`TimeoutStartSec=1800` |
-| `ops/ft-sidecar-accept.sh` | `/opt/family-tree/ft-sidecar-accept.sh`（755） | 空闲槽切流前的旁路验收电池：health/公开开关/静态页与 `?v=` 资产/匿名 401/405/403/指标不泄露/登录失败语义，18 项断言，末行 `FT_SIDECAR_ACCEPTANCE_OK port=`。2026-11-30 发 v100 时由 `/tmp/ft-v100-sidecar.sh` 转正入库，sha256 前缀 `f5a2697804aa`。**每次发版必须就地改两处**：`api.js?v=` 的缓存版本号与探针用户名（形如 `__vNNN_sidecar_missing__`），否则会把上一版的资产当成新版；HTTP 语义断言随本版错误映射变化同步调整（v100 起登录失败 = HTTP 400/429、`/actuator/prometheus` 匿名 = 403）；两处并非都要动——v101 是纯 Java 侧热修、静态资源未变，故只把探针用户名改成 `__v101_sidecar_missing__`，`?v=` 断言保持 `20261130a`（仓库 SHA256 前缀 `278ff891`） |
+| `ops/ft-sidecar-accept.sh` | `/opt/family-tree/ft-sidecar-accept.sh`（755） | 空闲槽切流前的旁路验收电池：health/公开开关/静态页与 `?v=` 资产/匿名 401/405/403/指标不泄露/登录失败语义/匿名写不进闸门，**22 项 OK 断言**，末行 `FT_SIDECAR_ACCEPTANCE_OK port=`。2026-11-30 发 v100 时由 `/tmp/ft-v100-sidecar.sh` 转正入库。**每次发版必须就地改两处**：静态资产的 `?v=` 缓存版本号与探针用户名（形如 `__vNNN_sidecar_missing__`），否则会把上一版的资产当成新版；HTTP 语义断言随本版错误映射变化同步调整（v100 起登录失败 = HTTP 400/429、`/actuator/prometheus` 匿名 = 403）。两处并非都要动——v101 是纯 Java 侧热修、静态资源未变，故只把探针用户名改成 `__v101_sidecar_missing__`，`?v=` 断言保持 `20261130a`。v102 补写锁自愈断言：portal/family-setup 不加载 `api.js`，靠 `core.js` 的 `FT.retryAfterLock`，故逐页 grep 各脚本 `?v=` 与 `retryAfterLock`，并断言匿名 `POST /api/auth/login` 既不 409 也不带 `X-Session-Lock-Remaining`；当前口径 `?v=20261201a`、探针 `__v102_sidecar_missing__`、仓库 SHA256 `0ca26693c46ff86d55d5dc53151a6883a30b6df57a6dc1f27983c3cad1b7ed67` |
 
 ## 11. ECS 单机 k3s 蓝绿发版（2026-11-24 起新增部署面）
 
@@ -427,6 +427,19 @@ ECS 上另装了单机 k3s v1.30.14（cgroup v1 主机锁 1.30；严禁升 1.31+
 4. 旁路验收打空闲槽端口（8091/8092）：直接跑 `sh /opt/family-tree/ft-sidecar-accept.sh <槽口>`（先按 §10 说明把 `?v=` 与探针用户名改成本版），期望末行 `FT_SIDECAR_ACCEPTANCE_OK`、`rc=0`；任一项 FAIL 先判是断言口径过期还是应用缺陷，再决定改脚本还是重打镜像（v100 首轮两处 FAIL 是口径，一处 500 是真缺陷）。同时补读数。日志按 §9 的口径读**宿主文件**（`/opt/family-tree/logs/family-tree-error.log` 切启动时间戳之后的切片），**不要用 `k3s kubectl logs` 的 stdout 判 ERROR**——profile 是 `mysql`，stdout 里只有启动横幅，`grep " ERROR "` 恒 0 属假绿。
 5. 切流：备份 conf → `sed -i 's|127.0.0.1:809X|127.0.0.1:809Y|g' /etc/nginx/conf.d/family-tree.conf`（6 处全量，sed 后要拿 `grep -c 127.0.0.1:809X` 复确认 =0、新端口 =6）→ `nginx -t && systemctl reload nginx` → 入口复验（root80/config/login.html/公网）。会话在 Redis，切流本身不销毁会话数据——**但「用户端不掉线」要能验才有意义**：`docker exec family-tree-redis redis-cli --scan --pattern "spring:session:sessions:*" | wc -l` 得 >0 才有活会话可对照；用户空闲（会话 TTL 30m）时键数本来就是 0，既不能当证据也不能当反证，那种窗口只能靠「流量确实落到新槽」间接判：`grep -oE "http-nio-809[12]" /opt/family-tree/logs/family-tree.log | tail -400 | sort | uniq -c` 看线程名（2026-11-25 20:48 那次切流即属此类：入口四项 200、末 400 行里 351 行是 `8092`，`spring:session` 0 键是因为最后一次真实 LOGIN 在 09:45 CST）。
    - 若要用 nginx access log 的时间戳做「切流之后」切片，nginx 格式是 `01/Dec/2026:07:29:38 +0800`，**小时从第 13 位开始**：`awk -F"[][]" '{t=substr($2,13,5); if (t>="08:01") …}'`。取 14 位会截成 `7:29:`，字符串比较恒真，把切流前的 409 记成切流后的假绿/假红（v101 首轮即如此，408 行全落进「切流后」）；报告里的「切流后 409=0」必须是改正偏移后的数。
+   - **切流后立即扫一次残留写锁**（固定动作，不等告警）。锁键在 Redis，切流不会带走它，旧槽未释放的锁会跟着会话继续挡新槽的写请求，表象就是切流后仍有用户报「另一请求处理中」：
+
+     ```bash
+     docker exec family-tree-redis redis-cli --scan --pattern 'session:write:*' \
+       | while read k; do echo "$k ttl=$(docker exec family-tree-redis redis-cli ttl "$k")"; done
+     ```
+
+     租约 30m，正常持有时间等于请求耗时，故按 **held = 1800 − ttl > 90s 判可疑**（无业务写会跑 90 秒）；
+     可疑键要先确认该会话**没有在途写请求**（看切流后 nginx 访问日志该用户/会话的请求是否已停）再逐键
+     `del`，否则等于给正在跑的写解锁、让两个写并发落库。**只删 `session:write:` 前缀，严禁碰 `spring:session:`**
+     （后者删了把在线用户踢下线）。全量口径与告警联动见 [`../DEPLOY.md`](../DEPLOY.md) §5.3。
+     v102 起 `GET /api/auth/me` 已从写闸门例外里摘出（只读方法一律放行，且只纠偏失效会话、正常请求不回写），
+     所以空闲窗口扫到任何 `session:write:*` 都是需要查的残留，不再是 v101 那种「/me 占锁属残余」的解释空间。
 6. 旧槽 `scale --replicas=0` 转休眠锚（内存即回 ~700MB）。compose 数据面全程不动。
 7. 登记 [`RELEASE-LOG.md`](RELEASE-LOG.md)：记录实际切流完成的 **CST/UTC 发布时间**、用户可读的 **发布内容**、commit、镜像/jar 摘要、备份、验收结果、在任槽位与回滚锚；台账与 SOP 同步上传实例后按 ECS 发版约定 commit+push。
 
