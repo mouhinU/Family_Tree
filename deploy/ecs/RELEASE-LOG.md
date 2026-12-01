@@ -17,6 +17,51 @@
 
 ---
 
+## v102 — 只读请求不再占用会话写闸门，写锁冲突改为自动排队重试
+
+| 项目 | 内容 |
+|---|---|
+| 发布时间 | 2026-12-01 19:08:45 CST / 2026-12-01 11:08:45 UTC |
+| 发布内容 | ① `GET /api/auth/me` 从写闸门的 GET 例外里摘出后不再抢锁：门户/族谱页的高频只读请求不会再同期把用户的编辑挡成「另一请求处理中，请稍后重试」；② `/me` 改为只在会话家族缺失或已失效时纠偏，不再无条件按账号当前家族覆写会话，并发「切换家族」的结果不会被随后的只读请求踩回旧家族；③ 前端撞到写锁时按 `X-Session-Lock-Remaining` 排队自动重发一次（等待 ≤2s 才重试），确有长操作时提示「约 N 秒后再试」而不是静默失败；④ 新增会话写锁四项指标、三条告警与 Grafana 面板；⑤ 回归电池新增真实登录态的「写后无残留锁」断言，并加入可自给自足、空库可反复跑的 `rg_gate.py`。写锁租约仍为 30 分钟未改；静态资源版本号 bump 至 `?v=20261201a` |
+| 代码版本 | `ac7ea88bb398dcd40fe9fcfed1fb4c5cb3736560`（`v102：会话写闸门只读放行收紧并补齐 409 排队重试与锁泄漏监控`）；相对 v101 `bbc5f20`（+文档 `d868ed4`）共 27 个文件、+1057/−64 |
+| 发布镜像 | `family-tree:v102-local`；镜像 ID `sha256:18071605e817ae9e77d1c0718d5d62e37591acaffc219b685c6e35ee815bc735`；332MB；`FROM family-tree:app-base` + `COPY app.jar`，层数 2 |
+| jar 校验 | SHA256 `ea53c78af473f384ef0baf99a761b65935c079fbea530109dafb352e7c9b137c`；140,533,299 字节；本地 target、实例 `/root/ft-build/app.jar`、镜像内 `/app/app.jar` 三处一致（镜像内摘要用 `docker create` + `docker cp` 抽出后 `sha256sum`，distroless 基座内无 `sha256sum` 不可直跑） |
+| containerd 清单 | `sha256:13eb32046a11aa473d28c36b54dd36a247375a18682434e54bd7d6d2b42aeefd`（318.5 MiB） |
+| 数据库备份 | `/opt/family-tree/backups/family_tree_20261201_190313.sql.gz`；78,655 字节；SHA256 `4a6badde246b7fb4f184e99036761be4d94f5065e1a16e1f2bc6c2070c77b633`；35 个 `CREATE TABLE`；切流前另存 nginx 原件（见下） |
+| 数据库变更 | 无。Flyway 顶版仍为 47（发版后读数 `max(installed_rank)=47`），表数仍为 35；无新迁移故允许蓝绿重叠 |
+| 部署槽位 | 绿槽 `127.0.0.1:8092` 旁路拉起后再切流；manifest apply→`rollout status` 91s 成功，Pod `family-tree-app-green-7cbf545959-tddxm` 1/1 Running；nginx 六处上游由 8091 改为 8092（旧引用 0、新引用 6），`nginx -t` 通过、reload rc=0 |
+| 在任版本 | `family-tree-app-green`：`v102-local`，replicas=1、Ready=1/1、`/actuator/health` 200 |
+| 回滚锚 | 蓝槽 `family-tree-app-blue`：`v101-local`，replicas=0，containerd 镜像保留；切流前实例清单 `/opt/family-tree/k8s/deployment-green.yaml.bak.pre-v102-…`、nginx 原件 `/etc/nginx/conf.d/family-tree.conf.bak.pre-v102-20261201_190843` |
+| 清单校验 | 仓库与实例的 `deployment-green.yaml` 逐字一致，SHA256 `d5890676a3be8f4ca64e446c63ebec95d74482999671a441fcb8eb1f683ff516`（`image: …:v102-local`）；`deploy/ecs/k8s/deployment-blue.yaml` 仍 pin `v101-local` 与实例休眠槽一致；旁路验收脚本 `deploy/ecs/ops/ft-sidecar-accept.sh` SHA256 `0ca26693c46ff86d55d5dc53151a6883a30b6df57a6dc1f27983c3cad1b7ed67`（本版新增匿名写不进闸门的断言与 `?v=20261201a` 断言） |
+
+### 发布内容明细
+
+- **闸门只读放行**：`SessionWriteGateFilter` 删掉 `AUTH_ME_PATH` 例外，放行条件回到 `GET|HEAD|OPTIONS`；冲突响应新增 `X-Session-Lock-Remaining` 头，供前端区分「马上就好」与「确有长操作在跑」。
+- **`/me` 会话纠偏**：新增 `FamilyApplicationService.resolveFamilyForSession()`——会话家族仍在 `family_member` 册且家族记录存在时沿用，仅在缺失/失效时回退 `account.current_family_id`；`AuthController.me()` 据此判定是否写会话属性。正常只读请求不动会话，Spring Session 也不会回写，因此不再需要与写请求互斥。
+- **前端排队重试**：`core.js` 新增 `FT.retryAfterLock` / `FT.lockQueueMessage`（`LOCK_RETRY_MAX_WAIT = 2000ms`、`LOCK_RETRY_PAD = 200ms`，只重发一次）；`api.js` 把 `fetch` 收口为 `request()` + `gateRetry()`，普通 JSON 写与文件上传共用同一条重试路径。
+- **可观测性**：新增 `SessionWriteLockMetrics`（闸门与释放过滤器共用同一实例，锁统计按 SCAN 缓存），导出 `ft_session_write_lock_conflicts_total` / `_retained_total` / `_keys` / `_max_ttl_seconds`；`family-tree-alerts.yml` 加三条告警（留存数偏高、剩余租约持续逼近上限判为泄漏、冲突率偏高），Grafana 面板加对应四块图。
+- **回归电池**：`ft_reg_common.rg_session_gate()` 在真实登录态下逐段断言「写落定后 `session:write:*` 无残留」（含 `/me` 两次不带锁头、单次写、5 路并发写经排队全部落定并记 `lock_hits`、切家族、`PUT /api/auth/my-node`、匿名 `POST /api/auth/login` 不进闸门）；新增 `rg_gate.py` 自带数据前置（自注册→建族带始祖），空库可反复跑、不导入 PII。
+
+### 验收结果
+
+- 全量测试：`./mvnw clean package` 五模块 **922** 用例（common 19 / domain 122 / infrastructure 43 / application 524 / web 214），0 失败、0 错误。
+- 专项单测：`SessionWriteGateFilterTest` 覆盖只读方法放行、`/me` 不再占锁、409 头透出与锁释放；`FamilyApplicationServiceMultiFamilyTest` 覆盖「会话家族在册时不被账号当前家族踩回」；`WebMvcConfigTest` 覆盖新过滤器注册顺序与指标 Bean。
+- 旁路验收（切流前，8092）：`sh /opt/family-tree/ft-sidecar-accept.sh 8092` 输出 `FT_SIDECAR_ACCEPTANCE_OK port=8092`、rc=0，含本版新增断言 `ungated-anonymous-write`（匿名写不进闸门 → 业务码 400 而非 409）、`GET /api/auth/my-node` 405、`PUT /api/auth/my-node` 403、`/actuator/prometheus` 403、假凭据登录 400、`?v=20261201a` 串与仓库一致。
+- 空库电池实证（本地 scratch，严禁打生产）：`rg_gate.py` 对 `family-tree:v102-rg` 得 20 项 PASS 20 / FAIL 0 / SKIP 0，`lock_hits=10` 即 5 路并发写确有撞锁且全部经排队落定；同一份断言在桩服务上反向注入残留锁键得到 12 项 FAIL，证明直读断言不是空断言。
+- 切流后入口复验：`/` 200、`/api/auth/config` 200、`/login.html` 200、公网 `http://8.153.176.50/portal.html` 200；`ft-sentinel.sh` 输出 `mode=k3s base=http://127.0.0.1:8092`、mysql/redis/health/login 四项 OK、rc=0（蓝槽缩 0 后复跑仍 rc=0）。
+- **切流后残留写锁扫描（固定动作）**：`session:write:*` 键数 **0**；切流后 7 条 nginx 请求中 **HTTP 409 = 0**。
+- 日志：`family-tree-error.log` 仍为 **11,567 行**（切流前后零新增），12-01（UTC）切片内 ` ERROR ` 计数 0；`family-tree.log` 中 `http-nio-8092` 44 行，确认新流量落绿槽。
+- 生产业务读数（切流后只读查询）：`family 19 / account 204 / family_node 246 / family_member 211 / family_user_node 215 / family_relation 236 / family_node_link 30 / operation_log 1651`（v101 基线 1644，差值属正常用户活动），表数 35、Flyway 顶版 47。
+- 资源：`/dev/vda3` 已用 48%、可用约 20G；内存 available 1,987MB；`kubectl -n prod get deploy` 绿 1/1 `v102-local`、蓝 0/0 `v101-local`。
+
+### 遗留事项
+
+- 四项新指标与三条告警只经单测和 `/actuator/prometheus` 匿名 403 语义验证，尚未被 Prometheus 抓取（#515 需点名授权后才上线），Grafana 面板暂为空图。
+- 三只种子库电池（r3/r4/r6）未在 v102 复跑：本轮为避免把含 PII 的生产备份导入临时栈，RG 段改由 `rg_gate.py` 在空库 scratch 复验，r4 末段共用同一实现；`v100-local` 镜像清理仍待点名授权（#525）。
+- 切流窗口内无真实用户登录，跨槽「不掉线」仍由共享 Redis 会话 + 流量确落 8092 间接证明；后续以只读方式跟看 `session:write:*` 是否只随真实写请求短暂出现。
+
+---
+
 ## v101 — 修复会话写锁泄漏导致用户持续看到「另一请求处理中，请稍后重试」
 
 | 项目 | 内容 |
