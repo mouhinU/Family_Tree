@@ -17,6 +17,54 @@
 
 ---
 
+## v101 — 修复会话写锁泄漏导致用户持续看到「另一请求处理中，请稍后重试」
+
+| 项目 | 内容 |
+|---|---|
+| 发布时间 | 2026-12-01 08:01:38 CST / 2026-12-01 00:01:38 UTC |
+| 发布内容 | P0 热修：v100 引入的会话写闸门在每个已登录写请求后把 `session:write:<会话>` 键占满 30 分钟租约，用户在门户/族谱页持续收到「另一请求处理中，请稍后重试」且无法二次编辑。本版只改锁释放判定，使写请求结束后锁立即释放；登录换会话与登出场景仍按设计保留旧锁到租约到期，功能与错误语义无其它变化，静态资源版本号沿用 `api.js?v=20261130a` 未变 |
+| 代码版本 | `bbc5f206c263bcf4cf3e48026dc6cc5fec81ac54`（`修复会话写锁在 Spring Session 包装外被判为换会话而泄漏`）；登记提交为其后的文档提交；相对 v100 `2e8d8ec` 共 5 个文件、+95/−14 |
+| 发布镜像 | `family-tree:v101-local`；镜像 ID `sha256:f64524961c169afb417201590e7403a8efef9e6b80b5f70e2a2a6938e22f53e7`；`FROM family-tree:app-base`，层数 2（基座 192MB + `COPY app.jar` 141MB） |
+| jar 校验 | SHA256 `e2a879bfb851c0ae8a4bcdee15efd4a0b7b4538a5afe735a299ecb40fd4b4c18`；140,526,981 字节；本地 target、实例 `/root/ft-build/app.jar`、镜像内 `/app/app.jar` 三处一致 |
+| containerd 清单 | `sha256:bdce400138803027a5920702a60580c6a9ab0365768085923e83c1f894fea85a`（318.5 MiB） |
+| 数据库备份 | `/opt/family-tree/backup/pre-v101_20261201_075806.sql.gz`；78,567 字节；SHA256 `ee2dc588a361a2f9775ddc8870a79a690c83bee0f3766618b1de7b0af3499697`；`GZ_OK`、35 个 `CREATE TABLE`；切流前另存 nginx 原件（见下） |
+| 数据库变更 | 无。Flyway 顶版仍为 47，V45 `1232538567`、V46 `1766355062`、V47 `-2105906110` 与 v100 读数一致且 `success=1`；表数仍为 35 |
+| 部署槽位 | 蓝槽 `127.0.0.1:8091` 旁路拉起后再切流；Pod `family-tree-app-blue-56c78f9d58-clx8t` 1/1 Running（Pod IP `172.21.169.176`）；nginx 六处上游由 8092 改为 8091（旧引用 0、新引用 6），`nginx -t` 通过、reload rc=0 |
+| 在任版本 | `family-tree-app-blue`：`v101-local`，replicas=1、Ready=1/1、`/actuator/health` 200 |
+| 回滚锚 | 绿槽 `family-tree-app-green`：`v100b-local`，replicas=0，containerd 镜像保留；切流前实例清单 `/opt/family-tree/k8s/deployment-blue.yaml.bak.pre-v101-…`、nginx 原件 `/etc/nginx/conf.d/family-tree.conf.bak.pre-v101-20261201_080138` |
+| 清单校验 | 仓库 `deploy/ecs/k8s/deployment-blue.yaml` SHA256 `515c358b5697b3280f13d82ddddc3ebfd7c913b4d9cdac54f45c695af6c7cf57`（`image: …:v101-local`）；`deploy/ecs/k8s/deployment-green.yaml` 仍 pin `v100b-local` 与实例休眠槽一致；旁路验收脚本 `deploy/ecs/ops/ft-sidecar-accept.sh` SHA256 `278ff8918bfdfcfbd03e8a80af7e566f3823f2d4bd9e811af46ca1944797d19f`（仅按 §10 规则把探针用户名改为 `__v101_sidecar_missing__`，`?v=` 断言保持 `20261130a`，因本版静态资源未变） |
+
+### 发布内容明细
+
+- **根因**：`SessionWriteReleaseFilter` 注册为 `SessionRepositoryFilter.DEFAULT_ORDER - 10`，位于 Spring Session 之外；而 Spring Session 4.0.5 只在 `SessionRepositoryFilter` 包装后的请求上暴露会话存储。释放逻辑在原始请求上调用 `request.getSession(false)` 恒得 `null`，命中「会话失效或换会话则保留锁到租约到期」的早退分支，于是每个正常写请求都把锁留满 `WRITE_LEASE = 30min`。
+- **修复**：闸门在成功加锁时把当时那个已被包装的请求写入 `LOCK_REQUEST_ATTRIBUTE`，`releaseLock` 用它执行会话一致性判定；属性在释放后统一 `removeAttribute`，不跨请求残留。`SessionWriteGateFilter.java:1-`（+10/−1）。
+- **被否方案**：① 把释放过滤器移到 `SessionRepositoryFilter` 之内——会在会话写回之前放锁，与 CSRF token、`SESSION_FAMILY_ID` 的更新产生竞态；② 直接调小 `WRITE_LEASE`——会同时削弱登出「毒丸」把旧会话锁留到到期的设计意图。
+- **专项单测**：`SessionWriteGateFilterTest` 新增两条走真实 `SessionRepositoryFilter` + `MapSessionRepository` 的链路用例（正常写释放锁、登出销毁会话后保留锁）；会话 Cookie 由同一条链路签发并按 Spring Session 的 base64 口径回放，避免手写明文 `SESSION=` 被判定为匿名。
+- **反向证明**：临时还原修复后重跑该测试类得 `Tests run: 12, Failures: 1`，失败正是 `releasesLockThroughRealSessionRepositoryFilterChain` 断言的 `stringRedisTemplate.execute(...)` 未被调用——与线上泄漏签名一致；随后恢复修复，12/12 通过。
+
+### 验收结果
+
+- 全量测试：离线 `./mvnw -o clean verify` BUILD SUCCESS，五模块 **912** 用例（common 19 / domain 122 / infrastructure 43 / application 521 / web 207，web 含 5 条 `MysqlPersistenceIntegrationTest` 默认跳过），0 失败、0 错误；`SessionWriteGateFilterTest` 12/12。
+- 线上缺陷实证（切流前，只读）：07:57:59 CST Redis 存在 `session:write:85e43674-…`（会话标识已截断）且 TTL 仅余 95s；`/var/log/nginx/access.log` 显示 07:29:38–07:29:52 CST 同一真实用户（移动端浏览器，referer `portal.html`）连续 **8 次 HTTP 409**，路径为 `PUT /api/family/switch/1|39|40` 与 `GET /api/auth/me`——与用户截图横幅完全对应。
+- 旁路验收（切流前，8091）：`sh /opt/family-tree/ft-sidecar-accept.sh 8091` 输出 `FT_SIDECAR_ACCEPTANCE_OK port=8091`、rc=0，18 项全 OK。
+- 日志：切流前基线 `/opt/family-tree/logs/family-tree-error.log` 11,567 行，切流复验仍为 **11,567 行（新增 0 条 ERROR）**。
+- 流量落槽：`/opt/family-tree/logs/family-tree.log` 末 400 条线程命中为 **45 × `http-nio-8091`、0 × `http-nio-8092`**；`k3s kubectl -n prod get deploy` 蓝 1/1 `v101-local`、绿 0/0 `v100b-local`。
+- 切流后入口复验（`Host: msjzp.xyz` 走 :80）：`/` 200、`/home` 200、`/login.html` 200、`/api/auth/config` 200、`/api/menu/current` 401、`/actuator/prometheus` 403；开发机公网同口径 200/200/401/403，`/index.html` 仍引用 `api.js?v=20261130a`。
+- 切流后写锁观测（nginx + Redis 只读）：08:01 之后 11 条请求，**HTTP 409 = 0**；`session:write:*` 键数 0（含切流前泄漏键已到期），`spring:session:sessions:*` 0（窗口内无真实登录，故会话连续性只能间接判，见遗留事项）。
+- 哨兵：`ft-sentinel.sh` 输出 `mode=k3s base=http://127.0.0.1:8091`、4 项 OK、rc=0。
+- 资源：`/dev/vda3` 已用 48%、可用约 20G；内存 available 1,962MB。
+- 生产业务读数（切流后只读查询）：`family 19 / account 204 / family_node 246 / family_member 211 / family_user_node 215 / family_relation 236 / family_node_link 30 / operation_log 1644`（v100 基线 1640，差值属正常用户活动），表数 35。
+
+### 遗留事项
+
+- 切流窗口内无真实用户登录，跨槽「不掉线」仍只能由共享 Redis + 流量确落 8091 间接证明；已登录写链路的端到端实证由 `SessionWriteGateFilterTest` 的真实过滤器链用例承担，未向生产发起认证写请求（遵守「不得把回归测试打到生产」）。后续以只读方式跟看 `session:write:*` 是否只随真实写请求短暂出现、到期前即消失。
+- `msjzp.xyz` 443 仍未完成 ICP 备案（任务 #365），公网验证仍走 IP:80 与实例内 `Host` 头等价口径。
+- `FamilyStatusInterceptor` 在部分 GET 上清除过期 `SESSION_FAMILY_ID`、以及除 `/api/auth/me` 外普通 GET 不持会话写锁，属 v100 已登记的残余（任务 #51），本版未改窗口。
+- 废弃镜像 `family-tree:v100-local`（缺 405 修复）与转入休眠锚后不再服务的旧镜像仍留实例，清理需另行授权（任务 #525）。
+- 任务 #526（真实账号登录态写链路回归）保持挂起：需在 scratch/隔离环境用真实账号跑绑定节点、标记为我、并发编辑，不在生产执行。
+
+---
+
 ## v100 — 成员鉴权 P0 收口、并发与关系唯一约束、HTTP 错误语义统一
 
 | 项目 | 内容 |

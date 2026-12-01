@@ -58,7 +58,7 @@ check_status /api/auth/config 200
 grep -q '"smsLoginEnabled":true' /tmp/ft-sidecar-response
 login_code=$(curl -sS -o /tmp/ft-sidecar-login-response -w '%{http_code}' --max-time 10 \
     -H 'Content-Type: application/json' \
-    -d '{"username":"__v100_sidecar_missing__","password":"invalid-test-password"}' \
+    -d '{"username":"__v101_sidecar_missing__","password":"invalid-test-password"}' \
     "${base}/api/auth/login")
 # v100 起统一 HTTP 语义：登录失败按 BusinessException 返回 HTTP 400（含限流 429），响应体仍保留 Result code/message 供 login.js 按 code 判定
 if [ "$login_code" != "400" ] && [ "$login_code" != "429" ]; then
