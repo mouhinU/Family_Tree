@@ -1,5 +1,6 @@
-# 例外记录模板 —— 复制本文件为 EX-YYYYMMDD-NNN（或 saas-xxx-NNN.yml）后填写。
-# 依据：AGENTS.md §5「例外申请与审批流程」。登记位置：docs/exceptions/。
+# 例外记录模板 —— 复制本文件为 EX-YYYYMMDD-NNN.yml 后填写。
+# 依据：AGENTS.md「G1 例外登记」（§1 红线的唯一豁免留痕路径）。登记位置：docs/exceptions/。
+# 批量形态（同一写法遍布整包）用一条记录覆盖：scope 写到包或类粒度，并给出实测命中数。
 # 复审：到期或功能变更时，责任人发起复审 Issue，30 天内给出是否恢复规范的决议。
 
 id: EX-YYYYMMDD-NNN            # 唯一编号：EX-日期-序号

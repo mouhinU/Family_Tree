@@ -1,9 +1,11 @@
 # 编码规范（Coding Guideline）
 
-> 本分册由根目录 `AGENTS.md` 第一~九章 + 第十三章拆分而来，基于《Java 开发手册》v1.5.0（华山版）
-> 结合本项目技术栈（见 [tech-stack.md](tech-stack.md)）定制裁剪。
-> 分层归属 / 对象转化 / 依赖方向等**架构**规则见 [architecture-decisions.md](architecture-decisions.md)。
-> 维护：`@author mouhinU` · 拆分日期 2026-09-20
+> 本分册是根目录 [AGENTS.md](../AGENTS.md) Part A（基础编码规约）的展开细则，基于《Java 开发手册》v1.5.0（华山版）
+> 结合本项目技术栈（见 [tech-stack.md](tech-stack.md)）定制裁剪。**与 AGENTS.md §1 红线冲突时以红线为准**；
+> 与 `pom.xml` / 磁盘目录冲突时按 AGENTS.md §0.1 真源优先级回报修订本分册。
+> 分层归属 / 对象转化 / 依赖方向等**架构**规则见 [architecture-decisions.md](architecture-decisions.md)（§8 分层与依赖方向）。
+> 维护：`@author mouhinU` · 2026-12-02 复核：原分册的 `Document*` / `knowledge.*` 示例属模板来源项目遗留，
+> 已整体替换为本仓库实测类名与计数（标注"实测"处均以当次命令输出为准）。
 
 目录：一 命名 · 二 常量 · 三 格式 · 四 OOP · 五 集合 · 六 并发 · 七 注释 · 八 异常 · 九 日志 · 十 方法规范 · 十一 常见反模式
 
@@ -21,15 +23,15 @@
 
 | 元素                      | 风格             | 正例                                     | 反例                                      |
 |-------------------------|----------------|----------------------------------------|-----------------------------------------|
-| 类名                      | UpperCamelCase | `UserService`、`SearchResultVO`         | `userService`、`SearchResultVo`          |
+| 类名                      | UpperCamelCase | `UserAuthApplicationService`、`NodeDetailVO` | `userAuthApplicationService`、`NodeDetailVo` |
 | 方法名 / 参数名 / 成员变量 / 局部变量 | lowerCamelCase | `localValue`、`getHttpMessage()`        | `LocalValue`、`gethttpmessage()`         |
-| 常量                      | 全大写 + 下划线分隔    | `MAX_CHUNK_SIZE`、`CACHE_EXPIRED_TIME`  | `MAX_SIZE`                              |
-| 包名                      | 全小写，单数形式       | `com.mouhin.knowledge.repository.util` | `com.mouhin.Knowledge.Repository.Utils` |
+| 常量                      | 全大写 + 下划线分隔    | `MAX_IMAGE_BYTES`（`PhotoStorage:56`）、`LEGACY_MD5_HASH_LENGTH`（`UserAuthApplicationService:50`） | `maxImageBytes`                         |
+| 包名                      | 全小写，单数形式       | `com.mouhin.family.tree.common.util`   | `com.mouhin.Family.Tree.Common.Utils`   |
 
 - 类名例外（保持全大写后缀）：`DO` / `BO` / `DTO` / `VO` / `AO` / `PO` / `UID`。
 - 抽象类以 `Abstract` 或 `Base` 开头；异常类以 `Exception` 结尾；测试类以 `Test`
   结尾（测试细则见 [testing-guideline.md](testing-guideline.md)）。
-- 枚举类名带 `Enum` 后缀，枚举成员全大写下划线分隔（如 `DocumentStatusEnum.INDEXED`）。
+- 枚举类名带 `Enum` 后缀，枚举成员全大写下划线分隔（如 `FamilyMemberRoleEnum.OWNER`、`CrossFamilyLinkProposalStatusEnum.PENDING_VOTES`）。
 
 ### 1.3 POJO 布尔属性
 
@@ -38,9 +40,11 @@
 
 ### 1.4 接口与实现
 
-- Service / Gateway 层：接口名不加修饰，实现类用 `Impl` 后缀。正例：`DocumentGatewayImpl` 实现 `DocumentGateway`（COLA
-  术语，等价于历史命名 `Repository`）。
-- app 层用例执行器以 `CmdExe` / `QryExe` 结尾（如 `DocumentAddCmdExe`）。
+- 端口与 Service 层：接口名不加修饰，实现类用 `Impl` 后缀。**两类端口后缀口径唯一**（AGENTS.md §0.3 / [ADR-003](architecture-decisions.md)）：
+  - 数据库端口 `XxxRepository`（`domain.repository`）→ `XxxRepositoryImpl`（`infrastructure.persistence.repository`），正例：`FamilyNodeRepository` / [FamilyNodeRepositoryImpl.java](../family-tree-infrastructure/src/main/java/com/mouhin/family/tree/infrastructure/persistence/repository/FamilyNodeRepositoryImpl.java)；
+  - 外部服务端口 `XxxGateway`（`domain.gateway`）→ `XxxGatewayImpl`，正例：`AiChatGateway` / `SpringAiChatGatewayImpl`（[SpringAiChatGatewayImpl.java:22](../family-tree-infrastructure/src/main/java/com/mouhin/family/tree/infrastructure/ai/SpringAiChatGatewayImpl.java#L22)）。
+  - **存量偏差（不批量改名）**：按配置开关注入的"生产 / 回落"成对实现有不带后缀的历史命名——`SmsGateway` 的 `AliyunSmsGateway`（:34）与 `LoggingSmsGateway`（:21）、`AiChatGateway` 的 `DisabledAiChatGateway`（:19）。新写**独立**网关实现仍按 `XxxGatewayImpl`。
+- app 层**无** `CmdExe` / `QryExe`（实测 0 个）：现状 37 个 `XxxApplicationService` 公开用例方法即事务单元（[architecture-decisions.md](architecture-decisions.md) §0 / ADR-005）；拆执行器属条件性升级，**不得**为凑分层新增，也不得为凑"接口 + impl"造空接口（`service.impl` 目录 0 个）。
 - 接口方法不加 `public abstract` 等修饰符，保持简洁。
 
 ### 1.5 各层方法命名
@@ -48,11 +52,15 @@
 | 操作     | 前缀                             |
 |--------|--------------------------------|
 | 获取单个对象 | `get` / `find`                 |
-| 获取多个对象 | `list`（复数结尾，如 `listDocuments`） |
+| 获取多个对象 | `list`（复数结尾，如 `listFamilyNodes`） |
 | 获取统计值  | `count`                        |
 | 插入     | `save` / `insert`              |
 | 删除     | `remove` / `delete`            |
 | 修改     | `update`                       |
+
+> **现状口径**：`domain.repository` 实测方法名前缀分布为 `find` 83 / `remove` 31 / `count` 31 / `list` 15 / `save` 7 /
+> `update` 5 / `exists` 4 / `get` 2 / `delete` 1——即仓储层以 `findByXxx` 系为主（如 `FamilyNodeRepository.findByFamilyId`）。
+> 新代码**沿用同一仓储既有前缀**，不得为同一张表并列 `getXxx` 与 `findByXxx` 两套；跨仓储新增时优先 `find` / `list` / `count`。
 
 ### 1.6 数据对象与领域模型命名
 
@@ -62,25 +70,29 @@
 - 数据传输对象：`xxxDTO`（xxx 为业务领域名称）
 - 展示对象：`xxxVO`（xxx 为网页名称）
 
-**领域模型 / COLA 对象命名：**
+**领域模型 / COLA 对象命名（本仓库实测正例）：**
 
 | 概念                         | 后缀                  | 正例                                           |
 |----------------------------|---------------------|----------------------------------------------|
-| 聚合根（Aggregate Root）        | 直接用业务名词             | `Document`                                   |
-| 实体（Entity）                 | 直接用业务名词             | `DocumentChunk`、`User`                       |
-| 值对象（Value Object）          | 直接用业务名词             | `Permission`、`ChunkingConfig`、`SearchResult` |
-| 领域服务（Domain Service）       | `DomainService`     | `DocumentIngestionDomainService`             |
-| 领域能力（Domain Ability）       | `DomainAbility`     | `ChunkingDomainAbility`                      |
-| 网关接口（Gateway，原 Repository） | `Gateway`           | `DocumentGateway`                            |
-| 网关实现（infrastructure）       | `GatewayImpl`       | `DocumentGatewayImpl`                        |
-| 应用服务接口（client 层）           | `ServiceI`          | `DocumentServiceI`                           |
-| 应用服务实现（app 层）              | `ServiceImpl`       | `DocumentServiceImpl`                        |
-| 命令 / 查询执行器（app 层）          | `CmdExe` / `QryExe` | `DocumentAddCmdExe`                          |
-| 命令 / 查询 DTO（client 层）      | `Cmd` / `Qry`       | `DocumentAddCmd`、`DocumentGetQry`            |
-| 领域事件（Domain Event）         | `Event`（过去式）        | `DocumentCreatedEvent`                       |
-| 转换器（Converter）             | `Converter`         | `DocumentConverter`                          |
+| 聚合根（Aggregate Root）        | 直接用业务名词，类注释显式标识     | `Family`、`FamilyEvent`、`User`、`CrossFamilyLinkProposal`（实测 4 个标注"聚合根"） |
+| 实体（Entity）                 | 直接用业务名词             | `FamilyNode`、`FamilyMember`、`FamilyRelation`（`domain.entity` 共 36 个文件） |
+| 值对象（Value Object）          | **不强制后缀**，识别标准＝无 ID + 按值比较 + 不可变 | `InspectionQuota` / `InspectionFinding` / `InspectionSample`（`final` 类 + `final` 属性 + 无 setter）、`AffinityFamilyValueObject` / `OriginFamilyValueObject`（`record`，见 [AffinityFamilyDomainService.java:297-323](../family-tree-domain/src/main/java/com/mouhin/family/tree/domain/service/AffinityFamilyDomainService.java#L297-L323)） |
+| 领域服务（Domain Service）       | `DomainService`     | `FamilyTreeDomainService`、`AffinityFamilyDomainService`（共 16 个） |
+| 数据库端口 / 实现（infrastructure） | `Repository` / `RepositoryImpl` | `FamilyNodeRepository` / `FamilyNodeRepositoryImpl`（`domain.repository` 共 30 个端口） |
+| 外部服务端口 / 实现                | `Gateway` / `GatewayImpl` | `AiChatGateway` / `SpringAiChatGatewayImpl`、`SmsGateway` |
+| 领域事件（Domain Event）         | `Event`（过去式）+ 实现 `DomainEvent` | `NodeCreatedEvent`、`FamilyTreeUpdatedEvent`（`domain.event` 21 个文件，其中 20 个为 `record`） |
+| 转换器（Converter）             | `Converter`         | `FamilyConverter`、`CrossFamilyLinkConverter`（`infrastructure.converter` 34 个） |
+| 请求 / 响应契约                  | `DTO` / `VO`        | `AnniversaryDTO`（入参）、`NodeDetailVO`（出参），统一落 `common.dto`（ADR-001） |
+| 应用服务                       | `ApplicationService` | `UserAuthApplicationService`（直接以类暴露，无接口） |
 
-> 对象**所在分层**与**跨层传递禁令**见 [architecture-decisions.md](architecture-decisions.md) §2。转换器命名不因子类型（手写 `final class` 或 MapStruct `@Mapper interface`）改变，仍以 `Converter` 结尾；详见 [architecture-decisions.md](architecture-decisions.md) §6 的 MapStruct 优先规则。
+> **本仓库不存在的形态**：`ServiceI` / `ServiceImpl` / `CmdExe` / `QryExe` / `XxxCmd` / `XxxQry` 实测 **0 实例**，属 COLA
+> 目标态术语（AGENTS.md §0.3、[ADR-005](architecture-decisions.md) 与 [architecture-decisions.md](architecture-decisions.md) §9
+> "未裁决争议"）。**不得**为对齐术语而新增空接口或执行器层。
+
+> 对象**所在分层**与**跨层传递禁令**见 [architecture-decisions.md](architecture-decisions.md) §8。转换器命名不因形态（手写 `final class` 或 MapStruct
+> `@Mapper interface`）改变，仍以 `Converter` 结尾。**MapStruct 尚未引入**（根 `pom.xml` 无该依赖）：凭空写 `@Mapper interface` +
+> `Mappers.getMapper` 会编译失败；当前统一沿用 `infrastructure.converter` 的手写 `final` 工具类（包级例外见
+> [exceptions/EX-20261202-001.yml](exceptions/EX-20261202-001.yml)），引入 MapStruct 属依赖变更，须走 AGENTS.md Part F。
 
 ---
 
@@ -115,12 +127,12 @@
 ### 4.1 POJO Lombok 注解使用
 
 - **基础 Java 对象（DO / DTO / VO / Cmd / Query 等）的 getter / setter 优先使用 Lombok 注解生成**，不手写样板存取方法，与
-  §九 `@Slf4j`、[architecture-decisions.md](architecture-decisions.md) §7 构造器注入保持统一口径。
+  §九 `@Slf4j`、AGENTS.md 红线 #1 / D10（构造器注入 + `final`）保持统一口径。
 - **禁止直接使用 `@Data`**。`@Data` 是 `@Getter` + `@Setter` + `@ToString` + `@EqualsAndHashCode` +
   `@RequiredArgsConstructor` 的组合注解，会隐式生成 `equals` / `hashCode` / `toString`，带来三类风险：
     - **`hashCode` 不稳定**：字段可变时对象放入 `Set` / `Map` key 后行为异常；持久化实体尤甚。
     - **`toString` 越界**：递归打印关联对象造成性能损耗，或连带输出敏感字段（口令 / 令牌 / 身份证）导致泄密（见
-      [security-guideline.md](security-guideline.md) §6）。
+      [security-guideline.md](security-guideline.md) §7）。
     - **语义隐式漂移**：后续新增字段会静默改变 `equals` / `hashCode` / `toString` 的参与范围，破坏既有契约。
 - **按需选用单一注解，用多少声明多少**：
 
@@ -134,36 +146,35 @@
   | 确需 toString            | 显式 `@ToString`，用 `exclude` 排除敏感字段与大字段                              |
   | 链式赋值                   | `@Accessors(chain = true)`                                         |
 
-- **正例**：
+- **正例**（`common.dto` 的 VO 实测 56 个，全部 `@Getter` + `@Setter`、`@Data` 命中 **0**；下面按真实类节选示意，非完整字段清单）：
 
 ```java
 import lombok.Getter;
 import lombok.Setter;
 
 /**
- * 文档展示对象（web 层 VO）
+ * 节点详情视图对象（web 响应契约，实际落 common.dto）
  *
- * @author mouhinU
- * @date 2026-10-13 20:45:00
+ * @author Family-Tree
+ * @date 2026-12-02 10:30:00
  */
 @Getter
 @Setter
-public class DocumentVO {
-    private String documentKey;
-    private String fileName;
-    private Boolean deleted; // 布尔不加 is 前缀（§1.3）
+public class NodeDetailVO {
+    private Long id;            // NodeDetailVO.java:22
+    private String name;        // :24
+    private Boolean divorced;   // 布尔不加 is 前缀（§1.3），同口径见 :104
 }
 ```
 
-- **反例**：
+- **反例**（把真实的 `LoginDTO` 换成 `@Data` 会怎样）：
 
 ```java
 // 禁止：@Data 隐式生成 equals/hashCode/toString，语义不可控且可能泄露敏感字段
 @Data
-public class DocumentVO {
-    private String documentKey;
-    private String fileName;
-    private String accessToken; // toString 会连带打印，泄密
+public class LoginDTO {
+    private String username;
+    private String password; // toString 会连带打印，泄密（真实类为 @Getter + @Setter，见 LoginDTO.java:13-14）
 }
 ```
 
@@ -191,24 +202,22 @@ public class DocumentVO {
 - 类、类属性、类方法注释使用 `/** Javadoc */` 格式。
 - **新建或重点修改的 Java 类应补齐 `@author` + `@date` 的 Javadoc**；已有类不强制一次性大改，但新增/关键改动需保持一致。
 - 推荐用中文注释，专有名词保持英文。
-- **`@author` 取值**：填写当前开发者标识，取自本仓库 `git config user.name` 的返回值（本仓库为 `mouhinU`），不使用固定占位名。
-- **`@date` 取值**：填写**编写该注释时的当前系统时间**，格式 `yyyy-MM-dd HH:mm:ss`（24 小时制，如 `2026-09-21 08:23:43`）；由
-  AI 生成代码时须以运行环境的实时时间填充，不得沿用示例值或臆造时间。
-- 作者与时间信息统一采用上述口径（原第十三章并入此处）。
+- **`@author` 取值**：本仓库统一填 **`Family-Tree`**（实测 `src/main` 508 处全部如此，`git config user.name` 的 `mouhinU` 命中 **0**）；
+  这是 AGENTS.md 附录 A"`@author` / `@date` 可选、以 Git 元数据为主"落成本仓库口径后的既定写法，**不得**改用个人账号名，也不反向批量删除。
+- **`@date` 取值**：填写**编写该注释时的当前系统日期**，格式 **`yyyy-MM-dd`**（实测 508/508 处为日期粒度，无一处带 `HH:mm:ss`）；
+  由 AI 生成代码时须以运行环境的实时日期填充，不得沿用示例值或臆造日期。
+- TODO / FIXME 标记格式（AGENTS.md A8）：`// TODO (作者, 日期, [预计处理时间]) 描述`。
 
-### 本项目类注释模板
+### 本项目类注释模板（真实形态节选）
 
 ```java
 /**
- * 文档应用服务实现（app 层，仅分发到 Executor）
+ * 并发冲突业务异常（app / domain 抛出，GlobalExceptionHandler 映射为 409）
  *
- * @author mouhinU
- * @date 2026-09-21 08:23:43
+ * @author Family-Tree
+ * @date 2026-12-02
  */
-@Service
-public class DocumentServiceImpl implements DocumentServiceI {
-    // ...
-}
+public class ConflictException extends BusinessException {
 ```
 
 ---
@@ -218,18 +227,38 @@ public class DocumentServiceImpl implements DocumentServiceI {
 - 可通过预检查规避的 `RuntimeException` 不用 `catch` 处理。
 - 捕获异常必须处理，不能空 `catch`。
 - 使用 `Optional` 防止 NPE。
-- 避免直接 `new RuntimeException()`，使用有业务含义的自定义异常；COLA 统一异常体系（`BizException` / `SysException`
-  ）见 [architecture-decisions.md](architecture-decisions.md) §9。
-- 业务态冲突（如重复开考、未发布 / 已作废不可操作）经 `GlobalExceptionHandler` 映射为 `409 CONFLICT` 并携带 `errorMessage`
-  ，抛出 `IllegalStateException`；参数非法抛 `IllegalArgumentException`（映射为 `400`）。
+- 避免直接 `new RuntimeException()`，使用有业务含义的自定义异常。**本仓库异常体系在 `common.exception`（不是 COLA 模板的
+  `BizException` / `SysException`）**：
+  - 基类 [BusinessException.java:15-29](../family-tree-common/src/main/java/com/mouhin/family/tree/common/exception/BusinessException.java#L15-L29)
+    ——`extends RuntimeException`，携带 `errorCode` + `httpStatus`；
+  - 子类按状态码定型：`ConflictException` → 409、`ResourceNotFoundException` → 404、`AccessDeniedException` → 403（各自构造器里 `super(code, message, status)`）；
+  - 实测抛出量：`throw new BusinessException` **382 处**、`IllegalArgumentException` 14 处、`IllegalStateException` 1 处。
+- **对外状态码由 `GlobalExceptionHandler` 统一映射**（[GlobalExceptionHandler.java](../family-tree-web/src/main/java/com/mouhin/family/tree/web/config/GlobalExceptionHandler.java)，`@RestControllerAdvice`）：
+
+  | 异常 | HTTP | 位置 |
+  |---|---|---|
+  | `BusinessException` | `e.getHttpStatus()`（由抛出方指定） | :28-31 |
+  | `DuplicateKeyException` | 409，固定文案"数据已存在或发生冲突，请刷新后重试" | :34-38 |
+  | `IllegalArgumentException` | 400，回显 `e.getMessage()` | :40-44 |
+  | `NoResourceFoundException` | 404，空响应体 | :46-49 |
+  | `HttpRequestMethodNotSupportedException` | 405，固定文案 | :58-61 |
+  | `MethodArgumentNotValidException` | 400，`field: message` 以 `; ` 拼接 | :64-70 |
+  | 泛化 `Exception` | 500，固定文案"系统内部错误"（堆栈只落日志不外泄） | :73-77 |
+
+- 业务态冲突（如成员已绑定其他节点、重复提交提案、家族已冻结 / 归档）抛 `ConflictException` 或 `BusinessException(..., 409)`；
+  参数非法抛 `IllegalArgumentException`（自动映射 400）；越权抛 `AccessDeniedException`。分层职责见 AGENTS.md D9。
 
 ---
 
 ## 九、日志规约
 
-- **统一使用 Lombok `@Slf4j` 注解声明日志对象**：类上加 `@Slf4j`，编译期自动生成名为 **`log`** 的静态字段，直接
-  `log.debug(...)` 使用，**禁止**再手写 `private static final Logger logger = LoggerFactory.getLogger(...)`，也无需 import
-  `Logger` / `LoggerFactory`。
+- **目标口径（AGENTS.md 红线 #5）**：新增类统一用 Lombok `@Slf4j`——类上加注解，编译期自动生成名为 **`log`** 的静态字段，
+  直接 `log.debug(...)`，无需 import `Logger` / `LoggerFactory`。
+- **现状实测（2026-12-02，勿凭记忆改口径）**：`family-tree-*/src/main` 内 `@Slf4j` 命中 **0** 个，显式
+  `LoggerFactory.getLogger` 命中 **68** 个文件（字段名统一为 `logger`），已按包级例外登记在
+  [exceptions/EX-20261202-002.yml](exceptions/EX-20261202-002.yml)。据此：
+  - **修改存量类时保持该类既有形态**，不得为把 `logger` 改名成 `log` 而整文件改写（纯 churn，且会掩盖真实改动）；
+  - **新建类按红线用 `@Slf4j`**（本仓库首个先例即确立口径），不得再新增手写 `LoggerFactory` 声明。
 - `@Slf4j` 底层仍是 SLF4J API，故仍**不得**直接依赖 Log4j / Logback API。
 
 ```java
@@ -237,20 +266,20 @@ import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 @Service
-public class XxxService {
-    public void handle(String documentKey) {
-        log.info("Processing document with key: {}", documentKey);
+@RequiredArgsConstructor
+public class XxxApplicationService {
+    public void bindNode(Long familyId, Long nodeId) {
+        log.info("Binding node {} for family {}", nodeId, familyId);
     }
 }
 ```
 
-- 日志输出使用占位符 `{}`，**禁止 `+` 字符串拼接**：`log.debug("Processing document with key: {}", documentKey)`。
+- 日志输出使用占位符 `{}`，**禁止 `+` 字符串拼接**：`log.info("Binding node {} for family {}", nodeId, familyId)`。
 - 一般无需手工判级；仅当参数需要昂贵计算时才用 `log.isXxxEnabled()` 守卫。
-- 异常日志把异常对象作为**最后一个参数**传入以保留堆栈：`log.error("处理文档失败, key={}", documentKey, e)`（勿
+- 异常日志把异常对象作为**最后一个参数**传入以保留堆栈：`log.error("绑定节点失败, familyId={}, nodeId={}", familyId, nodeId, e)`（勿
   `+ e.getMessage()` 而丢栈）。
-- **禁止记录敏感信息**（口令、令牌、身份证等），安全日志约束见 [security-guideline.md](security-guideline.md) §6。
-- **存量迁移**：仓库现有类多为手写 `LoggerFactory`（约 100 个），不强制一次性重构；但**新增 / 重点改动的类一律改用 `@Slf4j`**
-  ，随迭代收敛到统一口径。
+- **禁止记录敏感信息**（口令、令牌、验证码、完整手机号），安全日志约束见
+  [security-guideline.md](security-guideline.md) §7（`AliyunSmsGateway.java:95` 即按 `maskPhone(phone)` 记录）。
 
 ---
 
@@ -270,7 +299,7 @@ public class XxxService {
 4. **优先编写纯函数**：**相同的输入永远产生相同的输出**，且不产生副作用——不修改入参、不读写可变全局状态、不做 I/O。
     - 确需副作用时（DB / 网络 / 文件 / 系统时间 / 随机数），将其**收敛到系统边界**（infrastructure 的 `Gateway`
       与外部调用），核心计算逻辑保持纯；
-    - 该原则与 COLA「domain 层纯净」一致，分层与事务边界见 [architecture-decisions.md](architecture-decisions.md) §4 / §5。
+    - 该原则与 COLA「domain 层纯净」一致，分层见 [architecture-decisions.md](architecture-decisions.md) §8，事务边界见 [ADR-005](architecture-decisions.md)。
 
 > 例外：框架入口（`main`、Controller 方法）、`equals` / `hashCode` /
 > 构造器等样板方法以表达清晰为先，可适度放宽行数与参数限制，但仍受命名与"优先纯函数"意图约束。
@@ -283,14 +312,14 @@ public class XxxService {
 
 | 反模式                                                   | 危害                                | 正解                                                                              |
 |-------------------------------------------------------|-----------------------------------|---------------------------------------------------------------------------------|
-| 字段 `@Autowired` 注入                                    | 隐藏依赖、难以测试、启动期 NPE                 | 构造器注入 + `final`，面向接口（[architecture-decisions.md](architecture-decisions.md) §7） |
+| 字段 `@Autowired` 注入                                    | 隐藏依赖、难以测试、启动期 NPE                 | 构造器注入 + `final`，面向接口（AGENTS.md 红线 #1 / D10） |
 | `Executors.newXxxThreadPool` / 循环内 `new Thread`       | 无界队列 / OOM、线程失控                   | `ThreadPoolExecutor` 显式参数（§六）                                                   |
 | `foreach` 里 `remove` / `add`                          | `ConcurrentModificationException` | `Iterator.remove()` 或 `removeIf`（§五）                                            |
-| SQL 用 `${}` 拼接、`SELECT *`                             | 注入 + 无谓 IO                        | 一律 `#{}`，动态列走白名单，显式列字段（§ data & migration / security §1）                        |
-| DO 出现在 app / adapter                                  | 破坏分层、泄漏表结构                        | 层边界转化 `Entity/DTO/VO`（architecture §2）                                          |
-| 一个 Service 方法堆完整用例、事务里裹 LLM / 外部 IO                   | 长事务占连接、超时连锁回滚                     | 一用例一 Executor，事务收窄，IO 移出事务（architecture §4）                                     |
-| 手写 `LoggerFactory.getLogger` / 日志用 `+` 拼接 / 打印口令 · 令牌 | 样板冗余、性能损耗 + 泄密                    | 类上 `@Slf4j`（字段 `log`）+ 占位符 `{}`，敏感信息脱敏（§九、security §5）                          |
-| 空 `catch` / 裸 `new RuntimeException`                  | 吞异常、无业务语义                         | 记录或转译；用 `BizException` / `IllegalStateException`（§八、architecture §8）            |
+| SQL 用 `${}` 拼接、`SELECT *`                             | 注入 + 无谓 IO                        | 一律 `#{}`，动态列走白名单，显式列字段（[data-and-migration-guideline.md](data-and-migration-guideline.md) §二、[security-guideline.md](security-guideline.md) §9）                        |
+| DO 出现在 app / adapter                                  | 破坏分层、泄漏表结构                        | 层边界转化 `Entity/DTO/VO`（[architecture-decisions.md](architecture-decisions.md) §8 转换链）                                          |
+| 一个 Service 方法堆完整用例、事务里裹 LLM / 外部 IO                   | 长事务占连接、超时连锁回滚                     | 一个公开用例方法 = 一个事务单元（app 层 `XxxApplicationService`，[ADR-005](architecture-decisions.md)），事务收窄、外部 IO 移出事务（AGENTS.md 红线 #14）                                     |
+| 手写 `LoggerFactory.getLogger` / 日志用 `+` 拼接 / 打印口令 · 令牌 | 样板冗余、性能损耗 + 泄密                    | 类上 `@Slf4j`（字段 `log`）+ 占位符 `{}`，敏感信息脱敏（§九、[security-guideline.md](security-guideline.md) §7）                          |
+| 空 `catch` / 裸 `new RuntimeException`                  | 吞异常、无业务语义                         | 记录或转译；用 `BusinessException` / `ConflictException`（AGENTS.md A9 / D9）            |
 | 魔法值散落各处                                               | 不可维护、易漂移                          | 归类预定义常量（§二）                                                                     |
 | 基础对象直接用 `@Data`                                         | 隐式生成 equals/hashCode/toString，语义漂移 + 敏感字段泄露 | 按需 `@Getter` / `@Setter` / `@Value`，确需时显式 `@EqualsAndHashCode`（§4.1）            |
 | POJO 布尔写成 `isDeleted`                                 | 部分框架序列化歧义                         | 去 `is` 前缀：`deleted`（§1.3）                                                       |

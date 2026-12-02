@@ -1,35 +1,36 @@
 # 代码生成检查清单（AI Self-Check Checklist）
 
-> 本分册由根目录 `AGENTS.md` 末章「代码生成检查清单」拆分而来，作为**提交前逐条自检表**。
-> 每条后括注对应细则文件；安全（19→23）、测试（24→27）与方法与函数（28→31）条目为按维度补入的自检项。
-> 维护：`@author mouhinU` · 拆分日期 2026-09-20
+> 本分册是 [AGENTS.md](../AGENTS.md) 末章「代码生成检查清单（36 项）」的**提交前执行版**：
+> 先判风险级决定动作，再逐条自检。红线以 AGENTS.md §1 为准，本文件只列可勾选的检查点，不新增约束。
+> 维护：`@author mouhinU` · 拆分日期 2026-09-20 · **订正日期 2026-12-02（去除他项目残留：Milvus RAG、MapStruct 优先、`CmdExe`/`QryExe`、考试门禁）**
 
 ## 风险分级（先判级，再决定动作）
 
-| 级别    | 典型改动                                                                    | 必做动作                                                                                        |
-|-------|-------------------------------------------------------------------------|---------------------------------------------------------------------------------------------|
-| **高** | 鉴权 / 令牌 / 口令 / 权限模型、SQL 拼接面、Flyway 迁移链（尤其改历史脚本）、删除 / 清理 / 部署脚本、框架或依赖大版本 | 执行前复述影响面并**获用户确认**（[security-guideline.md](security-guideline.md) §8）；补门禁负向用例 + 迁移冒烟；给出回滚方案 |
-| **中** | 新增 / 修改用例（`CmdExe`/`QryExe`）、接口与分层对象调整、上传解析新格式、向量化 / 分块逻辑               | 相关单测全绿 + `./mvnw test`；行为改动补一条手工 E2E 记录                                                     |
-| **低** | 命名、注释、日志级别、文案、前端样式                                                      | 走下方逐条自检即可                                                                                   |
+| 级别    | 典型改动 | 必做动作 |
+|-------|---|---|
+| **高** | 鉴权 / 会话 / CSRF / 成员权限模型、家族隔离与可见性、SQL 拼接面、Flyway 迁移链（尤其改历史脚本）、删除 / 清理 / 部署脚本、框架或依赖大版本、覆盖率阈值与门禁配置 | 执行前复述影响面（含 namespace / deployment / 版本等具体落点）并**获用户点名确认**（[security-guideline.md](security-guideline.md) §13）；补负向用例 + 迁移验证；给出回滚方案 |
+| **中** | 新增 / 修改 app 层用例、DTO / VO 与返回值类型、三级配置生效链接入、推送通道、前端交互链路 | 相关单测全绿 + `./mvnw test`；行为改动补一条手工 E2E 记录；涉前端须 bump 对应 `?v=` |
+| **低** | 命名、注释、日志级别、文案、前端样式 | 走下方逐条自检即可 |
 
 ## 提交前工作流
 
-1. **定位分册**：按 `AGENTS.md` §2 决策树找到对应维度。
-2. **定分层落点**：新增 / 移动类先过 [architecture-decisions.md](architecture-decisions.md)（哪层、命名、依赖）。
-3. **编码**：遵循 [coding-guideline.md](coding-guideline.md) 与核心红线。
-4. **自测**：`./mvnw test` 全绿；涉库跑迁移冒烟（[testing-guideline.md](testing-guideline.md) §5/§6）。
+1. **定位分册**：按 AGENTS.md §2 任务路由表找到对应维度。
+2. **定分层落点**：新增 / 移动类先过 [architecture-decisions.md](architecture-decisions.md)（§8 依赖方向 + 对应 ADR）。
+3. **编码**：遵循 [coding-guideline.md](coding-guideline.md) 与 §1 红线。
+4. **自测**：`./mvnw test` 全绿；涉库按 [testing-guideline.md](testing-guideline.md) §5 走 H2 集成 + （CI 侧）MySQL 门控用例。
 5. **高风险先确认**：命中上表"高"级别的，在第 1 步落地前即向用户确认。
-6. **逐条自检**：过本文件下方 A–F 清单。
+6. **逐条自检**：过本文件 A–F 清单。
 7. **写变更说明**：套用下一节模板。
 
 ## 变更说明模板
 
 ```
 类型：feat / fix / refactor / docs / test / chore
-影响层：adapter / app / client / domain / infrastructure / docs / migration
+影响层：web(adapter) / application(app) / common(client 角色) / domain / infrastructure / docs / migration
 变更点与动机：<做了什么，为什么>
-风险级别：高 / 中 / 低（高 → 附回滚方案）
-验证：./mvnw test <结果> ；迁移冒烟 <Y/N> ；手工 E2E <场景与结论>
+风险级别：高 / 中 / 低（高 → 附回滚方案与授权记录）
+验证：./mvnw test <结果> ；迁移落库 <h2 启动 / MYSQL_IT_ENABLED=true 的 Y/N> ；手工 E2E <场景与结论>
+例外：命中的红线编号 + G1 登记路径（PR 说明 / Javadoc / docs/exceptions/EX-*.yml）
 关联：<issue / PR 链接>
 ```
 
@@ -37,65 +38,66 @@
 
 ## 逐条自检清单
 
-AI 生成代码时，逐条自检：
-
 ### A. 编码规范类
 
-1. 命名是否符合驼峰规范？常量是否全大写下划线分隔？（[coding-guideline.md](coding-guideline.md) §1）
-2. 是否存在魔法值？（§2）
-3. 代码格式是否 4 空格缩进？单行是否超过 120 字符？（§3）
-4. POJO 布尔属性是否避免了 `is` 前缀？（§1.3）
-5. 集合操作是否处理了 NPE？`foreach` 中是否有 `remove` / `add`？（§5）
-6. 类是否有 Javadoc（`@author` + `@date`）？（§7）
-7. 日志是否统一用 Lombok `@Slf4j`（字段 `log`）、未手写 `LoggerFactory`？是否用占位符 `{}` 未拼接？（§9）
-8. 异常是否被正确处理？是否存在空 `catch`？（§8）
+1. 命名是否驼峰、常量是否全大写下划线、类名后缀是否符合 DO / DTO / VO / Query / Entity 与 §0.3 端口口径（数据库 `Repository`、外部服务 `Gateway`）？（[coding-guideline.md](coding-guideline.md) §一、AGENTS.md A1.7）
+2. 是否存在魔法值？常量是否按功能归类且全大写下划线？（§二 / 红线 #2）
+3. 是否 4 空格缩进、单行 ≤120 字符、UTF-8 + LF？（§三 / 红线 #3）
+4. POJO 布尔属性是否去掉了 `is` 前缀（DB 用 `is_xxx`，映射层处理）？是否同时存在 `isXxx()` 与 `getXxx()`？（§一 1.3 / 红线 #7）
+5. 集合操作是否处理 NPE？`foreach` 中是否有 `remove` / `add`？`equals` / `hashCode` 是否成对覆写？（§五 / 红线 #9）
+6. 公共类是否补齐 Javadoc、抽象方法是否有注释、枚举字段是否有注释、聚合根是否在类注释显式标识？（§七）
+7. 日志是否统一 `@Slf4j`（字段 `log`）+ 占位符 `{}`？存量显式 `LoggerFactory` 是否被继续扩大（基线 68 个文件，EX-20261202-002）？（§九 / 红线 #5）
+8. 是否存在空 `catch`、`finally` 中 `return`、`printStackTrace`、裸 `new RuntimeException`？（§八 / 红线 #11）
+9. `switch` 是否有 `default` 且各 `case` 终止？`if` / `for` / `while` / `do` 是否都带大括号？（§一 / AGENTS.md A7）
+10. TODO / FIXME 是否写成 `// TODO (作者, 日期, [预计处理时间])`？（§七）
 
-### B. 架构 / 分层类（COLA）
+### B. 架构 / 分层类（COLA，按 §0.3 单体剖面判定）
 
-9. SQL 是否使用 `#{}` 参数绑定？（[data-and-migration-guideline.md](data-and-migration-guideline.md) §2）
-10. 领域模型是否放在 `domain` 层？DO 与领域对象是否分离、DO 未越过 infrastructure
-    层？（[architecture-decisions.md](architecture-decisions.md) §2）
-    - 层边界转换器是否**优先使用 MapStruct** `@Mapper interface + INSTANCE`（红线 #6）？手写 `final class` 是否在 Javadoc 登记「例外登记（红线
-      #6）」并说明理由（多源装配 / 嵌套值对象条件组装 / 枚举 `.name()` + 多 null 缺省 / `LocalDateTime` 格式化等）？（详见 [architecture-decisions.md](architecture-decisions.md)
-      §6）
-11. Gateway 接口是否定义在领域层、`GatewayImpl` 是否实现在基础设施层？（COLA 术语，等价原 Repository）（§3/§5/§6）
-12. app 层是否只做分发（Service → Executor），用例编排是否在单一 Executor；写库事务是否在 Executor，长耗时 LLM / 外部 IO
-    是否未套大事务？（§4）
-13. 对外契约（Service 接口 + Cmd/Qry/Response DTO）是否归入 client 层、而非散落在 web？（§1）
-14. 分层依赖是否单向合规：domain 纯净不依赖其它业务层，infrastructure 反向实现 domain？（§1）
-15. 对于服务端主动推送 / 进度更新 / 状态同步场景，是否优先采用 SSE，而非直接上 WebSocket 或前端轮询？WebSocket
-    是否仅用于明确的双向低延迟需求，轮询是否仅作兜底并控制频率？（[architecture-decisions.md](architecture-decisions.md)
-    §8）
-16. 是否使用构造器注入、面向接口，杜绝字段 `@Autowired`？（§7）
+11. 依赖方向是否单向：`web → application → domain ← infrastructure`，`common` 不反向依赖业务模块？（[architecture-decisions.md](architecture-decisions.md) §8）
+12. 领域模型是否在 `domain.entity`？DO 是否未越过 `infrastructure.persistence.entity`？VO 是否只出现在 web 响应？（[ADR-001~004](architecture-decisions.md) / AGENTS.md D7）
+13. 两类端口是否定义在 domain、实现在 infrastructure（`domain.repository` → `infrastructure.persistence.repository`；`domain.gateway` → `infrastructure.ai` / `infrastructure.sms`），参数与返回值是否为领域对象（不含 DO / DTO）？（[ADR-003](architecture-decisions.md) / AGENTS.md D3）
+14. 层边界转换是否集中在 `infrastructure.converter` 的手写 `final` 工具类？**MapStruct 未引入**，不得凭空写 `@Mapper interface` + `Mappers.getMapper`（会编译失败，须走 Part F）。新转换器散落他层即违红线 #12。
+15. app 层用例方法是否只做编排（业务规则落 domain）、事务是否落在 `XxxApplicationService` 公开方法且写事务显式 `rollbackFor`？（[ADR-005](architecture-decisions.md) / AGENTS.md D4）
+16. 长耗时外部调用（LLM / 短信 / 外部 HTTP）是否置于数据库事务之外？（红线 #14 / AGENTS.md D8）
+17. 是否全部构造器注入 + `final`，`src/main` 无字段 `@Autowired`？（AGENTS.md D10 / 红线 #1）
+18. domain 层是否保持纯净（无 `@TableName` / `@Select` / `@RestController` / `@Transactional`；`@Service` / `@Component` 装配例外）？是否误引用 `common.dto`（只允许 `constant` / `enums` / `exception` / `util`）？（[ADR-004](architecture-decisions.md) / AGENTS.md D2）
+19. 新增推送通道是否默认 SSE 并写明选型理由、退化方案、超时 / 重连策略？是否顺手新增了第二条 WebSocket（禁止，红线 #15 / [ADR-007](architecture-decisions.md)）？
+20. 线程池是否 `ThreadPoolExecutor` 显式构造 + 命名线程 + 有界队列？自定义 `ThreadLocal` 是否在 `finally` 中 `remove()`？（§六 / 红线 #8）
 
-### C. RAG 领域类
+### C. 契约与返回值类
 
-16. 分块元数据是否完整附加到 Milvus metadata？（[rag-domain-guideline.md](rag-domain-guideline.md) §2）
-17. 权限过滤是否在检索时正确应用？（[security-guideline.md](security-guideline.md) §5）
-18. 新增文件格式是否在 `DocumentExtractionService` 中添加了专用解析器？（rag §1）
-19. 文件校验和（MD5）是否在所有提取路径中计算？（rag §1）
-20. 临时文件是否在 `finally` 中清理？（rag §1）
+21. Controller 是否统一返回 `Result<VO>`，`VO` 是否为具名类型（禁 `Object` / `Map` / `List<Map<...>>`，含集合元素）？（红线 #17 / AGENTS.md D6）
+22. 查询参数 >2 个是否封装 Query 对象？写操作入参是否用 DTO 且带参数校验？批量接口是否限制入参大小？（§一 1.6 / AGENTS.md D6）
+23. 状态变更端点是否沿用仓库口径（操作类走 POST，查询走 GET）？HTTP 状态码语义是否与错误类型对齐（401 / 403 / 404 / 405 / 409 / 500）？
+24. 接口签名是否避免了破坏性修改（已有接口方法未改签名，过时方法加 `@Deprecated` 并说明替代）？（§四）
 
-### D. 安全类（拆分补入）
+### D. 安全类
 
-21. 是否存在 SQL 拼接 / `${}` / 未走白名单的动态列名？（[security-guideline.md](security-guideline.md) §1）
-22. 是否记录了口令 / 令牌 / 敏感个人信息到日志或对外响应？（§5/§6）
-23. 鉴权门禁（一次开考、作废不可再考、超管豁免）是否落在服务端而非仅前端隐藏？（§3/§4）
+25. 是否存在 SQL 拼接 / 裸 `${}` / 未走白名单的动态列名 / `SELECT *`？分页 `LIMIT` / `OFFSET` 是否由服务端 `int` 派生且受 `MAX_PAGE_SIZE` 上限？（[security-guideline.md](security-guideline.md) §9 + [data-and-migration-guideline.md](data-and-migration-guideline.md) §二）
+26. 是否在日志或响应中回显口令 / 令牌 / 密钥 / 完整手机号 / 身份证号？敏感字段是否脱敏（`maskPhone`）？（§7）
+27. 鉴权门禁是否落在服务端？鉴权豁免前缀（`/api/auth/*`）内的端点是否**实时校验成员关系**而非自行推断身份 / 家族？（§1 防线顺序 + §3 + 红线 #16）
+28. 状态变更请求是否走 CSRF 校验（豁免是否仍是精确路径 `equals`，未改成 `startsWith`）？短信 / 邀请码等平台资源是否有防重放（限流、疲劳度、有效期、一次性消费）？（§4 / §6）
+29. 上传 / 解析 / 导出是否有边界（大小、MIME、扩展名、路径穿越、配额、角色校验）？（§8）
+30. 用户生成内容是否过滤（XSS / 违禁词），未转义用户数据是否被直出 HTML？（§7 / §12 已登记缺口）
 
-### E. 数据库 / 迁移 / 测试类（拆分补入）
+### E. 数据库 / 迁移类
 
-24. 新增 / 修改迁移脚本是否同步 `FlywayMigrationSmokeTest`
-    的计数、版本断言与对象抽查？（[testing-guideline.md](testing-guideline.md) §5）
-25. 迁移是否 H2 + MySQL 双兼容（无 `COMMENT`/`UNSIGNED`/内联 `INDEX`，布尔用
-    `BOOLEAN`）？（[data-and-migration-guideline.md](data-and-migration-guideline.md) §3/§4）
-26. 关键业务分支与门禁负向路径是否都有单测（Given–When–Then + 中文
-    `@DisplayName`）？（[testing-guideline.md](testing-guideline.md) §2/§4）
-27. `./mvnw test` 是否全绿（`Failures: 0, Errors: 0`）？涉库改动是否跑过迁移冒烟？（§6）
+31. 新建表是否含 `id` / `gmt_create` / `gmt_modified` / `creator` / `modifier` / `is_deleted` 六字段（类型与语义）？存量表是否被误夹进功能 PR 改名 / 加列？（AGENTS.md C1 / [ADR-006](architecture-decisions.md)）
+32. 迁移是否 h2 + mysql **两份同时提交**、文件名与版本号一致、无 MySQL 特有语法落在 h2 侧、遵循四段式改列？（[data-and-migration-guideline.md](data-and-migration-guideline.md) §三 / §四）
+33. 是否同步了顶版本的多处断言（`MysqlPersistenceIntegrationTest.LATEST_MIGRATION_VERSION`、AGENTS.md §0.1、tech-stack、known-version-pitfalls、RELEASE-SOP / README）？**已落库脚本是否被就地改动**（checksum 变化即生产 `validate` 失败）？
+34. 更新是否刷新时间列与操作人审计（存量 `update_time` / 新表 `gmt_modified` + `modifier`）？是否只更新有改动的字段？（AGENTS.md C4）
 
-### F. 方法与函数类（2026-09-21 新增硬性）
+### F. 方法、测试与产物类
 
-28. 方法名是否 ≤50 字符、见名知意且无乱缩写？（[coding-guideline.md](coding-guideline.md) §十）
-29. 方法体是否 ≤50 行（不含空行 / 注释）？超出是否已按单一职责拆分私有方法？（§十 / §三）
-30. 参数是否 ≤5 个，且 >3 个时已封装为 `Cmd`/`Query`/参数 DTO？是否避免了 `boolean` 开关参数？（§十）
-31. 核心逻辑是否优先纯函数（相同输入→相同输出），DB / 网络 / 时间 / 随机等副作用是否收敛到 infrastructure
-    边界？（§十 / [architecture-decisions.md](architecture-decisions.md) §4/§5）
+35. 方法名 ≤50 字符、方法体 ≤50 行、参数 ≤5（>3 封装对象）、是否避免 `boolean` 开关参数与取反条件？（[coding-guideline.md](coding-guideline.md) §十 / 红线 #4）
+36. 核心逻辑是否优先纯函数、副作用是否收敛到 infrastructure 边界？（§十 / AGENTS.md 红线 #4）
+37. 关键业务分支与门禁负向路径是否都有单测（Given–When–Then）？mock matcher 是否带具体 DO 类型以避开 `BaseMapper` 重载歧义？（[testing-guideline.md](testing-guideline.md) §3 / §4）
+38. `./mvnw test` 是否全绿（`Failures: 0, Errors: 0`）？前端脚本是否过 `node --check`、导出测试是否过 `node --test`？（§6）
+39. 依赖版本是否由根 `pom.xml` 的 `<properties>` / `<dependencyManagement>` 管理、子模块不写版本、同族依赖统一版本变量、未引入**外部** SNAPSHOT？（AGENTS.md Part F / [tech-stack.md](tech-stack.md)）
+40. 发版产物是否 `clean package`（不带 `clean` 会复用旧字节码）、jar 内字节码是否核对、前端 `?v=` 是否四页同步 bump、Service Worker 缓存是否先清再测？（[known-version-pitfalls.md](known-version-pitfalls.md) 第 7 节）
+41. 命中红线例外是否已按 G1 登记（PR 说明 / Javadoc / `docs/exceptions/EX-*.yml` 含现状计数 + 收敛动作 + 复核时间）？框架或 JDK 版本变更是否走了 Part F 提案？
+
+---
+
+> 本清单与 AGENTS.md「清单校验方式」小节的可机判命令配套使用：命中数非 0 的项要么修掉，要么登记，不得静默。
+> 不可机判项（是否贫血实体、聚合根是否唯一暴露、事务边界是否合理）须在 PR 描述里写明落点与判断，而不是留空。

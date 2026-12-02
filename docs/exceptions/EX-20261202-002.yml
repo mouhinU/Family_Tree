@@ -1,0 +1,34 @@
+id: EX-20261202-002
+title: "src/main 存量类沿用显式 LoggerFactory 声明，未改写为 Lombok @Slf4j"
+affected_rule: "AGENTS.md 红线 #5 / A10 / 附录 A「日志方案」行"
+scope: >-
+  family-tree-* → src/main 全部使用
+  private static final Logger xxx = LoggerFactory.getLogger(Xxx.class) 的类
+  （2026-12-02 实测 68 个文件，集中在 infrastructure.persistence.repository、
+  infrastructure.ai、application.service、web.controller 等包）
+reason: >-
+  红线 #5 与附录 A 的落地口径是"新代码一律 @Slf4j，存量不为此做批量改写"。
+  这 68 个文件是历史形态，字段名不统一（log / logger / LOG 混用），
+  一次批量改写会污染后续 blame 与业务提交的 diff，且属纯非功能 churn，
+  因此按包级一条记录登记，而非为每个类单独标注 Javadoc 例外。
+alternative: >-
+  合规性等价措施：① 新写代码不得再新增显式 LoggerFactory 声明，
+  命中数只能下降不得上升，可用
+  grep -rln --include='*.java' 'LoggerFactory.getLogger' family-tree-*/src/main | wc -l
+  机判（2026-12-02 基线 68）；② 无论声明方式，日志必须走 SLF4J 占位符 {}，
+  禁止字符串拼接与敏感信息回显（红线 #5 后半句、A10）；
+  ③ 存量文件因其它改动被触碰时，顺手迁移为 @Slf4j 并保留原字段语义（log），
+  优先收敛 repository / converter 等高频改动包。
+risk: >-
+  最坏情况：重复的日志声明形态导致字段名不一致，出现"同包两种写法"的可读性劣化，
+  不影响运行时行为。真正需防的风险（敏感信息回显、空 catch 吞异常）由红线 #5 / #11
+  与 code-review-checklist 拦截，与本条形态例外正交；可检测性高（机判命令命中数即趋势）。
+rollback: >-
+  无需依赖变更：逐文件把显式声明替换为类上 @Slf4j 并删除字段即可（Lombok 已在根 pom）。
+  收敛到 0 后把本记录 status 改为 revoked；若某文件确需自定义 Logger
+  （例如为子系统集成取非当前类的 name），改为单类 Javadoc 例外并从本条 scope 中扣除计数。
+created: 2026-12-02
+expiry: 2027-06-30
+reviewer: ""                   # 待负责人签字：本次为文档修订批次代拟，未获口头批准前不算 approved
+status: draft
+review_issue: ""

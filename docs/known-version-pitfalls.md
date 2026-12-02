@@ -1,0 +1,82 @@
+# 已知版本陷阱（本仓库实测）
+
+> 从 [AGENTS.md](../AGENTS.md) 附录 B 迁出（附录 A"已知版本陷阱位置"行记录迁出理由）。
+> **适用范围**：仅当前版本组合生效——Java 21 / Spring Boot 4.0.8 / MyBatis-Plus 3.5.17（`mybatis-plus-spring-boot4-starter`）/ Flyway（顶版 V47）/ MySQL 8 + H2 2.3.232 / Redis（Spring Session Data Redis）。任一版本变动都须重新核对，不得把本文当作永恒规律。
+> **复核时间**：2026-12-02。真源优先级见 AGENTS.md §0.1：`pom.xml` > 磁盘目录 > 本文件。
+
+## 1. MyBatis-Plus 3.5.x `BaseMapper` 重载导致 Mockito 歧义
+
+| 项 | 内容 |
+|---|---|
+| 现象 | `BaseMapper` 在 3.5.17 同时提供 `insert(T)` / `insert(Collection<T>)`（`updateById` 同理）。测试里写 `when(mapper.insert(any()))` 时，编译器无法判定重载，报"reference to insert is ambiguous" |
+| 处理 | matcher 必须带上具体 DO 类型：`any(OperationLogDO.class)`，或显式泛型 `ArgumentMatchers.<FamilyRelationDO>any()` |
+| 证据 | [OperationLogRepositoryImplTest.java:140](../family-tree-infrastructure/src/test/java/com/mouhin/family/tree/infrastructure/persistence/repository/OperationLogRepositoryImplTest.java#L140)、[RepositoryConstraintTest.java:129](../family-tree-infrastructure/src/test/java/com/mouhin/family/tree/infrastructure/persistence/repository/RepositoryConstraintTest.java#L129) |
+| 反例 | 为绕开歧义而给仓储加"单条专用方法"或把 mock 换成 `Object` — 属为测试污染生产签名，不接受 |
+
+## 2. MyBatis-Plus 全局 `logic-delete-field` 已配置但惰性（新增字段即静默生效）
+
+| 项 | 内容 |
+|---|---|
+| 现状 | [application.yml:56-61](../family-tree-web/src/main/resources/application.yml#L56) 配置了 `mybatis-plus.global-config.db-config.logic-delete-field: deleted`（+ `logic-delete-value: 1` / `logic-not-delete-value: 0`） |
+| 现象 | 该配置**当前无行为**：全部 47 个迁移脚本与所有 DO 里都没有 `deleted` 列 / 字段（2026-12-02 实测 `deleted` 与 `@TableLogic` 命中均为 0），所以删除仍是物理删除。一旦有人给某个 DO 加名为 `deleted` 的字段，MyBatis-Plus 会**无需 `@TableLogic` 注解**就把该表判定为逻辑删除表：`deleteById` 变成 `UPDATE`，所有查询自动追加 `deleted = 0` |
+| 风险 | 静默改变语义——迁移脚本若同时加了列但默认值与 `logic-not-delete-value` 不一致（例如 `DEFAULT NULL`），历史行会被过滤成"查不到"；分库两侧（h2 / mysql）任一漏加列即出现方言级差异 |
+| 处理 | ① 本仓库**未启用**逻辑删除，§0.3 已登记；启用属全局破坏性变更，须走"全局六字段 + 存量回填 + 两侧迁移"的显式提案与点名授权（见 [architecture-decisions.md ADR-006](architecture-decisions.md)）。② 新表**不得**为单表便利而单独加 `deleted` 列蹭这个惰性配置。③ 需要"归档 / 停用"语义时用显式业务状态枚举（如 `status`），而非逻辑删除标记 |
+| 判定命令 | `grep -rn --include='*.java' 'private .*deleted' family-tree-*/src/main`（须为 0）；`grep -rn '@TableLogic' family-tree-*/src/main`（须为 0）；命中非 0 即说明某表已被静默切换，须立即评审 |
+| 关联红线 | AGENTS.md §0.3"逻辑删除"行、红线 #7（POJO 布尔属性不加 `is` 前缀 → DB `is_deleted` 映射为 `deleted`，而 `deleted` 正是本配置的触发名，命名时须一并考虑） |
+
+## 3. H2 2.3.232 严格模式：`selectCount` 不得携带 `ORDER BY`
+
+| 项 | 内容 |
+|---|---|
+| 现象 | 复用带 `orderBy*` 的包装器做 `selectCount` 时，H2 严格模式直接报错（MySQL 侧只是宽容，不代表正确） |
+| 处理 | 分页拆成两步：**先无条件 / 无排序的 `selectCount`**，`0` 直接返回；再 `selectList` + `.last("LIMIT " + size + " OFFSET " + offset)`。排序只加在列表查询上 |
+| 证据 | [UserRepositoryImpl.java:98](../family-tree-infrastructure/src/main/java/com/mouhin/family/tree/infrastructure/persistence/repository/UserRepositoryImpl.java#L98)（注释即为此约束）；分页写法见 [FamilyMemberRepositoryImpl.java:65](../family-tree-infrastructure/src/main/java/com/mouhin/family/tree/infrastructure/persistence/repository/FamilyMemberRepositoryImpl.java#L65)、[HistoryRepositoryImpl.java:57](../family-tree-infrastructure/src/main/java/com/mouhin/family/tree/infrastructure/persistence/repository/HistoryRepositoryImpl.java#L57) |
+| 关联红线 | AGENTS.md 红线 #6 / C4：`.last()` 拼接是**唯一允许的 SQL 拼接例外**，`size` / `offset` 必须是服务端 `int` 计算值且 `size` 受上限常量约束（现网口径：`MAX_PAGE_SIZE = 100`，见 [PlatformAdminApplicationService.java:83](../family-tree-application/src/main/java/com/mouhin/family/tree/application/service/PlatformAdminApplicationService.java#L83)、[CrossFamilyLinkProposalApplicationService.java:71](../family-tree-application/src/main/java/com/mouhin/family/tree/application/service/CrossFamilyLinkProposalApplicationService.java#L71)）；请求原文不得直接进入拼接 |
+
+## 4. Flyway 双向言目录与"迁移计数四处同步"
+
+| 项 | 内容 |
+|---|---|
+| 现状 | 迁移脚本按方言分目录双份维护：`family-tree-web/src/main/resources/db/migration/h2`（47 个）与 `.../migration/mysql`（47 个），顶版 **V47** |
+| 现象 | 迁移计数 / 顶版本号在多处硬编码，新增一次迁移就要动多处；漏改任一处即出现"测试通过但生产版本对不上"或反之 |
+| 处理 | 新增迁移须同时提交 h2 + mysql 两份、文件名与版本号一致，并同步以下四处：① 测试期望的顶版本常量与断言；② 版本区间显示名；③ 最终版本断言；④ 幂等注释与文档中的"当前顶版"表述 |
+| 证据 | [MysqlPersistenceIntegrationTest.java:47](../family-tree-web/src/test/java/com/mouhin/family/tree/web/integration/MysqlPersistenceIntegrationTest.java#L47)（`LATEST_MIGRATION_VERSION = "47"`）＋ [AGENTS.md §0.1](../AGENTS.md)（"Flyway 顶版 V47"）＋ `deploy/ecs/RELEASE-SOP.md`、`README.md` 中的迁移版本表述 |
+| 注意 | **已落库的迁移文件严禁就地修改**（含改注释、改空白）：会改变 checksum，导致生产 Flyway `validate` 失败。历史脚本需要修正时另起新版本号，或按发布 SOP 走授权订正流程 |
+
+## 5. H2 与 MySQL 的 DDL 语法差异（双方言四段式）
+
+改存量表（加非空列 / 加默认值）时，两种方言无法用一条 DDL 同时满足"H2 空库直接建"与"MySQL 存量行需回填"，本仓库统一采用四段式：
+
+1. `ADD COLUMN ... NULL`（先允许空，MySQL 存量行不报错）；
+2. `UPDATE ... SET` 按业务规则回填历史数据；
+3. 需要索引时**先删后建**（重建含新列的索引，避免旧索引残留）；
+4. `MODIFY COLUMN ... NOT NULL DEFAULT ...`（MySQL）／H2 侧对应 `ALTER COLUMN ... SET NOT NULL` 语法，各自写在方言目录里。
+
+同一逻辑列在两侧的名字、类型、默认值必须逐字段对齐，否则"测试库跑通、生产库列缺失"。列名还须避开两侧保留字——历史事故：通知中心用裸 `read` 作别名在 MySQL 报语法错（已改为 `is_read`，见 [NotificationDO.java:62](../family-tree-infrastructure/src/main/java/com/mouhin/family/tree/infrastructure/persistence/entity/NotificationDO.java#L62)）。
+
+## 6. Spring Boot 4 装配口径
+
+| 场景 | 现象 | 处理 |
+|---|---|---|
+| ORM 启动器 | 误用 `mybatis-plus-spring-boot3-starter` 时自动配置不生效（Boot 4 的装配元数据与命名空间已切换） | 只允许 `mybatis-plus-spring-boot4-starter`，版本由根 pom `${mybatis-plus.version}` 管（[pom.xml:34](../pom.xml#L34)、[:77](../pom.xml#L77)） |
+| JSON | Boot 4 默认切到 **Jackson 3**（包名 `tools.jackson.*`）；照搬旧示例写 `com.fasterxml.jackson.databind.ObjectMapper` 会编译失败或混用两套序列化器 | 以 `src/main` 实测为准（`tools.jackson` 6 个文件、`com.fasterxml.jackson` 0 个）；`spring.jackson.*` 配置仍写在 yml 里，但 `JsonMapper` 注入按 Jackson 3 类型 |
+| 命名空间 | Boot 4 / Java 21 全面 `jakarta.*`；照旧写 `javax.servlet.*` / `javax.annotation.*` 的示例代码编译不过 | 拦截器、Filter、`@PostConstruct` 等一律 `jakarta` |
+| JSON | Boot 4 默认切到 **Jackson 3**（包名 `tools.jackson.*`）；照旧写 `com.fasterxml.jackson.databind.ObjectMapper` 会编译失败 | 源码 import 实测全为 `tools.jackson`（6 个文件，`com.fasterxml.jackson` 0 个）。**但 fat jar 里 Jackson 2（`jackson-databind 2.21.5`）与 Jackson 3（`3.1.5`）同时存在**——Spring AI 2.0.0 与 common 的 `jackson-annotations 2.21` 仍拉 2.x，所以"Jackson 2 已出类路径"是错的；新代码按 Jackson 3 写，排查序列化问题时两套都要看。复核：`unzip -l family-tree-web/target/*.jar \| grep 'BOOT-INF/lib/jackson'` |
+| 启动器坐标 | Boot 4 与 3.x 的 starter 不同名：本仓库用 `spring-boot-starter-webmvc` / `spring-boot-starter-aspectj`，**没有** `spring-boot-starter-web` / `-aop` 声明（`~/.m2` 里那个 `-aop` 只是 2.3.0 历史残留） | 新增依赖按 [tech-stack.md §3](tech-stack.md) 的实际坐标写，不得照抄 3.x 示例 |
+| Session | 会话外置后（v71 起）自动配置排除项写错会让应用退回 JVM 内存会话，表现为"切流即全员登出" | 以 `spring.session.data-redis` 相关配置 + Redis 键实际 TTL 为证据判定，不得凭"启动没报错"下结论 |
+| Lettuce | Redis 握手阶段的挂起不受 `redis.timeout` / `connect-timeout` 约束（`DefaultConnectionFuture.get()` 可无限 park）；只有 TCP 拒连才是 fail-fast | 生产排障时把"卡住无日志"当作握手黑洞候选，超时须显式配到连接工厂层（现值 `timeout` / `connect-timeout` 各 500ms，见 [application.yml:43-44](../family-tree-web/src/main/resources/application.yml#L43)） |
+
+## 7. 构建产物：`package` 不带 `clean` 会复用旧字节码
+
+`./mvnw package` 在未 `clean` 时可能保留 `target/classes` 里的旧 class，打出的 jar 与源码不一致——本仓库已出现过"镜像内容 = 旧逻辑"的发版事故。发版链路必须：
+
+- `./mvnw clean package`（含全量单测）；
+- 用 jar 内 class 的 `mtime` / `javap` 核字节码确实含本次改动；
+- 同一镜像 tag 换内容时，运行侧需 `scale 0 → 1` 强制重建 Pod / 容器，否则节点仍跑旧镜像层。
+
+详见 [deploy/ecs/RELEASE-SOP.md](../deploy/ecs/RELEASE-SOP.md)。
+
+## 8. 命中即停：不要在文档或代码里"顺手修"这些
+
+- 迁移文件校验和、已上线表结构、`is_deleted` / 逻辑删除启用属破坏性变更，需点名授权（AGENTS.md §0.3、C1；本文第 2 节）。
+- 覆盖率阈值、Checkstyle / Spotless 引入属构建配置变更，须单独提交（AGENTS.md G2 / A11）。

@@ -1,197 +1,123 @@
-# 架构决策（COLA 5.0 分层与对象模型）
+# 架构决策记录（ADR）— Family Tree
 
-> 本分册由根目录 `AGENTS.md` 第十一章拆分而来，为项目**权威架构框架**。
-> 与编码细则（命名 / 格式 / 日志等）分工：本文件管「放哪层、怎么依赖、对象怎么转化」，
-> 具体「怎么写」见 [coding-guideline.md](coding-guideline.md)。
-> 维护：`@author mouhinU` · 拆分日期 2026-09-20
-
-> 说明：以阿里巴巴 **COLA 5.0**（Clean Object-oriented and Layered Architecture）为权威架构框架。COLA 5.0 支持基于 package
-> 的轻量级分层，但本项目采用**物理多模块**分层（含独立 client 层），二者取舍以本文件为准。
-> 术语映射：`adapter ≈ knowledge-web`，`app ≈ knowledge-application`，`client ≈ knowledge-client`，
-`domain ≈ knowledge-domain`，`infrastructure ≈ knowledge-infrastructure`。新增代码以物理模块与本分册定义为准。
+> 本分册是 [../AGENTS.md](../AGENTS.md) §0.3「项目剖面」与 Part D 的裁决真源：**为什么是这一套形状，以及什么条件下必须改**。
+> 编码细则（命名 / 格式 / 日志）见 [coding-guideline.md](coding-guideline.md)；依赖与版本见 [tech-stack.md](tech-stack.md)。
+> **真源优先级**（AGENTS.md §0.1）：`pom.xml` > 磁盘目录结构 > 本分册。本文件与二者冲突时本文件为错，按 AGENTS.md §2 路由回报修订。
+> 修订日期 2026-12-02（原文件整体拷自另一项目、模块名与组件均不属本仓库，已重写；维护记录以 Git 提交为准）。
 
 ---
 
-## 1. 分层模型（COLA 五层）
+## 0. 现状快照（可复核计数，2026-12-02 实测）
 
-COLA 将系统划分为 adapter / app / client / domain / infrastructure 五个职责单一的分层。
+| 议题 | 实测值 | 复核命令 |
+|---|---|---|
+| Maven 模块 | 5 个：`family-tree-{common,domain,infrastructure,application,web}` | [pom.xml:22-26](../pom.xml#L22-L26) |
+| 独立 `client` / `adapter` 模块 | **0 个** | 同上 |
+| 持久化端口 / 实现 | `domain.repository` 30 个接口 / `infrastructure.persistence.repository` 30 个实现 | `ls` 两侧目录 |
+| 外部服务端口 | `domain.gateway` 2 个：`AiChatGateway`、`SmsGateway` | [domain/gateway](../family-tree-domain/src/main/java/com/mouhin/family/tree/domain/gateway) |
+| 领域服务带 Spring 装配注解 | 15 个（全部在 `domain.service`） | `grep -rln -E '@(Service\|Component)' family-tree-domain/src/main \| wc -l` |
+| `@Transactional` 落点 | app 115 处（其中 92 处显式 `rollbackFor`）；domain / infrastructure / common 各 **0**；web 唯一命中是 Javadoc 文本 [EndpointAccessAspect.java:30](../family-tree-web/src/main/java/com/mouhin/family/tree/web/security/EndpointAccessAspect.java#L30) | `grep -rc '@Transactional' family-tree-*/src/main` |
+| 用例服务 | `application.service` 37 个 `XxxApplicationService`；`CmdExe` / `QryExe` 目录 **0 个** | `find family-tree-application/src/main -name '*ApplicationService*.java' \| wc -l` |
+| 审计列 | 迁移脚本 47 个 / 侧，`create_time` / `update_time` 命中 42 个文件；`gmt_create` / `creator` / `is_deleted` 命中 **0** | `grep -rl 'gmt_create' family-tree-web/src/main/resources/db/migration \| wc -l` |
+| 逻辑删除 | `@TableLogic` 命中 **0**、`deleted` 列 / 字段 **0**（删除为物理删除）；但 [application.yml:56-61](../family-tree-web/src/main/resources/application.yml#L56-L61) 的 `mybatis-plus.global-config.db-config.logic-delete-field: deleted` **已配置**，当前因无同名字段而惰性 | `grep -rn 'TableLogic' family-tree-*/src/main`；`grep -rniE '\b(deleted\|is_deleted)\b' family-tree-web/src/main/resources/db/migration/mysql` |
+| 实时通道 | WebSocket 1 条（`/ws/family`）；SSE（`SseEmitter`）命中 **0** | `grep -rln 'SseEmitter' family-tree-*/src/main` |
+| 值对象后缀类 | **独立文件 0 个**；`AffinityFamilyDomainService` 内嵌 2 个 `record` 形态值对象（`:297` `OriginFamilyValueObject` / `:315` `AffinityFamilyValueObject`，2026-12-02 复核仍 2） | `grep -rn "record [A-Za-z]*ValueObject" family-tree-domain/src/main` |
 
-| COLA 层               | 目标模块（规范名）                    | 现状模块                        | 核心职责                                                                           |
-|----------------------|------------------------------|-----------------------------|--------------------------------------------------------------------------------|
-| adapter 适配层          | `knowledge-adapter`          | `knowledge-web`             | 对外请求适配（HTTP/RPC），参数校验，调用 app 层，把结果组装为 **VO** 返回。不含业务逻辑。                        |
-| app 应用层              | `knowledge-app`              | `knowledge-application`     | 用例编排、事务边界、**Cmd/Qry Executor**、DTO ↔ 领域对象转换、实现 client 暴露的 Service 接口。不含核心业务规则。 |
-| client 开放接口层         | `knowledge-client`（**必须独立**） | 现为独立物理模块 `knowledge-client` | 对外契约：Service 接口定义 + **DTO（Cmd/Qry/Response）**。仅被依赖，不反向依赖任何层。                   |
-| domain 领域层           | `knowledge-domain`           | `knowledge-domain`          | 核心业务逻辑：Entity、DomainService、**Gateway 接口**、领域事件、DomainAbility。不依赖其它业务层。        |
-| infrastructure 基础设施层 | `knowledge-infrastructure`   | `knowledge-infrastructure`  | **Gateway 实现**、DAO/Mapper、DO、中间件（DB/向量库/缓存）、外部服务调用、DO ↔ Entity 转换。不含业务规则。      |
+---
 
-**依赖方向（COLA）：**
+## ADR-001 契约层（client）不建独立模块，由 `family-tree-common` 承担
+
+- **状态**：已采纳 · **决策日期**：2026-12-02（追溯既有形态并正式记录）
+- **背景**：COLA 理想结构要求 `client` 为独立 Maven 模块，承载 `XxxServiceI` + `Cmd/Qry/Response`。本仓库是单实例家族应用，唯一消费方是自己的前端。
+- **决策**：不新建 `family-tree-client`。契约由 `family-tree-common` 的三个包承担：`common.dto`（请求 DTO 与 `XxxVO`）、`common.enums`、`common.result`（`Result` 包装，AGENTS.md 红线 #17 的统一返回）。
+- **依据**：`family-tree-common/pom.xml` 只依赖 lombok / jackson-annotations / jakarta.validation-api / jsoup / lunar，**不依赖任何业务模块**，因此充当契约层不会引入环依赖；`common` 同时提供 `constant` / `exception` / `util` 给全层复用。
+- **代价（必须知晓）**：一个模块同时是"公共库"和"契约层"，于是 **domain 依赖 `common` 时可能顺带拿到 DTO**。已发生 1 处：[FamilyTreeDomainService.java:3-4](../family-tree-domain/src/main/java/com/mouhin/family/tree/domain/service/FamilyTreeDomainService.java#L3-L4) 直接 `import com.mouhin.family.tree.common.dto.NodeDetailVO / TreeNodeVO`，即领域层返回契约对象（违反 AGENTS.md D2 的 domain 只允许引用 `constant`/`enums`/`exception`/`util`）。整改项见 [agents-md-gap-remediation.md](agents-md-gap-remediation.md) G19，**属代码改动，本批次未动**。
+- **升级触发条件**：出现第二个消费方（独立服务、SDK、开放 API 网关）时抽 `family-tree-client` 模块，并同步改 AGENTS.md §0.3 第 1 行与本 ADR。
+
+## ADR-002 adapter 物理层由 `family-tree-web` 承担，不建 `family-tree-adapter`
+
+- **状态**：已采纳
+- **决策**：表现层（controller / interceptor / filter / websocket / security / ratelimit / storage / config）全部落在 [family-tree-web/.../web](../family-tree-web/src/main/java/com/mouhin/family/tree/web)，即 COLA 的 adapter 角色；不再拆 `family-tree-adapter`。
+- **依据**：`web` 模块 pom 集中了接入侧技术栈——`spring-boot-starter-webmvc`、`validation`、`websocket`、`session-data-redis`、`actuator` + `micrometer-registry-prometheus`、`aspectj`、H2 / MySQL 驱动、Flyway（[family-tree-web/pom.xml:24-94](../family-tree-web/pom.xml#L24-L94)）。拆模块只是把这批依赖换个目录名，收益为 0。
+- **约束（不因合并而放宽）**：`web` 不含业务逻辑（AGENTS.md D6）；鉴权由 `LoginInterceptor` / `FamilyStatusInterceptor` / `web.security` 切面承担，**豁免前缀内端点必须自行实时校验成员关系**（红线 #16，历史事故 `/api/auth/my-node`，详见 [security-guideline.md](security-guideline.md)）。
+- **升级触发条件**：出现第二套接入协议（gRPC、消息消费入口）时抽模块。
+
+## ADR-003 端口命名：数据库用 `Repository`，外部服务用 `Gateway`
+
+- **状态**：已采纳（**唯一口径**，AGENTS.md §0.3 / A1.7 / D3 / D5 均指向本条）
+- **决策**：
+  - 数据库集合的持久化端口 → `XxxRepository`（`domain.repository`）+ `XxxRepositoryImpl`（`infrastructure.persistence.repository`，标 `@Repository`）。实测 30 / 30 成对。
+  - 外部服务与二方能力端口 → `XxxGateway`（`domain.gateway`）+ `XxxGatewayImpl`（`infrastructure.ai` / `infrastructure.sms`，标 `@Component` / `@Service`）。实测仅 2 个：`AiChatGateway`、`SmsGateway`。
+- **理由**：COLA 5.0 理想把两类都叫 `Gateway`，但本仓库 30 个存量端口已是 `Repository` 形态且成对完整。改名是 60 个文件 + 全部引用点的纯 churn，且会把"端口类型"这一有效信息（DB vs 外部）压平。
+- **禁止**：为同一张表另起第二种后缀；`Repository` 端口方法参数 / 返回值出现 DO 或 DTO；`Gateway` 用于数据库访问。
+- **新增外部服务时的落地位置**：端口进 `domain.gateway`，实现进 `infrastructure.<能力>`（AI 在 `infrastructure.ai`，短信在 `infrastructure.sms`）。
+- **升级触发条件**：若抽独立 SDK 或对外发布二方包，再评估是否统一到 `Gateway`，届时须一次性迁移并修订 AGENTS.md §0.3 与本条。
+
+## ADR-004 domain 层允许 `@Service` / `@Component` 装配，禁止框架持久化 / Web 注解
+
+- **状态**：已采纳（红线 #13 的唯一放宽处）
+- **决策**：`domain.service` 的 15 个领域服务**允许**标 `@Service` / `@Component` 供容器装配；实体、值对象、端口接口**不得**带任何 Spring 注解。domain 侧对持久化 / Web 框架注解（`@TableName`、`@TableField`、`@Select`、`@Mapper`、`@RestController`、`@Transactional`）保持 **0 命中**。
+- **理由**：这些领域服务是纯内存计算（世代推算、亲族解析、关系校验、GEDCOM 解析 / 生成、平台与家族配置合并规则……），不触碰基础设施；为它们加装配注解不构成对 DB / HTTP 的耦合，反而避免在 app 层手工 new 造成隐藏依赖。
+- **代价（诚实记录）**：`family-tree-domain/pom.xml` 因此依赖 `spring-boot-starter` 与 `jackson-databind`（[family-tree-domain/pom.xml:32-38](../family-tree-domain/pom.xml#L32-L38)），domain 并非"仅依赖 JDK + common"。红线 #13 的"纯净"口径据此收窄为：**无持久化 / Web 框架注解、无 DO 引用、无反向依赖 app/web/infrastructure**，而不是"零框架依赖"。
+- **禁止扩用**：不得据此给实体 / 值对象 / 端口接口加注解，也不得把 `@Transactional` 带进 domain。
+- **复审触发条件**：若某领域服务开始注入 `Repository` / `Gateway` 端口（即开始依赖基础设施实现），本条例外不再成立——须改为无状态纯领域服务 + app 层装配。
+
+## ADR-005 事务边界 = app 层 `XxxApplicationService` 公开用例方法
+
+- **状态**：已采纳
+- **决策**：一个公开用例方法 = 一个事务单元，`@Transactional` 落在此处；写事务须显式 `rollbackFor`。不引入 `CmdExe` / `QryExe` 执行器（目录 0 个），app Service 方法自身承担编排。
+- **依据**：app 层 115 处 `@Transactional` / 37 个应用服务；domain、infrastructure、common 三层为 0，说明事务边界事实上已经收敛在 app。
+- **残余（未闭环，须后续处理）**：115 处中 **23 处未显式写 `rollbackFor`**（只读用例可豁免，但需逐条核对；属代码改动，本批次未动）。`@Transactional` 在 `web` 的唯一命中是 Javadoc 说明文字，非注解。
+- **长耗时外部调用**：含 LLM / 短信 / 外部 HTTP 的用例不得置于数据库事务内（红线 #14 / D8）。本仓库 AI 对话与短信发送属该形态，实现上已置于事务外；新增同类用例须在 PR 说明处理方式。
+- **升级触发条件**：单个用例方法 >8 个协作者，或出现分支化用例（同一入口按类型走完全不同流程）时，才为该方法拆执行器；不得为不存在的第二形态先造一层。
+- **监听器**：`application.listener` 内的写操作必须自行声明事务传播，不得隐式依赖外层事务（D8）。
+
+## ADR-006 审计字段与逻辑删除：新表六字段为目标态，存量表冻结
+
+- **状态**：已采纳（含一项**尚未落地的事实**，见"现状与差距"）
+- **决策**：
+  - **新建表**一律六字段：`id`（`bigint unsigned` 自增）、`gmt_create`、`gmt_modified`（`datetime`）、`creator`、`modifier`（`varchar(64)`）、`is_deleted`（`unsigned tinyint`），并全局启用 `@TableLogic`（AGENTS.md C1 / §0.3）。
+  - **存量表**：`create_time` / `update_time` 视为同义过渡字段，更新时必须刷新；`creator` / `modifier` 缺位由 `operation_log`（`family_id` + 操作人 + 时间 + 动作）承担；逻辑删除未启用，删除为物理删除并由应用层保证引用完整性。
+- **现状与差距（2026-12-02 实测，勿误读为"已合规"）**：47 个迁移脚本中 `gmt_create` / `creator` / `is_deleted` **命中 0**；最近一次建表 V43（`menu` / `role_menu`）仍用 `create_time` / `update_time`；DO 侧 `createTime` 34 个、`updateTime` 23 个、`gmtCreate` 0 个；`@TableLogic` 0 处。**即六字段基线在本仓库尚无一处实例**，它约束的是"下一个新建表"。
+- **理由**：把存量表改成六字段属破坏性迁移（改名 + 加列 + 回填 + 全局逻辑删除语义变更），风险远高于收益；本仓库已有 `operation_log` 承担操作人审计。
+- **禁止**：功能 PR 中夹带批量改名或加列；SQL 里散落 `is_deleted = 0` 条件而不启用全局 `@TableLogic`；为个别表单独启用逻辑删除（会造成"半套删除语义"）。
+- **已知隐患（记录，不在本批次改）**：`logic-delete-field: deleted` 在全局配置里已生效，只是当前无任何 DO 字段 / 数据列叫 `deleted` 才未产生行为。任何人新增名为 `deleted` 的字段，MyBatis-Plus 会**静默**把该表切换为逻辑删除（自动追加 `deleted = 0` 条件），无需 `@TableLogic` 注解。因此：新表若确需逻辑删除，必须按 §0.3 走"全局启用 + 六字段 + 回填方案"的显式提案，而不是靠这个惰性配置顺手生效。参见 [known-version-pitfalls.md](known-version-pitfalls.md)。
+- **授权边界**：改存量表结构 / 启用 `@TableLogic` / 删除列（如历史上 V39 删 `generation`）均属需点名授权的高风险动作，须配套 Flyway 冒烟测试与双侧（h2 / mysql）方言脚本。
+- **复审触发条件**：出现多租户需求，或需要"回收站 / 误删恢复"产品能力时，重开本条评估。
+
+## ADR-007 实时通信：存量 WebSocket 保留，新增通道默认 SSE
+
+- **状态**：已采纳
+- **决策**：
+  - 存量 [web/websocket](../family-tree-web/src/main/java/com/mouhin/family/tree/web/websocket) 三件套（`FamilyWebSocketHandler` / `FamilyWebSocketBroadcaster` / `FamilyWebSocketHandshakeInterceptor`，端点 `/ws/family`，见 [WebSocketConfig.java:33-35](../family-tree-web/src/main/java/com/mouhin/family/tree/web/config/WebSocketConfig.java#L33-L35)）**保留**，属剖面允许的历史形态。
+  - **不得**据此新增第二条 WebSocket 通道；新通道默认 **SSE**（当前 `SseEmitter` 命中 0，即尚无任何 SSE 通道，第一个新通道即须按 SSE 论证）；轮询仅兜底（现状 1 处：`message-carousel.js` 60s 刷新）。
+  - 新增通道的设计说明必须写明：选型理由、退化方案、超时 / 重连策略（红线 #15）。
+- **理由**：族谱推送是服务端 → 浏览器的单向事件流（节点新增、成员加入），SSE 复用 HTTP 与既有登录态、经 nginx / k3s 隧道无需额外 Upgrade 处理；WebSocket 只在需要双向低延迟或双工流控时才划算。
+- **已注册的风险（诚实记录，勿在本批次改代码）**：
+  1. **单实例广播**：`FamilyWebSocketBroadcaster.broadcastToFamily()` 只在本 JVM 的会话表内发送，无 Redis pub/sub 跨实例扇出。蓝绿切流或双槽并存期间，只连到另一槽的客户端收不到推送；前端 60s 轮询是当前唯一兜底。
+  2. **Origin 放行**：`setAllowedOriginPatterns("*")`，握手安全完全交由 `FamilyWebSocketHandshakeInterceptor` 把关（同文件注释已说明该取舍）。收紧 Origin 属安全配置变更，需单独授权与灰度。
+  3. **弱类型载荷**：广播体使用 `Map.of(...)` / `Map<String, Object>`（[FamilyWebSocketBroadcaster.java:36-44](../family-tree-web/src/main/java/com/mouhin/family/tree/web/websocket/FamilyWebSocketBroadcaster.java#L36-L44)）。红线 #17 射程为 Controller 与层间接口返回值，此处不在其内，但它同样是"前端要解析的对外契约"。整改方向（改具名事件 payload）已入整改清单，非本批次动作。
+- **升级触发条件**：出现真正的双向指令回传（协同编辑、服务端流控）时评估 WebSocket 扩容；引入跨实例扇出须与 Spring Session 外置（已上线）一并设计，避免会话与连接错配。
+
+---
+
+## 8. 分层与依赖方向（本仓库实现口径）
 
 ```
-adapter ─▶ app ─▶ client        （client 为对外契约，最稳定）
-            │
-            ▼
-          domain ◀── infrastructure   （infrastructure 实现 domain 的 Gateway，依赖倒置）
+family-tree-web ──▶ family-tree-application ──▶ family-tree-domain ◀── family-tree-infrastructure
+      │                      │      │                                          │
+      │                      └──────┴────▶ family-tree-infrastructure（装配实现）│
+      └────────────▶ family-tree-common（dto / enums / result 契约 + 公共库）◀──┘
 ```
 
-- **client** 仅被 adapter / app 及外部调用方依赖，**禁止**引用 domain / infrastructure。
-- **domain** 保持纯净，只依赖 JDK 与公共组件，**严禁**引用 app / adapter / infrastructure。
-- **infrastructure** 依赖 domain（实现其 Gateway 接口），面向接口反向注入。
-- 现状 `knowledge-web` / `knowledge-application` 视同 adapter / app；对外契约 DTO、Cmd/Qry、Service 接口归入独立模块
-  `knowledge-client`。
+- 依赖方向逐条取自各模块 pom（`family-tree-application` 同时依赖 `domain` 与 `infrastructure`，见 [family-tree-application/pom.xml:26-32](../family-tree-application/pom.xml#L26-L32)）。
+- 层边界转换链：`web（VO 出 / DTO 入）→ application（DTO ⇄ Entity）→ infrastructure（Entity ⇄ DO）`；DO 不出 infrastructure，Entity 不出 domain，VO 只在 web 响应出现。
+- 转换器集中在 `infrastructure.converter`（34 个手写 `final` 工具类，包级例外见 [exceptions/EX-20261202-001.yml](exceptions/EX-20261202-001.yml)）；**MapStruct 未引入**，凭空写 `@Mapper interface` 会编译失败（AGENTS.md D5 / Part F）。
 
----
+## 9. 本分册未裁决的争议（留给后续决策）
 
-## 2. 对象模型分层（严禁跨层传递）
-
-| 层              | 对象类型   | 说明                                                                                |
-|----------------|--------|-----------------------------------------------------------------------------------|
-| adapter        | VO     | View Object，面向前端视图展示                                                              |
-| client / app   | DTO    | 对外契约：`XxxCmd`（写）、`XxxQry`（读）、`Response/SingleResponse/MultiResponse/PageResponse` |
-| domain         | Entity | 领域实体 / 值对象 / 聚合根                                                                  |
-| infrastructure | DO     | Data Object，与数据库表一一对应，MyBatis-Plus 注解                                             |
-
-- **DO 不得越过 infrastructure 出现在 app / adapter**；app 层出入参为 DTO，内部编排用 domain Entity。
-- 转换只在层边界发生：`VO ⇄ DTO`（adapter/app）、`DTO ⇄ Entity`（app）、`Entity ⇄ DO`（infrastructure，经 Converter；**优先 MapStruct**，例外见 §6）。
-- 各对象的**命名后缀**规则见 [coding-guideline.md](coding-guideline.md) §1.6。
-
----
-
-## 3. 术语映射（以 COLA 为准，覆盖旧命名）
-
-| 本项目旧术语（历史代码）       | COLA 规范术语（新增代码必须采用）                                   |
-|--------------------|-------------------------------------------------------|
-| Repository（领域抽象）   | **Gateway**                                           |
-| RepositoryImpl     | **GatewayImpl**（`@Repository` / `@Component` 实现）      |
-| ApplicationService | client 层 `XxxServiceI` 接口 + app 层 `XxxServiceImpl` 实现 |
-| Service 方法内直接写用例流程 | **Executor**（一个用例一个 `XxxCmdExe` / `XxxQryExe`）        |
-
-> 迁移约定：新增代码一律采用 Gateway / Executor / client DTO；存量 `*Repository` 视同 `*Gateway`，随迭代逐步更名，不强制一次性重构。
-
----
-
-## 4. 应用层 Executor 模式（CQRS）
-
-- 写操作用 `XxxCmd`、读操作用 `XxxQry`（对齐仓库现状与 [coding-guideline.md](coding-guideline.md) §1.6；语义对应 COLA
-  Command/Query）。
-- client 层 Service 接口（如 `DocumentServiceI`）方法接收 Cmd/Qry，返回 `Response` 系列对象。
-- app 层 Service 实现类**只做分发**（路由到对应 Executor）；真正的编排逻辑落在单个 Executor（`@Component`），保证**一个
-  Executor 单一职责、对应一个用例**。
-- 写库用例的 `@Transactional` 置于 Executor（或 app Service 方法）；含 LLM / 外部 IO 的长耗时用例**禁止**套大事务。
-
-```java
-/**
- * 文档应用服务实现（app 层，仅分发）
- *
- * @author mouhinU
- * @date 2026-09-21 08:23:43
- */
-@Service
-public class DocumentServiceImpl implements DocumentServiceI {
-    private final DocumentAddCmdExe documentAddCmdExe;   // 构造器注入
-
-    @Override
-    public Response addDocument(DocumentAddCmd cmd) {
-        return documentAddCmdExe.execute(cmd);
-    }
-}
-```
-
----
-
-## 5. 领域层规范
-
-- 实体 / 聚合根：属性 `private`，`@Getter` + `@Setter`（禁止 `@Data`），基于 ID 重写 `equals` / `hashCode`。
-- **Gateway 接口**：定义在 `domain.gateway` 包，出入参均为领域对象，**严禁出现 DO 或 DTO**。
-- 领域服务 DomainService：无状态，`@Service` 管理，方法命名体现业务意图；跨实体的业务规则落此。
-- 领域能力 DomainAbility：可复用的领域规则（如权限过滤、分块策略），差异化分支以扩展点承载。
-- 领域事件：Java record 实现 `DomainEvent` 标记接口，命名使用过去式（`DocumentCreatedEvent`）。
-
----
-
-## 6. 基础设施层规范
-
-- Gateway 实现类以 `GatewayImpl` 结尾，`@Repository` / `@Component` 注解，只负责技术实现（Mapper + Converter + 外部调用）。
-- Converter **优先使用 [MapStruct](tech-stack.md)**（红线 #6）：纯 1:1 或轻派生（含 rename / null→常量 default / 单一 derived getter）
-  采用 `@Mapper interface + Mappers.getMapper` 静态 `INSTANCE` 访问（默认 component model，非 Spring bean），
-  契合既有「无副作用纯映射、便于脱离容器单测」约定，且不给 GatewayImpl / Executor 增字段注入负担；调用点写法 `XxxConverter.INSTANCE.toDomain(..)`
-  / `XxxConverter.INSTANCE::toDO`。**例外登记**（允许保留 `public final class` 手写 + 私有构造 + 静态 `toDomain/toDO`）：多源装配、
-  嵌套值对象条件组装、枚举 `.name()` + 多 null 缺省、`LocalDateTime` 格式化等非 bean→bean 自动映射可覆盖的场景，须在类 Javadoc 内
-  登记「例外登记（红线 #6）」并说明理由（现网示例：infra `DocumentConverter`、app `StudentConverter` / `UserConverter` /
-  `DocumentConverter` / `WrongAnswerConverter` / `TenantProvisionVoConverter`）。`ExtractionResultCodec` 等非 DO↔Entity 编解码器不在
-  本规则射程内。
-- 不得包含业务规则，只负责技术实现。
-- 分页查询使用 `selectCount`（无 ORDER BY）+ `selectList`（LAST LIMIT OFFSET），H2
-  方言约束见 [data-and-migration-guideline.md](data-and-migration-guideline.md)。
-
----
-
-## 7. 对象存储层（P5-T1 · Phase 5）
-
-> 本节规定文档/考试素材等二进制资产的存储端口与实现分层。Phase 5 引入 MinIO 对象存储后，本地磁盘与 MinIO 通过配置切换，domain
-> 层保持纯净。
-
-**端口（domain 层）**：
-
-- `ObjectStorageGateway` 接口定义在 `domain.gateway` 包，方法集：
-  `store(InputStream, tenantKey, category, originalName) → StoredObject`、
-  `store(InputStream, tenantKey, category, subDirectory, fileName) → StoredObject`、`retrieve(storageKey) → InputStream`、
-  `delete(storageKey) → boolean`、`exists(storageKey) → boolean`、`getMetadata(storageKey) → Optional<StoredObject>`。
-- `StoredObject` 为 domain 值对象（`record`，不可变），字段：`storageKey`（不透明存储句柄，本地模式=绝对路径，MinIO 模式=对象键）、
-  `originalName`、`contentType`、`size`、`tenantKey`、`category`、`createdAt`。
-- `StorageCategory` 为 domain 枚举：`DOCUMENT("documents")` / `EXAM_ASSET("exam-assets")`，控制路径一级分类段。
-
-**实现（infrastructure 层）**：
-
-- `LocalObjectStorageGatewayImpl`：本地磁盘实现，`storageKey` = 绝对路径字符串（与 P5 之前 `Document.storagePath`
-  格式一致，向后兼容存量数据）。文档根目录与考试素材根目录分别可配（`knowledge.storage.path` /
-  `knowledge.storage.exam-asset-path`）。
-- `MinioObjectStorageGatewayImpl`：MinIO Java SDK 实现，对象键格式 `{tenantKey}/{category}/{yyyy}/{mm}/{uuid}.{ext}`
-  （exam-assets 变体 `{tenantKey}/exam-assets/{subDirectory}/{fileName}`）。`@PostConstruct` 执行 `MakeBucketIfNotExists`。
-- `StorageConfig`（`@Configuration`）通过 `@ConditionalOnProperty(name="knowledge.storage.backend")` 装配唯一 Bean：
-  `havingValue="local", matchIfMissing=true` → 本地实现；`havingValue="minio"` → MinIO 实现。默认 `local` 保持
-  `saas.enabled=false` 关闭态行为等价。
-
-**路径规约**：
-
-- MinIO 侧：`{tenantKey}/{category.pathSegment()}/{yyyy}/{mm}/{uuid}.{ext}`，租户隔离由路径前缀天然保证。
-- 本地侧：`{documentRoot}/{tenantKey}/{category}/{yyyy}/{mm}/{uuid}.{ext}` 或
-  `{examAssetRoot}/{tenantKey}/exam-assets/{documentKey}/{fileName}`。
-- `storageKey` 对调用方不透明——adapter/app 层不得解析或拼接 `storageKey` 内部结构，只通过 `ObjectStorageGateway` 端口操作。
-
-**COLA 合规**：
-
-- domain 层零 infra 依赖（`ObjectStorageGateway`/`StoredObject`/`StorageCategory` 均不引用 MinIO SDK 类型），符合红线 #7。
-- app 层通过构造器注入 `ObjectStorageGateway`（domain 端口），不感知 `StorageProperties` 等 infra 配置细节，符合红线 #8。
-- 仅 infra 层依赖 MinIO SDK（`io.minio:minio`），版本由根 `pom.xml` `<dependencyManagement>` 统一管理，符合红线 #11。
-
----
-
-## 8. 依赖注入
-
-- 所有 Spring Bean 一律构造器注入、面向接口，禁止字段 `@Autowired`。
-- 领域层保持纯净：**允许** Spring 刻板注解（如 DomainService 的 `@Service`），**禁止**依赖 infrastructure / app / adapter。
-
----
-
-## 9. 前端实时通信协议选择
-
-- 对于“服务端主动推送、进度刷新、任务状态回流”这类场景，**优先采用 SSE（Server-Sent Events）**，其适合一对多单向流式更新，兼容
-  HTTP 代理和浏览器原生 EventSource，便于与当前 `knowledge-web` 的 `SseEmitter` 方案对齐。
-- **WebSocket** 仅在明确需要**双向实时消息交互、低延迟命令回传、长连接双工通信**
-  时才选择，例如前端发起命令、服务端实时回放、客户端还需发送控制帧。其使用必须说明双向语义、心跳、断线重连和鉴权方案。
-- **前端轮询**作为兜底方案，仅用于不适合长连接、低频状态查询、兼容性受限或后端没有稳定连接管道的场景。轮询必须控制频率、设置退避策略，并在设计说明中注明为何不采用
-  SSE / WebSocket。
-- 对外接口与前端交互协议不应在各 Controller 自行“发明方案”；对于实时状态推送类需求，优先复用现有 SSE 入口，避免分散的轮询实现与重复连接。
-
----
-
-## 10. COLA 组件复用约定
-
-> 仅遵循其规范与对象约定；如需引入组件依赖须经确认，**不得改动 Spring Boot / Java 版本**
-> （版本基线见 [tech-stack.md](tech-stack.md)）。
-
-- 统一返回：`Response` / `SingleResponse<T>` / `MultiResponse<T>` / `PageResponse<T>`（`cola-component-dto`）。
-- 统一异常：`BizException`（业务）/ `SysException`（系统），禁止裸抛 `RuntimeException`
-  （异常细则见 [coding-guideline.md](coding-guideline.md) §八）。
-- 扩展点：多分支业务差异用 `ExtensionPointI` + 业务身份（bizId）替代 if-else（`cola-component-extension`）。
-- 状态机：文档状态等流转可用 `cola-component-statemachine` 显式建模。
+| 争议 | 现状 | 建议处理时机 |
+|---|---|---|
+| app 层是否需要 `XxxServiceI` 接口 | 37 个应用服务直接以类暴露，`service.impl` 目录 0 个 | 出现第二实现 / 需 mock 编排边界 / 对外二方复用时再抽（AGENTS.md D4 已列为 SHOULD） |
+| 值对象落地 | 识别标准已定（无 ID、按值比较、不可变）；实例现存 **2 个**（`AffinityFamilyDomainService` 内嵌 `record`，见 §0 快照），`domain.gedcom` 的 `GedcomData` / `GedcomFamily` / `GedcomIndividual` 语义上是值对象但未在类注释标注 | 新概念落地时在类注释标注「值对象」；gedcom 三类的标注随该模块改动补，不单独开提交（见整改清单 G15） |
+| 领域事件的订阅方落在哪一层 | `FamilyWebSocketBroadcaster` 在 **web** 侧以 `@EventListener` 直接订阅 `domain.event.*`（[FamilyWebSocketBroadcaster.java:22-42](../family-tree-web/src/main/java/com/mouhin/family/tree/web/websocket/FamilyWebSocketBroadcaster.java#L22-L42)）。方向上不构成反向编译依赖（web 经 application 传递依赖 domain），监听器内也无数据库写操作，故暂不违规；争议在于"事件 → 前端契约"的映射是否该由 web 直接消费领域事件 | 若第二个订阅方（站内信、审计）出现，再统一改为 app 层事件分发 + web 侧纯推送适配 |

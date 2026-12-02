@@ -1,0 +1,39 @@
+id: EX-20261202-003
+title: "集成测试类使用字段 @Autowired 注入，未改为构造器注入"
+affected_rule: "AGENTS.md 红线 #1 / D10 / 附录 A「依赖注入」行"
+scope: >-
+  family-tree-web → com.mouhin.family.tree.web.integration 下 8 个测试类
+  （2026-12-02 实测 8 个文件 / 30 处字段注解）：
+  OptimisticLockPersistenceTest、MenuMigrationAndPersistenceTest、
+  MysqlPersistenceIntegrationTest、CrossFamilyLinkProposalPersistenceTest、
+  NodeBindingMigrationTest、ForumImageReferenceIntegrationTest、
+  NodeAccountProvisionConcurrencyIntegrationTest、PrometheusEndpointIntegrationTest。
+  src/main 命中数为 0，红线 #1 对生产代码已完全生效。
+reason: >-
+  红线 #1 的作用域写明"生产代码禁止字段 @Autowired"。这些类是 SpringBootTest 集成测试，
+  需要容器装配 JdbcTemplate / Repository / Flyway / WebApplicationContext 等真实 Bean，
+  部分字段还搭配 @Qualifier 指定具体 Bean 名。字段注入在此处可读性更好、
+  且不影响可测试性目标的实现（测试类本身不需要被复用或手工 new），
+  故按包级一条登记而非逐类标注。
+alternative: >-
+  合规性等价措施：① 红线 #1 要防的风险是"生产 Bean 隐藏依赖、无法脱离容器构造"，
+  测试类不进入产物，风险不成立；② 单元测试（非容器）仍一律构造器注入 + Mockito，
+  不引用本例外；③ 命中面受控，可用
+  grep -rln --include='*.java' '@Autowired' family-tree-*/src/main
+  验证生产侧保持 0，用
+  grep -rln --include='*.java' '@Autowired' family-tree-*/src/test | wc -l
+  跟踪测试侧是否只在该 integration 包内增长（2026-12-02 基线 8）。
+risk: >-
+  最坏情况：后续新增测试把字段 @Autowired 扩散到 integration 包之外，
+  使"例外只覆盖存量形态"的边界失效。可检测性高——上述命令按文件数即趋势，
+  且 code-review-checklist 的构造器注入项要求评审确认新增测试文件的注入方式。
+rollback: >-
+  无需依赖变更：把字段改为 final + 构造器注入（或 Lombok
+  @RequiredArgsConstructor(onConstructor_ = @Autowired) 的替代写法）即可；
+  需要 Bean 名时改用 @Qualifier 在构造参数上声明。测试侧收敛到 0 后把本记录
+  status 改为 revoked；若某测试确实依赖字段注入语义（如 @SpyBean 组合），改为单类 Javadoc 例外。
+created: 2026-12-02
+expiry: 2027-06-30
+reviewer: ""                   # 待负责人签字：本次为文档修订批次代拟，未获口头批准前不算 approved
+status: draft
+review_issue: ""

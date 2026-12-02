@@ -1,0 +1,30 @@
+id: EX-20261202-001
+title: "infrastructure.converter 整包沿用手写 final 转换器，未使用 MapStruct"
+affected_rule: "AGENTS.md 红线 #12 / D5 / 附录 A「层间转换」行"
+scope: >-
+  family-tree-infrastructure → com.mouhin.family.tree.infrastructure.converter
+  （2026-12-02 实测 34 个类，覆盖全部 DO ⇄ 领域对象转换；无 XML mapper，无 MapStruct）
+reason: >-
+  本仓库从未引入 MapStruct：根 pom.xml 的 <properties> / <dependencyManagement> 无该依赖，
+  也没有 annotation processor 配置。红线要求"新代码优先 MapStruct"在此处无法直接执行——
+  凭空写 @Mapper interface + Mappers.getMapper 会编译失败。
+  存量 34 个手写转换器形态一致（final 工具类 + toDomain / toDO / toDomainList 静态方法），
+  逐类加 Javadoc 例外声明属无意义 churn，故按包级一条记录登记。
+alternative: >-
+  合规性等价措施：① 转换只发生在层边界（DO 不出 infrastructure，Entity 不出 domain），
+  由 D7 转换链与代码生成检查清单 #22 约束；② 转换器不得散落到 domain / app / web，
+  新增转换器仍集中在同一包，可用
+  ls family-tree-infrastructure/src/main/java/com/mouhin/family/tree/infrastructure/converter | wc -l
+  机判计数是否只在预期位置增长；③ 转换器为无状态纯函数，已由仓储层单测覆盖字段映射。
+risk: >-
+  最坏情况：新增字段时漏改映射，出现"库里存了、领域对象读到 null"的静默数据丢失。
+  影响范围为单表单方向；可检测性中等——依赖 DO ⇄ Entity 往返断言，缺字段不会编译报错。
+rollback: >-
+  引入 MapStruct 属依赖变更，须走 AGENTS.md Part F 提案（新增依赖 + processor 配置 + 版本变量）。
+  落地路径：先按新代码试点迁移 1 个转换器并通过全量单测，再按包批量替换，
+  替换完成后把本记录 status 改为 revoked 并在同一提交内删除对应 Javadoc 例外说明。
+created: 2026-12-02
+expiry: 2027-06-30
+reviewer: ""                   # 待负责人签字：本次为文档修订批次代拟，未获口头批准前不算 approved
+status: draft
+review_issue: ""
