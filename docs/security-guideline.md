@@ -133,7 +133,7 @@
 
 **PII 脱敏**：`DesensitizeUtils.maskPhone`（:47）/ `maskEmail`（:64）/ 通用 `mask(prefixKeep, suffixKeep)`，
 含同名测试类。**日志与响应都不得回显口令、令牌、密钥、完整手机号**（红线 #5）；
-`AliyunSmsGateway.java:95` 即按 `maskPhone(phone)` 记录。
+`AliyunSmsGatewayImpl.java:95` 即按 `maskPhone(phone)` 记录。
 
 **对外错误信息面**：[GlobalExceptionHandler.java](../family-tree-web/src/main/java/com/mouhin/family/tree/web/config/GlobalExceptionHandler.java)
 把 `BusinessException → e.getHttpStatus()`（:28-31）、`IllegalArgumentException → 400`（:40-43）、
@@ -191,14 +191,14 @@
 
 | # | 缺口 | 实测 | 违反 |
 |---|---|---|---|
-| 1 | 弱类型返回值 | `grep -rn "Result<Map" .../web/controller \| wc -l` = **31 处 / 16 个 controller**（其中 **29 个是 public 端点签名**：28 个 `Result<Map<…>>` + 1 个 `Result<PageResult<Map<String, Object>>>`，另 1 处 `AuthController:211` 是私有辅助方法、1 处是局部变量行）；`Map<String, Object>` 字面量 **controller 目录 60 处 / main 全量 67 处**（`AuthController` 12、`VersionControlController` 10、`TimelineController` 5、`RelationPathController` 5…）。收敛进度以 [整改清单 G06](agents-md-gap-remediation.md) 的命令为准 | 红线 #17 |
+| 1 | 弱类型返回值 | 2026-12-02 基线：`grep -rn "Result<Map" .../web/controller \| wc -l` = **31 处 / 16 个 controller**（其中 **29 个是 public 端点签名**：28 个 `Result<Map<…>>` + 1 个 `Result<PageResult<Map<String, Object>>>`，另 1 处 `AuthController:211` 是私有辅助方法、1 处是局部变量行）；`Map<String, Object>` 字面量 **controller 目录 60 处 / main 全量 67 处**（`AuthController` 12、`VersionControlController` 10、`TimelineController` 5、`RelationPathController` 5…）。**2026-12-04 随 G06 首批（版本控制 7 端点）+ 第二批（创建类 7 端点）复跑**：**17 行 / 10 个 controller**，端点签名余 **15** 个；`Map<String, Object>` **controller 目录 36 处 / main 全量 40 处**（`VersionControlController` 10 → 0、`FamilyNodeController` / `FamilyController` / `EventController` / `AnniversaryController` / `FamilyRelationController` 各 2 → 0，余 `AuthController` 12、`TimelineController` 5、`RelationPathController` 5、其余 7 个文件各 2）。**同日随第三批（上传 / 计数 / 查询 9 端点 + 3 处局部变量）复跑**：**7 行 / 1 个 controller**（全为 `AuthController`，其中 6 个是端点签名、1 行是私有 `establishLoginSession`:211），端点签名余 **6** 个；`Map<String, Object>` **controller 目录 12 处 / main 全量 16 处**（`TimelineController` 5 → 0、`RelationPathController` 5 → 0、其余文件归零，余 `AuthController` 12 + websocket 3 + domain 1）。**同日随末批（`AuthController` 登录态 6 端点 + 私有 `establishLoginSession`:211）复跑**：**`Result<Map` 0 行 / 0 个 controller**，端点签名余 **0** 个（`web/controller` 目录红线 #17 归零）；`Map<String, Object>` **controller 目录 0 处 / main 全量 4 处**（websocket 3 + domain 1，即 G06 处置动作 ④⑤ 的残余）。该批用 `@JsonProperty("isSystemAdmin")` 保住原 wire 键（红线 #7 的「在映射层处理」），并由 `AuthResponseWireKeyTest` 断言序列化结果含 `isSystemAdmin` 且无 `systemAdmin`，属登录态契约的回归护栏。收敛进度以 [整改清单 G06](agents-md-gap-remediation.md) 的命令为准 | 红线 #17 |
 | 2 | WS 允许源仍为通配 | `WebSocketConfig.java:34-35` `setAllowedOriginPatterns("*")`（同源判定由 §10 握手拦截器兜住，属双层中薄的那层） | 收紧属安全配置变更 |
-| 3 | 日志模式外发明文验证码 | `LoggingSmsGateway.java:26-28` 在 `aliyun.sms.enabled=false` 时把 `code` 打进 INFO | 红线 #5 |
-| 3a | ↳ 连带风险 | `AliyunSmsGateway.java:33` 是 `@ConditionalOnProperty(...="true")`：该开关一旦被环境覆盖回落，投递**静默退化为日志模式**（用户收不到短信、码却进了日志）。判定看配置下发值 + 是否真实收到，不得凭"没报错" | 配置生效链 |
+| 3 | ~~日志模式外发明文验证码~~ **已修（2026-12-04）** | `LoggingSmsGatewayImpl`（整改前类名 `LoggingSmsGateway`，2026-12-04 随 G20 改名）原在 `aliyun.sms.enabled=false` 时把 `code` 打进 INFO；现改为 `codeLength=` + 掩码手机号，原文不落日志（取码改读 Redis 键 `sms:code:<场景>:<手机号>`），并由 `LoggingSmsGatewayImplTest` 断言 | 红线 #5（已闭环，见 [整改清单 G25](agents-md-gap-remediation.md)） |
+| 3a | ↳ 连带风险 | `AliyunSmsGatewayImpl.java:33` 是 `@ConditionalOnProperty(...="true")`：该开关一旦被环境覆盖回落，投递**静默退化为日志模式**（用户收不到短信，且日志只剩 `codeLength` 无从取码）。判定看配置下发值 + 是否真实收到，不得凭"没报错" | 配置生效链 |
 | 4 | 无 HTTPS / `Secure` cookie | 现网入口为明文 HTTP + `ecs` profile（§11） | 待 443 与备案（#365） |
 | 5 | 内联样式 CSP | `style-src 'unsafe-inline'`（§7） | 收紧属前端改造 |
 
-> 第 3 条不构成现网泄漏（生产 `aliyun.sms.enabled=true` 已实证），登记的理由是"回落路径缺乏护栏"。
+> 第 3 条不构成现网泄漏（生产 `aliyun.sms.enabled=true` 已实证），登记的理由是"回落路径缺乏护栏"；**2026-12-04 该条已随整改清单 G25 闭环**——日志模式不再落验证码原文，本表保留划线条目以留痕。
 
 ## 13. 高风险改动确认
 
@@ -225,13 +225,17 @@
 grep -n "PUBLIC_API_PATHS" -A6 family-tree-web/src/main/java/com/mouhin/family/tree/web/config/WebMvcConfig.java
 # CSRF 豁免是否仍是精确 equals（出现 startsWith 即为前缀绕过风险）
 sed -n '70,90p' family-tree-web/src/main/java/com/mouhin/family/tree/web/filter/CsrfFilter.java
-# 弱类型返回值收敛进度（基线：Result<Map 31 处 / 涉及 16 个 controller，其中 29 处为 public 端点签名；Map<String, Object> 本目录 60 处、main 全量 67 处）
+# 弱类型返回值收敛进度（2026-12-02 基线：Result<Map 31 处 / 涉及 16 个 controller，其中 29 处为 public 端点签名；Map<String, Object> 本目录 60 处、main 全量 67 处）
+# 2026-12-04 随台账 G06 首批复跑：24 行 / 15 个 controller（端点签名余 22）；本目录 50 处、main 全量 54 处
+# 同日随 G06 第二批复跑：17 行 / 10 个 controller（端点签名余 15）；本目录 36 处、main 全量 40 处
+# 同日随 G06 第三批复跑：7 行 / 1 个 controller（端点签名余 6，全在 AuthController）；本目录 12 处、main 全量 16 处
+# 同日随 G06 末批（AuthController 登录态 6 端点 + 私有 establishLoginSession:211）复跑：**0 行 / 0 个 controller**；本目录 **0 处**、main 全量 **4 处**（websocket 3 + domain 1）
 # 注意 controller 根目录还有 BaseController / MenuController，glob 用目录递归而非 */*.java
 grep -rn "Result<Map" family-tree-web/src/main/java/com/mouhin/family/tree/web/controller | wc -l
 grep -rn "Map<String, Object>" family-tree-web/src/main/java/com/mouhin/family/tree/web/controller | wc -l
 # 口令形态：BCrypt 必须存在，MD5 只允许出现在 legacy 兼容路径
 grep -rn "BCrypt\|md5Hex\|LEGACY_MD5" family-tree-application/src/main/java | head
-# 明文口令 / 验证码日志泄漏（第 3 条缺口是否扩大；基线 16 行，唯一真实泄漏为 LoggingSmsGateway:27）
+# 明文口令 / 验证码日志泄漏（第 3 条缺口是否扩大；基线 16 行 → 2026-12-04 修掉 G25 后 **15 行**，已无真实凭证泄漏）
 grep -rn "log.*code=\|password" family-tree-*/src/main/java | grep -v "ErrorCode\|AreaCode"
 # WS 允许源（第 2 条缺口）
 grep -rn "setAllowedOrigin" family-tree-web/src/main/java

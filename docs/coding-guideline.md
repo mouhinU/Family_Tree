@@ -43,8 +43,8 @@
 - 端口与 Service 层：接口名不加修饰，实现类用 `Impl` 后缀。**两类端口后缀口径唯一**（AGENTS.md §0.3 / [ADR-003](architecture-decisions.md)）：
   - 数据库端口 `XxxRepository`（`domain.repository`）→ `XxxRepositoryImpl`（`infrastructure.persistence.repository`），正例：`FamilyNodeRepository` / [FamilyNodeRepositoryImpl.java](../family-tree-infrastructure/src/main/java/com/mouhin/family/tree/infrastructure/persistence/repository/FamilyNodeRepositoryImpl.java)；
   - 外部服务端口 `XxxGateway`（`domain.gateway`）→ `XxxGatewayImpl`，正例：`AiChatGateway` / `SpringAiChatGatewayImpl`（[SpringAiChatGatewayImpl.java:22](../family-tree-infrastructure/src/main/java/com/mouhin/family/tree/infrastructure/ai/SpringAiChatGatewayImpl.java#L22)）。
-  - **存量偏差（不批量改名）**：按配置开关注入的"生产 / 回落"成对实现有不带后缀的历史命名——`SmsGateway` 的 `AliyunSmsGateway`（:34）与 `LoggingSmsGateway`（:21）、`AiChatGateway` 的 `DisabledAiChatGateway`（:19）。新写**独立**网关实现仍按 `XxxGatewayImpl`。
-- app 层**无** `CmdExe` / `QryExe`（实测 0 个）：现状 37 个 `XxxApplicationService` 公开用例方法即事务单元（[architecture-decisions.md](architecture-decisions.md) §0 / ADR-005）；拆执行器属条件性升级，**不得**为凑分层新增，也不得为凑"接口 + impl"造空接口（`service.impl` 目录 0 个）。
+  - ~~**存量偏差（不批量改名）**：按配置开关注入的"生产 / 回落"成对实现有不带后缀的历史命名~~ **已整改（2026-12-04，见 [整改清单 G20](agents-md-gap-remediation.md)）**：`AliyunSmsGateway` → `AliyunSmsGatewayImpl`（:34）、`LoggingSmsGateway` → `LoggingSmsGatewayImpl`（:22）、`DisabledAiChatGateway` → `DisabledAiChatGatewayImpl`（:19）。当前 `family-tree-infrastructure/src/main` 的 4 个网关实现全部带 `Impl` 后缀（命中 0），"生产 / 回落"成对形态不再构成例外；新写网关实现一律 `XxxGatewayImpl`。
+- app 层**无** `CmdExe` / `QryExe`（实测 0 个）：现状 38 个 `XxxApplicationService`（2026-12-04 起，原 37 个）公开用例方法即事务单元（[architecture-decisions.md](architecture-decisions.md) §0 / ADR-005）；拆执行器属条件性升级，**不得**为凑分层新增，也不得为凑"接口 + impl"造空接口（`service.impl` 目录 0 个）。
 - 接口方法不加 `public abstract` 等修饰符，保持简洁。
 
 ### 1.5 各层方法命名
@@ -279,7 +279,7 @@ public class XxxApplicationService {
 - 异常日志把异常对象作为**最后一个参数**传入以保留堆栈：`log.error("绑定节点失败, familyId={}, nodeId={}", familyId, nodeId, e)`（勿
   `+ e.getMessage()` 而丢栈）。
 - **禁止记录敏感信息**（口令、令牌、验证码、完整手机号），安全日志约束见
-  [security-guideline.md](security-guideline.md) §7（`AliyunSmsGateway.java:95` 即按 `maskPhone(phone)` 记录）。
+  [security-guideline.md](security-guideline.md) §7（`AliyunSmsGatewayImpl.java:95` 即按 `maskPhone(phone)` 记录）。
 
 ---
 

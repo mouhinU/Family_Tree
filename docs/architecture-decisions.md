@@ -16,8 +16,8 @@
 | 持久化端口 / 实现 | `domain.repository` 30 个接口 / `infrastructure.persistence.repository` 30 个实现 | `ls` 两侧目录 |
 | 外部服务端口 | `domain.gateway` 2 个：`AiChatGateway`、`SmsGateway` | [domain/gateway](../family-tree-domain/src/main/java/com/mouhin/family/tree/domain/gateway) |
 | 领域服务带 Spring 装配注解 | 15 个（全部在 `domain.service`） | `grep -rln -E '@(Service\|Component)' family-tree-domain/src/main \| wc -l` |
-| `@Transactional` 落点 | app 115 处（其中 92 处显式 `rollbackFor`）；domain / infrastructure / common 各 **0**；web 唯一命中是 Javadoc 文本 [EndpointAccessAspect.java:30](../family-tree-web/src/main/java/com/mouhin/family/tree/web/security/EndpointAccessAspect.java#L30) | `grep -rc '@Transactional' family-tree-*/src/main` |
-| 用例服务 | `application.service` 37 个 `XxxApplicationService`；`CmdExe` / `QryExe` 目录 **0 个** | `find family-tree-application/src/main -name '*ApplicationService*.java' \| wc -l` |
+| `@Transactional` 落点 | app **94 处**真实注解且**全部**显式 `rollbackFor`（2026-12-04 复跑，原 92 处见下）；domain / infrastructure / common 各 **0**；web 侧唯一命中是 Javadoc 文本 [EndpointAccessAspect.java:30](../family-tree-web/src/main/java/com/mouhin/family/tree/web/security/EndpointAccessAspect.java#L30)。⚠ 裸 `grep '@Transactional'` 会得 app 120 行 = 94 注解 + **26 行 `@TransactionalEventListener`**（子串假命中），复核须排除（2026-12-03 修正口径、2026-12-04 随 G11 / G30 复跑取值） | `grep -rn --include='*.java' '@Transactional' family-tree-*/src/main \| grep -v TransactionalEventListener \| grep -c 'family-tree-application'` → 94 |
+| 用例服务 | `application.service` **38 个** `XxxApplicationService`（2026-12-04 起，原 37 个；G11 新增 `NotificationApplicationService`）；`CmdExe` / `QryExe` 目录 **0 个** | `find family-tree-application/src/main -name '*ApplicationService*.java' \| wc -l` |
 | 审计列 | 迁移脚本 47 个 / 侧，`create_time` / `update_time` 命中 42 个文件；`gmt_create` / `creator` / `is_deleted` 命中 **0** | `grep -rl 'gmt_create' family-tree-web/src/main/resources/db/migration \| wc -l` |
 | 逻辑删除 | `@TableLogic` 命中 **0**、`deleted` 列 / 字段 **0**（删除为物理删除）；但 [application.yml:56-61](../family-tree-web/src/main/resources/application.yml#L56-L61) 的 `mybatis-plus.global-config.db-config.logic-delete-field: deleted` **已配置**，当前因无同名字段而惰性 | `grep -rn 'TableLogic' family-tree-*/src/main`；`grep -rniE '\b(deleted\|is_deleted)\b' family-tree-web/src/main/resources/db/migration/mysql` |
 | 实时通道 | WebSocket 1 条（`/ws/family`）；SSE（`SseEmitter`）命中 **0** | `grep -rln 'SseEmitter' family-tree-*/src/main` |
@@ -66,8 +66,8 @@
 
 - **状态**：已采纳
 - **决策**：一个公开用例方法 = 一个事务单元，`@Transactional` 落在此处；写事务须显式 `rollbackFor`。不引入 `CmdExe` / `QryExe` 执行器（目录 0 个），app Service 方法自身承担编排。
-- **依据**：app 层 115 处 `@Transactional` / 37 个应用服务；domain、infrastructure、common 三层为 0，说明事务边界事实上已经收敛在 app。
-- **残余（未闭环，须后续处理）**：115 处中 **23 处未显式写 `rollbackFor`**（只读用例可豁免，但需逐条核对；属代码改动，本批次未动）。`@Transactional` 在 `web` 的唯一命中是 Javadoc 说明文字，非注解。
+- **依据**：app 层 **94 处** `@Transactional` / 38 个应用服务（2026-12-04 复跑；原记 92 处 / 37 个）；domain、infrastructure、common 三层为 0，说明事务边界事实上已经收敛在 app。（2026-12-03 复核修正：原文「115 处」是裸 `grep '@Transactional'` 的子串命中，含 23 行 `@TransactionalEventListener`；排除后为 92。）
+- **残余（2026-12-03 复核后清零）**：原记「115 处中 **23 处未显式写 `rollbackFor`**」（2026-12-04 该两组裸值随 G30 / G11 变为 120 行含 26 个监听器、真实注解 94，`rollbackFor` 仍全覆盖）经逐条复跑为**假缺陷**——那 23 处全是 `@TransactionalEventListener` 被子串误匹配，真实 92 处注解**全部**带显式 `rollbackFor`（`grep -rn '@Transactional' family-tree-application/src/main | grep -v TransactionalEventListener | grep -c rollbackFor` = 92）。`@Transactional` 在 `web` 的唯一命中是 Javadoc 说明文字，非注解。本 ADR 无待闭环代码项。
 - **长耗时外部调用**：含 LLM / 短信 / 外部 HTTP 的用例不得置于数据库事务内（红线 #14 / D8）。本仓库 AI 对话与短信发送属该形态，实现上已置于事务外；新增同类用例须在 PR 说明处理方式。
 - **升级触发条件**：单个用例方法 >8 个协作者，或出现分支化用例（同一入口按类型走完全不同流程）时，才为该方法拆执行器；不得为不存在的第二形态先造一层。
 - **监听器**：`application.listener` 内的写操作必须自行声明事务传播，不得隐式依赖外层事务（D8）。
@@ -118,6 +118,6 @@ family-tree-web ──▶ family-tree-application ──▶ family-tree-domain �
 
 | 争议 | 现状 | 建议处理时机 |
 |---|---|---|
-| app 层是否需要 `XxxServiceI` 接口 | 37 个应用服务直接以类暴露，`service.impl` 目录 0 个 | 出现第二实现 / 需 mock 编排边界 / 对外二方复用时再抽（AGENTS.md D4 已列为 SHOULD） |
+| app 层是否需要 `XxxServiceI` 接口 | 38 个应用服务直接以类暴露，`service.impl` 目录 0 个 | 出现第二实现 / 需 mock 编排边界 / 对外二方复用时再抽（AGENTS.md D4 已列为 SHOULD） |
 | 值对象落地 | 识别标准已定（无 ID、按值比较、不可变）；实例现存 **2 个**（`AffinityFamilyDomainService` 内嵌 `record`，见 §0 快照），`domain.gedcom` 的 `GedcomData` / `GedcomFamily` / `GedcomIndividual` 语义上是值对象但未在类注释标注 | 新概念落地时在类注释标注「值对象」；gedcom 三类的标注随该模块改动补，不单独开提交（见整改清单 G15） |
 | 领域事件的订阅方落在哪一层 | `FamilyWebSocketBroadcaster` 在 **web** 侧以 `@EventListener` 直接订阅 `domain.event.*`（[FamilyWebSocketBroadcaster.java:22-42](../family-tree-web/src/main/java/com/mouhin/family/tree/web/websocket/FamilyWebSocketBroadcaster.java#L22-L42)）。方向上不构成反向编译依赖（web 经 application 传递依赖 domain），监听器内也无数据库写操作，故暂不违规；争议在于"事件 → 前端契约"的映射是否该由 web 直接消费领域事件 | 若第二个订阅方（站内信、审计）出现，再统一改为 app 层事件分发 + web 侧纯推送适配 |

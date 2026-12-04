@@ -34,6 +34,6 @@ rollback: >-
   status 改为 revoked；若某测试确实依赖字段注入语义（如 @SpyBean 组合），改为单类 Javadoc 例外。
 created: 2026-12-02
 expiry: 2027-06-30
-reviewer: ""                   # 待负责人签字：本次为文档修订批次代拟，未获口头批准前不算 approved
-status: draft
+reviewer: "莫道 / 审批人 / 2026-12-04"   # 三条 EX 经规范负责人于 2026-12-04 统一签字批准
+status: approved
 review_issue: ""

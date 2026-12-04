@@ -29,6 +29,6 @@ rollback: >-
   （例如为子系统集成取非当前类的 name），改为单类 Javadoc 例外并从本条 scope 中扣除计数。
 created: 2026-12-02
 expiry: 2027-06-30
-reviewer: ""                   # 待负责人签字：本次为文档修订批次代拟，未获口头批准前不算 approved
-status: draft
+reviewer: "莫道 / 审批人 / 2026-12-04"   # 三条 EX 经规范负责人于 2026-12-04 统一签字批准
+status: approved
 review_issue: ""

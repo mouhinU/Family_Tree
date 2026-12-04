@@ -25,6 +25,6 @@ rollback: >-
   替换完成后把本记录 status 改为 revoked 并在同一提交内删除对应 Javadoc 例外说明。
 created: 2026-12-02
 expiry: 2027-06-30
-reviewer: ""                   # 待负责人签字：本次为文档修订批次代拟，未获口头批准前不算 approved
-status: draft
+reviewer: "莫道 / 审批人 / 2026-12-04"   # 三条 EX 经规范负责人于 2026-12-04 统一签字批准
+status: approved
 review_issue: ""

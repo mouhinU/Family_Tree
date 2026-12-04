@@ -4,6 +4,8 @@
 > **合并原则**：取来源规范的共同要求为基线；冲突处择一并记录理由（见附录 A）。原模板的"项目信息一律泛化"仅适用于把本规范移植到其他仓库之前；本仓库已按 §0.1 填入实际值，**§0.1 与 §0.3 是本规范生效的前提**，占位符未填或分册缺失即视为规范未落地。
 > **基线**：《Java 开发手册》v1.5.0（华山版）。
 > **所有 AI 生成的代码必须严格遵循本规范。**
+> **文档定位**：本文件是 **Family Tree 仓库的项目真源规范**，标题沿用通用模板名不代表可泛化执行；凡项目事实以 §0.1 / §0.3 与本仓库 `pom.xml`、磁盘目录为准，附录 A 的 BW / FT / KR 仅说明历史取值来源。
+
 ---
 
 ## 0. 项目配置
@@ -17,9 +19,10 @@
 | 架构基线 | COLA 五层（adapter / app / client / domain / infrastructure），物理落点见 §0.3 |
 | 包名前缀 | `com.mouhin.family.tree` |
 | 模块清单 | `family-tree-common`、`family-tree-domain`、`family-tree-infrastructure`、`family-tree-application`、`family-tree-web` |
-| 分册索引 | [docs/tech-stack.md](docs/tech-stack.md)、[docs/architecture-decisions.md](docs/architecture-decisions.md)、[docs/security-guideline.md](docs/security-guideline.md)、[docs/coding-guideline.md](docs/coding-guideline.md)、[docs/data-and-migration-guideline.md](docs/data-and-migration-guideline.md)、[docs/testing-guideline.md](docs/testing-guideline.md)、[docs/code-review-checklist.md](docs/code-review-checklist.md)、[docs/known-version-pitfalls.md](docs/known-version-pitfalls.md)、[docs/exceptions/](docs/exceptions) |
+| 分册索引 | [docs/tech-stack.md](docs/tech-stack.md)、[docs/architecture-decisions.md](docs/architecture-decisions.md)、[docs/security-guideline.md](docs/security-guideline.md)、[docs/coding-guideline.md](docs/coding-guideline.md)、[docs/data-and-migration-guideline.md](docs/data-and-migration-guideline.md)、[docs/testing-guideline.md](docs/testing-guideline.md)、[docs/code-review-checklist.md](docs/code-review-checklist.md)、[docs/known-version-pitfalls.md](docs/known-version-pitfalls.md)、[docs/exceptions/](docs/exceptions)、[docs/agents-md-gap-remediation.md](docs/agents-md-gap-remediation.md)（规范差异整改台账，G01~G31） |
 
 > 真源优先级：依赖版本以根 `pom.xml` 的 `<properties>` 为准；模块与包结构以磁盘目录为准；分册内容与二者冲突时，**分册为错**，按 §2 路由表回报修订而非迁就分册。
+> **计数取证日期**：本文件正文内嵌的项目事实计数分三组取证：① 存量规模类（顶版迁移 V47、`domain.repository` 30 个、`infrastructure.converter` 34 个、显式 `LoggerFactory` 68 文件、`@Value` 占位符 11 处）取证于 2026-12-02；② 覆盖率阈值按模块为 `family-tree-application` `0.7574` / `family-tree-domain` `0.4406` / `family-tree-infrastructure` `0.1167` / `family-tree-common` `0.0612`，仅 `family-tree-web` 继承根 pom 的 `0.00`，取证于 2026-12-04（2026-12-02 原记「阈值 `0.00`」系取证命令只查根 pom 所致，模块 pom 覆盖自 `c4c1a33` 起即存在，见 A11 / G2 与台账 G17）；实测覆盖率随整改上抬而阈值不动，2026-12-04 随台账 G26 第二批复跑为 common `0.0625` / domain `0.4545` / infrastructure `0.1610` / application `0.7842`，同日随台账 G14 参数项复跑为 common `0.0638` / domain `0.4606` / infrastructure `0.1617` / application `0.7832`，同日随台账 G06 首批（版本控制七个端点改 VO）复跑为 common `0.0638`（不变，原因见 A11 的"只读 POJO 中性"条）/ domain `0.4724` / infrastructure `0.1617` / application `0.7930`（口径与余量见 A11），同日随台账 G06 第二批（七个创建类端点改 VO，改动只落 `family-tree-web` 与 `common` 的只读 VO）复跑四模块数值**分毫未动**，同日随台账 G06 第三批（九个上传 / 计数 / 查询端点改 VO，`common` 再增 9 个只读 VO）复跑四模块数值**再次分毫未动**，同日随台账 G06 末批（`AuthController` 六个登录态端点改 VO，`common` 再增 5 个只读 VO、`family-tree-web` 新增 1 个序列化回归用例）复跑四模块数值**第三次分毫未动**（web 报告值 `1075/1848 → 1073/1832`）；③ 红线命中类（方法体 >50 行 **23 个**、单行 >120 字符 **12 文件 / 18 行**、弱类型返回值 **0 命中**、web 越层 import **2 文件 / 2 行**、domain 框架注解 0、domain 引 `common.dto` 1 文件、布尔 `is` 前缀 **0 处**、≥6 参业务方法 **0 个**）取证于 2026-12-03，其中布尔 `is` 前缀原为 2 处、2026-12-04 随台账 G07 整改归零；web 越层 import 原为 4 文件 / 9 行、2026-12-04 随台账 G11 整改后 `domain.repository` 直引归零，余 5 行全为 `domain.entity` 直引，其中 `VersionControlController` 的 3 行又随同日台账 G06 首批端点改造收口，现余 2 文件 / 2 行（`PhotoController`:11、`TimelineController`:9，后者行号随同日 G06 第三批新增 VO import 由 :8 下移）；弱类型返回值原为 32 命中 = 29 端点声明 + 3 局部变量、2026-12-04 随台账 G06 首批（`VersionControlController` 七个 `Result<Map<…>>` 端点改具名 VO）收敛为 25 命中 = 22 端点声明 + 3 局部变量，同日随 G06 第二批（`FamilyNodeController` / `FamilyController` 创建与邀请码刷新 / `FamilyRelationController` / `EventController` / `AnniversaryController` / `ForumController.postTopic` 七个端点改具名 VO）收敛为 18 命中 = 15 端点声明 + 3 局部变量，同日随 G06 第三批（`ForumController.uploadImage` / `AvatarController.upload` / `PrivateMessageController.countUnread` / `BiographyController.getBiography` / `InviteController.getInviteLink` / `AiController.status` / `DataExportController.exportData` / `RelationPathController.findPath` / `TimelineController.getTimeline` 九个端点改具名 VO，含三处方法内局部变量随之下架）收敛为 **6 命中 = 6 端点声明 + 0 局部变量**，余 6 个全在 `AuthController`；同日随 G06 末批（`AuthController.config` / `authStatus` / `register` / `login` / `loginBySms` / `me` 六个端点与私有 `establishLoginSession` 一并改具名 VO，登录态响应仅靠 `@JsonProperty("isSystemAdmin")` 保留原 wire 键）归零，Controller 层自此无红线 #17 命中；单行超长原为 14 文件 / 21 行、≥6 参业务方法原为 23 个，2026-12-04 随台账 G14 参数项整改（新增 `OperatorContextDTO` 复用与嵌套 `record`）分别收敛为 **13 文件 / 20 行** 与 **0 个**，13 文件 / 20 行又随同日 G06 末批删掉 `AuthController` 两处 `data.put("data…Enabled", …)` 超长行收为 **12 文件 / 18 行**，方法体 >50 行仍为 23 个。三组均与「清单校验方式」表同源同口径。任一处计数变更（含新增/删除模块文件）时，须同步 §0.1、正文出现处、机判表与整改台账四处，不得只改其一。
 
 ### 0.2 COLA 核心原则（按 §0.3 剖面解释）
 
@@ -41,7 +44,7 @@
 | `client` 契约层 | 独立 Maven 模块 | 无 `family-tree-client`，对外契约由 `family-tree-common` 的 `com.mouhin.family.tree.common.dto` / `enums` 承担 | 出现第二个消费方（独立服务、SDK、开放 API 网关）时抽模块 |
 | `adapter` 物理层 | 独立 Maven 模块 | 无 `family-tree-adapter`，由 `family-tree-web` 承担（controller / interceptor / filter / websocket） | 出现第二套接入协议（gRPC / 消息消费入口）时抽模块 |
 | 仓储端口命名 | 统一 `Gateway` / `GatewayImpl` | **数据库端口用 `Repository` / `RepositoryImpl`**（`domain.repository` + `infrastructure.repository`）；`Gateway` 只留给**外部服务**（如 `AiChatGateway`、短信） | 新代码沿用同表既有命名，不得同表两套并存 |
-| 事务边界 | `CmdExe` / `QryExe` 执行器 | app 层 `XxxApplicationService` 方法即事务单元，`@Transactional` 落在此处 | 单方法 >8 个协作者或出现分支化用例时拆执行器 |
+| 事务边界 | `CmdExe` / `QryExe` 执行器 | app 层 `XxxApplicationService` 方法即事务单元，`@Transactional` 落在此处（见 ADR-005） | 单方法 >8 个协作者或出现分支化用例时拆执行器 |
 | 审计字段 | 六字段（含 `gmt_create` / `creator` / `is_deleted`） | 存量表用 `create_time` / `update_time`，无 `creator` / `modifier` / `is_deleted`（见 C1 与附录 A） | 新表一律六字段；改存量表属破坏性迁移，需单独授权 |
 | 逻辑删除 | `is_deleted` + `@TableLogic` | 未启用全局逻辑删除 | 一旦启用，必须全局 `@TableLogic` 生效，禁止局部手写 `is_deleted = 0` 条件 |
 
@@ -59,14 +62,14 @@
 
 1. **构造器注入、面向接口**，生产代码禁止字段 `@Autowired`（测试类现状见 EX-20261202-003）。
 2. **禁止魔法值**；常量全大写下划线，按功能归类维护。
-3. **4 空格缩进**，单行 ≤120 字符，UTF-8 + LF 换行。
-4. **方法体量**：方法名 ≤50 字符，方法体 ≤50 行，参数 ≤5；参数 >3 封装为 `Cmd` / `Query` / 参数对象；优先纯函数，副作用收敛到基础设施边界。
+3. **4 空格缩进**，单行 ≤120 **字符**（按 Unicode 码点计，非字节；中文 1 字符 = 3 字节，用 `grep -E '.{121,}'` 度量字节会虚高，机判命令见校验表），UTF-8 + LF 换行。
+4. **方法体量**：方法名 ≤50 字符，方法体 ≤50 行，参数 ≤5；参数 >3 封装为 `Cmd` / `Query` / 参数对象；优先纯函数，副作用收敛到基础设施边界。**计数口径**：`record` 声明头与领域事件 `of(...)` 静态工厂属数据载体，不计入"参数 ≤5"违规；`userId` / `username` / `ipAddress` 三元组统一收进 `common.dto.OperatorContextDTO`（web 侧组装），私有辅助结构用嵌套 `record`，不为凑后缀新建空壳类（见 A3 与台账 G14）。
 5. **日志统一 Lombok `@Slf4j` + 占位符 `{}`**；现存显式 `LoggerFactory` 已按 EX-20261202-002 登记，新写代码不再新增该形态。**严禁**在日志或响应中回显口令、令牌、密钥、完整手机号。
 6. **SQL 参数一律 `#{}`**，禁止把请求入参拼进 SQL；动态列名 / 排序须白名单校验后再拼，禁止裸 `${}`；**禁止 `SELECT *`**。分页 `LIMIT` / `OFFSET` 仅允许由服务端 `int` 计算值派生（见 C4），请求原文不得进入该拼接。
 7. **POJO 布尔属性不加 `is` 前缀**；数据库字段用 `is_`，在映射层处理。
-8. **线程资源必须通过线程池提供**，使用 `ThreadPoolExecutor` 显式构造并命名线程，禁止 `Executors` 工厂；自定义 `ThreadLocal` 必须在 `finally` 中 `remove()`。
+8. **线程资源必须通过线程池提供**，使用 `ThreadPoolExecutor` 显式构造并命名线程，禁止 `Executors` 工厂；自定义 `ThreadLocal` 必须在 `finally` 中 `remove()`。（2026-12-03 实测 `src/main` 两处均 0 命中，本条为**预防性红线**：一旦出现 `Executors.` 工厂或未 `remove()` 的 `ThreadLocal` 即命中。）
 9. **禁止在 `foreach` 中 `remove` / `add`**，使用 `Iterator` 或 Stream；并发场景加锁。
-10. **`switch` 必须有 `default`**，每个 `case` 必须以 `break` / `continue` / `return` 终止或注释说明 fall-through；`if` / `else` / `for` / `while` / `do` **必须使用大括号**。
+10. **`switch` 必须有 `default`**，每个 `case` 必须以 `break` / `continue` / `return` 终止或注释说明 fall-through；**Java 21 例外**：枚举 / 密封类型的**穷举式 `switch` 表达式**（`case X ->` 形式，编译器强制分支完备）不再要求补 `default`，强行添加属死分支；语句式 `switch` 与传统 `if` / `else` / `for` / `while` / `do` 仍**必须使用大括号**。
 11. **异常必须处理**，禁止空 `catch`；禁止在 `finally` 中使用 `return`。
 12. **DO 不越过基础设施层**；转换只在层边界发生，转换器统一放 `infrastructure.converter`（现存手写 `final` 转换器见 EX-20261202-001）。
 13. **domain 层保持纯净**：不依赖 app / web / infrastructure，不引用持久化与 Web 框架注解（`@Service` / `@Component` 装配例外，见 §0.2 与 ADR-004）；外部服务端口在 domain 声明 `Gateway`、实现在 infrastructure，数据库端口按 §0.3 用 `Repository` / `RepositoryImpl`。
@@ -92,6 +95,8 @@
 | 前端实时通信选型 | 红线 #15 + ADR-007（[docs/architecture-decisions.md](docs/architecture-decisions.md)） |
 | 命中已知版本问题（MyBatis-Plus 重载、H2 分页、多方言迁移） | [docs/known-version-pitfalls.md](docs/known-version-pitfalls.md) |
 | 编写 / 运行测试 | Part A11 + [docs/testing-guideline.md](docs/testing-guideline.md) |
+| 命名 / 格式 / 注释等通用规约细目 | **先查本文件 §1 红线与 Part A**；[docs/coding-guideline.md](docs/coding-guideline.md) 只补充本仓库特有形态（POJO Lombok 注解选择、类注释模板、常见反模式反例→正解），二者重叠处以本文件为准 |
+| 规范偏差、例外登记、整改进度查询 | 第 G1 节 + [docs/agents-md-gap-remediation.md](docs/agents-md-gap-remediation.md)（G01~G31 台账）+ [docs/exceptions/](docs/exceptions) |
 | 发布前自检 | 代码生成检查清单 + [docs/code-review-checklist.md](docs/code-review-checklist.md) |
 | 规范与代码 / pom 冲突 | 按 §0.1 真源优先级回报修订分册，不得静默按分册执行 |
 
@@ -196,8 +201,9 @@
   - 任何二目、三目运算符左右两边各一个空格。
   - 注释双斜线与注释内容之间有且仅有一个空格。
   - 方法参数逗号后必须加空格。
-- **单行字符数**不超过 120 个，超出换行时第二行缩进 4 个空格，运算符和点号与下文一起换行。
-- **单方法行数** ≤50 行（红线 #4，MUST；确需超出按 G1 登记而非 PR 口头说明）。当前无 Checkstyle 拦截（G2），靠评审与人肉自检。
+- **单行字符数**不超过 120 个（按字符而非字节，口径同红线 #3；2026-12-03 实测超标 14 文件 / 21 行，2026-12-04 随台账 G14 参数项整改复跑为 13 文件 / 20 行，同日随台账 G06 末批再收为 **12 文件 / 18 行**，命令见「清单校验方式」表），超出换行时第二行缩进 4 个空格，运算符和点号与下文一起换行。
+- **单方法行数** ≤50 行（红线 #4，MUST；确需超出按 G1 登记而非 PR 口头说明。2026-12-03 实测超标 23 个方法，2026-12-04 随参数项整改复跑仍 **23 个**，命令见「清单校验方式」表）。当前无 Checkstyle 拦截（见 G2 节），靠评审与人肉自检。
+- **参数个数** ≤5（红线 #4）：≥6 参声明中 `record` 头与领域事件 `of()` 静态工厂属数据载体、不计违规；**业务方法**须封装为 `Cmd` / `Query` / 参数对象（本仓库复用 `common.dto.OperatorContextDTO` 承接 `userId` / `username` / `ipAddress` 三元组）。2026-12-03 实测业务方法 23 个，2026-12-04 随台账 G14 参数项整改归零，命令见「清单校验方式」表。
 - 不同逻辑、不同语义的代码之间插入一个空行分隔，不要插入多个空行。
 - IDE 编码设置 UTF-8，换行符使用 Unix 格式（LF）。
 
@@ -279,8 +285,8 @@ private static final ThreadPoolExecutor FAMILY_ASYNC_EXECUTOR = new ThreadPoolEx
 
 ### A7 控制语句
 
-- `switch` 块内每个 `case` 必须以 `break` / `continue` / `return` 终止，或注释说明 fall-through；必须有 `default` 且放在最后。
-- `switch` 变量为 `String` 且来自外部参数时，必须先做 `null` 判断。
+- `switch` 块内每个 `case` 必须以 `break` / `continue` / `return` 终止，或注释说明 fall-through；语句式 `switch` 必须有 `default` 且放在最后。**穷举式 `switch` 表达式**（枚举 / 密封类型，配合 `case X ->`）由编译器保证分支完备，**不要求** `default`（见红线 #10 的 Java 21 例外），再补一个 `default` 属死分支。
+- `switch` 变量为 `String` 且来自外部参数时，必须先做 `null` 判断（`String` 无穷举完备性，`null` 会直接落空）。
 - `if` / `else` / `for` / `while` / `do` 语句中必须使用大括号。
 - 高并发场景避免"等于"判断作为中断条件，使用区间判断。
 - 表达异常分支时少用 `if-else`，超过 3 层的 `if-else` 使用卫语句、策略模式或状态模式。
@@ -366,7 +372,10 @@ private static final Logger logger = LoggerFactory.getLogger(XxxService.class);
 - 测试用例之间不互相调用，不依赖执行顺序。
 - 测试粒度至多是类级别，一般是方法级别。
 - 测试代码写在 `src/test/java` 目录下。
-- 覆盖率目标：语句覆盖 70%、核心模块（鉴权 / 亲族解析 / 迁移）100%。**该目标是趋势值，不等于门禁已生效**：当前 `jacoco.minimum.line-coverage` 仍为 `0.00`（无阻断），按 G2 的阶梯（0.00 → 0.40 → 0.55 → 0.70）逐步抬升；抬阈值属构建配置变更，需单独提交，不得在功能 PR 里顺手改。详见 [docs/testing-guideline.md](docs/testing-guideline.md)。
+- 覆盖率目标：语句覆盖 70%、核心模块（鉴权 / 亲族解析 / 迁移）100%。**覆盖率门禁已是硬门禁，但只覆盖四个模块**：`coverage-check` 执行绑定在 `verify` 阶段（根 [pom.xml](pom.xml)），阈值由模块 pom 覆盖，2026-12-04 实测为 `family-tree-application` `0.7574` / `family-tree-domain` `0.4406` / `family-tree-infrastructure` `0.1167` / `family-tree-common` `0.0612`，`family-tree-web` 无覆盖项仍为根 pom 的 `0.00`（只报告）。
+- **零余量棘轮的实际后果（写代码前必读）**：四个阈值取自门禁设立当次（2026-12-02）的实测行覆盖率，此后阈值只随单独提交上抬，故当前实测略高于阈值——2026-12-04 台账 G26 第二批后为 common `46/736 = 0.0625`（阈值 `0.0612`，余量 +0.0013）、domain `918/2020 = 0.4545`（+0.0139）、application `4111/5242 = 0.7842`（+0.0268）、infrastructure `393/2441 = 0.1610`（+0.0443）；同日台账 G14 参数项后为 common `47/737 = 0.0638`（+0.0026）、domain `930/2019 = 0.4606`（+0.0200）、application `4136/5281 = 0.7832`（+0.0258）、infrastructure `395/2443 = 0.1617`（+0.0450）；同日台账 G06 首批后为 common `47/737 = 0.0638`（+0.0026，**未变动**，原因见下条「只读 POJO 与 record 中性」）、domain `950/2011 = 0.4724`（+0.0318）、application `4194/5289 = 0.7930`（+0.0356）、infrastructure `395/2443 = 0.1617`（+0.0450）；同日台账 G06 第二批只在 `family-tree-web` 换返回类型、在 `common` 增 5 个只读 VO，四个门禁模块数值未动（web 报告值 `1086/1886 → 1084/1872`）；同日台账 G06 第三批同样只换返回类型、在 `common` 增 9 个只读 VO，四个门禁模块数值仍**分毫未动**（web `1084/1872 → 1075/1848`，删掉的 `Map` 组装行多于新增的 VO 构造行）；同日台账 G06 末批把 `AuthController` 六个登录态端点与私有 `establishLoginSession` 改具名 VO（`common` 再增 5 个只读 VO，web 新增 1 个 2 例的序列化回归），四个门禁模块数值**第三次分毫未动**（web `1075/1848 → 1073/1832`，删掉的 `data.put` 行多于新增断言行）——删掉无测试的弱类型死代码会**同时缩小分母并抬高比率**。**实测值可升可降**：G14 那批纯封装把 application 的分母推高 39 行、分子只增 25 行，比率反而回落 `0.7842 → 0.7832`——仍过阈，但说明**余量会被"无新测试的改动"直接吃掉**。**余量以最紧的 common 为准，不得当成可用预算**：在 common / domain / application 中新增未被测试覆盖的行会直接吃掉余量并让 `./mvnw verify` 失败，删除被覆盖的行同样失败。改这三个模块的代码须配套单测，或按 Part F 单独提交阈值调整；不得在功能 PR 里顺手改阈值。
+- **只读 POJO 与 `record` 对覆盖率中性（2026-12-04 实测）**：`final` 字段 + 类级 `@Getter`（无 setter）的响应侧 DTO/VO，以及无行为的嵌套 `record`，在 `family-tree-common/target/site/jacoco/jacoco.csv` 中**根本不成行**——实测 G06 首批新增 7 个这类 VO 后 common 仍是 `47/737`，第二批再增 5 个（`NodeCreateVO` / `FamilyCreateVO` / `RelationCreateVO` / `CreatedIdVO` / `InviteCodeVO`）后仍 `47/737`，第三批增 9 个（`UploadResultVO` / `UnreadCountVO` / `BiographyVO` / `InviteLinkVO` / `AiStatusVO` / `DataExportVO` / `TimelineEventVO` / `RelationPathVO` / `RelationPathStepVO`）后**仍是 `47/737`**，末批增 5 个（`AuthConfigVO` / `AuthStatusVO` / `AuthRegisterVO` / `LoginSessionVO` / `CurrentUserVO`，后两者带 `@JsonProperty("isSystemAdmin")` 键名映射注解）后**依旧 `47/737`**——标注解不产生可执行行；`OperatorContextDTO` 与 `VersionControlDomainService.VersionDiff` 亦无 CSV 行。产生未覆盖行的是 **`@Getter` + `@Setter` 可变 POJO**（如 `OperationLogQuery`、`MyNodeBindDTO`，各计 1 行）与含逻辑的方法。故新增只读响应 VO 无需为覆盖率配套单测，但**新增可变态 POJO 仍须配套**；复核命令：`grep -c -E "VersionHistoryVO|SnapshotVO" family-tree-common/target/site/jacoco/jacoco.csv`（输出 0 即中性）。
+- 抬阈值属构建配置变更，需单独提交；G2 的 0.40 → 0.55 → 0.70 阶梯在 application / domain 两模块**已提前达成**，剩余缺口在 common（0.0612）与 web（无阈值）。详见 [docs/testing-guideline.md](docs/testing-guideline.md)。
 - 遵循 BCDE 原则：Border（边界值）、Correct（正确输入）、Design（结合设计）、Error（错误输入）。
 - 数据库相关测试使用程序插入数据，设定自动回滚机制。
 - 高风险变更需配套负向用例与回归对照。
@@ -487,7 +496,7 @@ private static final Logger logger = LoggerFactory.getLogger(XxxService.class);
 | common（公共模块） | `family-tree-common` | 通用工具、常量、枚举、异常基类，以及上行的契约对象（DTO / VO / `Result`）。 | 被所有层依赖 |
 
 - 上层依赖下层，禁止反向依赖与跨层调用。
-- `common` 同时承担"公共库"与"契约层"两个角色，因此 **domain 依赖 `common` 时只允许引用 `constant` / `enums` / `exception` / `util`，禁止引用 `common.dto`**（会把契约耦合反向带进领域层，现状 1 处违规见整改清单 G19）。
+- `common` 同时承担"公共库"与"契约层"两个角色，因此 **domain 依赖 `common` 时只允许引用 `constant` / `enums` / `exception` / `util`，禁止引用 `common.dto`**（会把契约耦合反向带进领域层，现状 1 处违规见 [docs/agents-md-gap-remediation.md](docs/agents-md-gap-remediation.md) 的 G19）。
 - 依赖方向的变更必须评审并沉淀到 [docs/architecture-decisions.md](docs/architecture-decisions.md)。
 
 ### D3 domain 层规范（融合 DDD 领域建模）
@@ -496,7 +505,7 @@ private static final Logger logger = LoggerFactory.getLogger(XxxService.class);
 
 - 不依赖 app / web / infrastructure；不引用持久化与 Web 框架注解（`@TableName`、`@TableField`、`@Select`、`@Mapper`、`@RestController`、`@Transactional` 等），不引用 DO。
 - **装配注解例外**：领域服务允许 `@Service` / `@Component`（纯内存计算不触碰基础设施，容器装配不构成架构耦合，见 ADR-004）；实体、值对象、端口接口**不得**加任何 Spring 注解。
-- 允许依赖 `family-tree-common` 的 `constant` / `enums` / `exception` / `util`，**禁止**依赖 `common.dto`（见 D2 与 G19）。
+- 允许依赖 `family-tree-common` 的 `constant` / `enums` / `exception` / `util`，**禁止**依赖 `common.dto`（见 D2 与 [docs/agents-md-gap-remediation.md](docs/agents-md-gap-remediation.md) 的 G19）。
 - 端口接口分两类，定义在对应包，参数和返回值均为领域对象，严禁出现 DO 或 DTO：
   - 持久化端口 `XxxRepository` 在 `domain.repository`（本仓库 30 个），实现 `XxxRepositoryImpl` 在 `infrastructure.persistence.repository`；
   - 外部服务端口 `XxxGateway` 在 `domain.gateway`（本仓库 `AiChatGateway`、`SmsGateway`），实现 `XxxGatewayImpl` 在 `infrastructure.ai` / `infrastructure.sms`。
@@ -512,7 +521,7 @@ private static final Logger logger = LoggerFactory.getLogger(XxxService.class);
 **值对象**：
 
 - 不可变：`final` 类 + `final` 属性 + 无 setter；以业务概念命名（如 `LunarDate`、`RelationPath`）。
-- **不强制 `ValueObject` 后缀**（本仓库无独立值对象文件，仅 `domain.service.AffinityFamilyDomainService` 内嵌 2 个 `record` 形态值对象；为凑后缀而造类属反向动机，见整改清单 G15）；识别标准是"无 ID、按值比较、不可变"，而非名字。
+- **不强制 `ValueObject` 后缀**（本仓库无独立值对象文件，仅 `domain.service.AffinityFamilyDomainService` 内嵌 2 个 `record` 形态值对象；为凑后缀而造类属反向动机，见 [docs/agents-md-gap-remediation.md](docs/agents-md-gap-remediation.md) 的 G15）；识别标准是"无 ID、按值比较、不可变"，而非名字。
 - 出现第一个真正需要不可变语义的概念时再落地，并在类注释中标注"值对象"。
 
 **领域服务**：
@@ -535,7 +544,7 @@ private static final Logger logger = LoggerFactory.getLogger(XxxService.class);
 
 ### D4 app 层规范（用例编排与事务）
 
-- Service 只做分发与编排，业务规则落 domain；`CmdExe` / `QryExe` 为**条件性升级**而非现状要求（本仓库现存 0 个，触发条件见 §0.3）。
+- Service 只做分发与编排，业务规则落 domain；`CmdExe` / `QryExe` 为**条件性升级**而非现状要求（本仓库现存 0 个，触发条件见 §0.3 与 ADR-005（[docs/architecture-decisions.md](docs/architecture-decisions.md)））。
 - 每个公开方法对应一个用户用例，`@Transactional` 落在该用例方法上即为事务单元；写事务方法须显式 `rollbackFor`，长耗时外部调用置于事务外（见 D8 / 红线 #14）。
 - 主要职责：参数校验、权限检查、调用领域服务与端口、DTO ↔ 领域对象转换、发布领域事件。
 - 禁止直接引用 Mapper 或 DO，必须经 `domain.repository` / `domain.gateway` 端口；不包含业务规则。
@@ -556,6 +565,7 @@ private static final Logger logger = LoggerFactory.getLogger(XxxService.class);
 - Controller 负责 HTTP 请求 / 响应、参数校验、会话管理，调用 app 层，不包含业务逻辑；鉴权与成员状态由 `LoginInterceptor` / `FamilyStatusInterceptor` / `web.security` 切面承担，豁免前缀内端点必须自行实时校验（红线 #16）。
 - Controller 注入 app 层类型（现状为具体 `ApplicationService`，接口化按 D4 的 SHOULD 执行）。
 - 统一返回 `Result<VO>`；`VO` 必须是字段语义明确的具名对象，禁止 `Object` / `Map` 及其弱类型嵌套（见红线 #17）；错误码与错误信息由全局异常处理器生成，HTTP 状态码语义须与错误类型对齐。
+- **非 JSON 响应豁免**（2026-12-04 补）：视图名、二进制 / 文件流、监控抓取文本、重定向类端点**不套 `Result`**，须在方法 Javadoc 标明豁免类型；本仓库实测 8 处（`HomeController`:30/45 视图、`PhotoController`:155 与 `AvatarController`:100 图片流、`InviteController`:90 二维码、`DataExportController`:95 导出下载、`PrometheusController`:39 Prometheus 文本、`ShortLinkController`:32 重定向；后四处行号随 2026-12-04 台账 G06 第三批删除各文件 `Map` 组装行后复跑上移，原记 :154/:104/:94/:100）。豁免**只免**"包裹 `Result`"，**不免**红线 #17 的显式返回类型要求（`ResponseEntity<byte[]>` 合规、`ResponseEntity<Object>` 违规）。筛查命令见 [docs/agents-md-gap-remediation.md](docs/agents-md-gap-remediation.md) §8 的 G31 行（9 命中 = 上述 8 处 + `MenuController`:38 的 `ResponseEntity<Result<…>>` 误判）。
 - 批量操作接口必须限制入参大小；查询参数超过 2 个必须使用 Query 对象。
 - 涉及 SSE / WebSocket / 轮询的通信通道，按红线 #15 选型并在设计说明中记录理由、退化方案与超时 / 重连策略。
 
@@ -579,7 +589,7 @@ private static final Logger logger = LoggerFactory.getLogger(XxxService.class);
 
 ### D8 事务与并发
 
-- 事务边界在 app 层：一个 `XxxApplicationService` 公开用例方法代表一个事务单元（`CmdExe` 拆分见 §0.3，属条件性升级）。
+- 事务边界在 app 层：一个 `XxxApplicationService` 公开用例方法代表一个事务单元（`CmdExe` 拆分见 §0.3 与 ADR-005，属条件性升级）。
 - 聚合内并发修改由 infrastructure 层通过乐观锁 / 悲观锁实现。
 - 跨聚合事务通过领域事件和最终一致性解决；监听器内的写操作须明确自身事务传播，不得隐式依赖外层事务。
 - 含 LLM / 短信 / 外部 HTTP 的用例不得置于数据库事务内；建议 >200ms 的外部调用异步化或在事务外处理，并在设计文档中说明处理方式（本仓库 AI 对话与短信发送即为该形态）。
@@ -653,7 +663,7 @@ private static final Logger logger = LoggerFactory.getLogger(XxxService.class);
    - `EX-20261202-002`：显式 `LoggerFactory` 声明的存量文件，`src/main` 实测 68 个（红线 #5 要求新代码用 `@Slf4j`）；
    - `EX-20261202-003`：`web.integration` 测试类字段 `@Autowired`，8 个文件 / 30 处（红线 #1 仅约束生产代码，`src/main` 命中 0）。
 
-   三条记录均为 `status: draft`（2026-12-02 由规范修订批次代拟，**尚无负责人签字**）：签字后改为 `approved`，不得默认视为已批准；命中数变化时须同步 `scope` 计数与本文对应行。
+   三条记录已于 **2026-12-04 由莫道统一签字批准**（`status: approved`，`reviewer` 字段记「莫道 / 审批人 / 2026-12-04」；2026-12-02 由规范修订批次代拟时为 `draft`）：批准仅覆盖**登记时的命中数与理由**，命中数变化时须同步 `scope` 计数与本文对应行，计数上升即视为超出原批准范围、须重新签字。
 
 - 例外不得成为默认路径；**新增**同类例外应优先修订基线或触发 §0.3 的升级条件，而非持续豁免。
 - 台账记录必须写清"现状计数 + 收敛动作 + 复核时间"，计数变化时同步更新，否则记录视为失效。
@@ -664,7 +674,7 @@ private static final Logger logger = LoggerFactory.getLogger(XxxService.class);
 
 | Job | 实际命令 | 说明 |
 |---|---|---|
-| `build-and-test` | `node --check`（4 个前端脚本 api/export/modal-node/modal-biography）+ `node --test family-tree-web/src/test/js/ft/export.test.cjs` + `./mvnw verify -B` | 全量单测 + JaCoCo 报告上传（`if: always()`）；覆盖率阈值现值 `0.00`（见 A11），即报告只上传不阻断 |
+| `build-and-test` | `node --check`（4 个前端脚本 api/export/modal-node/modal-biography）+ `node --test family-tree-web/src/test/js/ft/export.test.cjs` + `./mvnw verify -B` | 全量单测 + JaCoCo 报告上传（`if: always()`）；**覆盖率是硬阻断**：`verify` 的 `coverage-check` 按模块 pom 阈值判定（application `0.7574` / domain `0.4406` / infrastructure `0.1167` / common `0.0612`，口径见 A11），`family-tree-web` 无覆盖项、继承根 pom `0.00` 故只报告。2026-12-04 以现存 `target/jacoco.exec` 实跑四模块，均输出 `All coverage checks have been met` |
 | `mysql-integration` | `./mvnw -pl family-tree-web -am test -Dtest=MysqlPersistenceIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false` + Python 断言 surefire 报告 `tests > 0` 且 `failures / errors / skipped == 0` | 真实 MySQL 8 `services:` + Flyway 迁移落库，防止"测试只在 H2 跑过"与被跳过冒充通过；门控变量 `MYSQL_IT_ENABLED=true` |
 | `image-smoke` | `docker build -t family-tree:ci .` → 以 `SPRING_PROFILES_ACTIVE=h2` + 宿主 redis 起容器 → 轮询 `/api/auth/status` 直到 200 → `grep` 首页含"家族记忆"且断言 `loggedIn:false` | 验证的是**发布产物**本身（distroless 镜像、静态资源、匿名入口）；`SPRING_TASK_SCHEDULING_ENABLED=false` 关掉定时任务避免 CI 噪声 |
 | `release.yml` | `v*` tag 触发镜像构建发布（GHCR，含 `latest`） | 见 [deploy/ecs/RELEASE-SOP.md](deploy/ecs/RELEASE-SOP.md) |
@@ -672,7 +682,7 @@ private static final Logger logger = LoggerFactory.getLogger(XxxService.class);
 | CodeRabbit | `coderabbit.yaml`（`profile: assertive`、`path_filters` 排除 `docs/**`、启用 yamllint / shellcheck / gitleaks） | 其 `path_instructions` 已声明按本 AGENTS.md 评审 Java（命名、Javadoc、分层、`#{}`、`ThreadPoolExecutor`、`ThreadLocal.remove` 等）；属评审建议，不替代 §1 红线 |
 
 - **本仓库未配置 Checkstyle / Spotless / PMD**（五个 pom 实测命中 0）：因此 §1 的格式类红线（#3 缩进与行长、#4 体量、#10 大括号）**目前靠评审、CodeRabbit 与人肉自检**，不得在 PR 描述中声称"CI 已拦截"。若要引入，属构建配置变更，走 Part F 提案 + 单独提交。
-- 建议阶梯（按序抬升，每步单独提交）：① 三个 CI job（`build-and-test` / `mysql-integration` / `image-smoke`）保持全绿为硬门禁 → ② 加 `spotless:check` 只覆盖新增模块（先 `ratchetFrom` 存量不动）→ ③ 覆盖率阈值按 A11 的 0.40 → 0.55 → 0.70 → ④ 高风险改动（鉴权 / 家族隔离 / 配置生效链）加独立测试标签与 CI job 提供快速信号。
+- 建议阶梯（按序抬升，每步单独提交）：① 三个 CI job（`build-and-test` / `mysql-integration` / `image-smoke`）保持全绿为硬门禁 → ② 加 `spotless:check` 只覆盖新增模块（先 `ratchetFrom` 存量不动）→ ③ 覆盖率阈值按 A11 的 0.40 → 0.55 → 0.70（**application / domain 两模块已提前越级达成**，见 A11；剩余缺口在 common 与 web） → ④ 高风险改动（鉴权 / 家族隔离 / 配置生效链）加独立测试标签与 CI job 提供快速信号。
 - 迁移类改动需配套 Flyway 冒烟测试；迁移计数在多处同步时须保持一致（见 [docs/known-version-pitfalls.md](docs/known-version-pitfalls.md)）。
 
 ### G3 规范维护
@@ -698,10 +708,10 @@ AI 生成代码时，逐条自检。
 
 **格式与注释**
 
-7. 是否 4 空格缩进、单行 ≤120 字符、UTF-8 + LF？
-8. 方法名 ≤50 字符、方法体 ≤50 行、参数 ≤5？
+7. 是否 4 空格缩进、单行 ≤120 **字符**（非字节，命令块 ①）、UTF-8 + LF？
+8. 方法名 ≤50 字符、方法体 ≤50 行（命令块 ②，排除 `^    @` 注解行）、参数 ≤5？
 9. 公共类是否补齐 Javadoc？抽象方法是否有注释？枚举字段是否有注释？聚合根是否标识？
-10. `switch` 是否有 `default`？`case` 是否终止或注释？`if` / `for` 是否带大括号？
+10. `switch` 是否有 `default`（穷举式 `switch` 表达式按红线 #10 豁免）？`case` 是否终止或注释？`if` / `for` 是否带大括号？
 11. TODO / FIXME 是否按 `作者, 日期, [预计处理时间]` 格式？
 
 **编码安全**
@@ -737,26 +747,57 @@ AI 生成代码时，逐条自检。
 
 **提交前**
 
-34. 单元测试是否遵循 AIR / BCDE？覆盖率是否达标（注意 A11：当前门禁阈值 `0.00`，达标是趋势而非阻断）？高风险改动是否有负向用例？
+34. 单元测试是否遵循 AIR / BCDE？覆盖率是否达标（注意 A11：四个模块的阈值是**零余量硬门禁**，新增未覆盖行即让 `./mvnw verify` 失败；仅 `family-tree-web` 继承根 pom `0.00` 只报告）？高风险改动是否有负向用例？
 35. 依赖版本是否由根 `pom.xml` 的 `<properties>` / `<dependencyManagement>` 管理？是否引入了**外部** `SNAPSHOT` 依赖（Part F 口径）？
 36. 高风险改动是否已按 G1 登记例外 / 完成审批？框架或 JDK 版本变更是否提交提案？
 
 ### 清单校验方式（可机判项）
 
-> 以下命令在仓库根目录执行，路径须排除 `target/`（生成物）；计数基线为 **2026-12-02 实测**，复核时以当次输出为准。命中数为 0 才是"当前合规"，非 0 项要么修掉、要么按 G1 登记，不得静默。
+> 以下命令在仓库根目录执行，路径须排除 `target/`（生成物）。**取证日期分三批**：首表 8 行为 2026-12-02 实测，2026-12-03 新增的 6 行（行长口径、方法体量、弱类型返回值、domain 框架注解、domain 引 DTO、web 越层 import）单独标注日期，2026-12-04 补入 2 行（覆盖率门禁真值为末行、参数计数行紧随方法体量行），复核时以当次输出为准。命中数为 0 才是"当前合规"，非 0 项要么修掉、要么按 G1 登记，不得静默。
+> **覆盖率**：16 行机判项覆盖 17 条红线中的 **11 条**（#5 与 #11 仅部分覆盖，#2 魔法值 / #9 集合并发 / #10 控制语句 / #14 事务时长 / #15 通信选型 / #16 安全底线无稳定机判口径，依赖评审；参数计数行与方法体量行同属红线 #4，不新增覆盖）。末行属 A11 构建事实校验，不新增红线覆盖。
 
-| 检查项（清单编号） | 命令 | 2026-12-02 基线 |
+| 检查项（清单编号） | 命令 | 基线（取证日期） |
 |---|---|---|
-| 布尔属性 `is` 前缀（#2 / 红线 #7） | `grep -rn --include='*.java' -E 'private +(Boolean\|boolean) +is[A-Za-z0-9_]+;' family-tree-*/src/main` | **2 处真违规**（`TimelineEvent` 领域实体、`TimelineEventDO`）；注意加字段限定，裸写会误命中私有方法 |
-| 生产代码字段 `@Autowired`（#25 / 红线 #1） | `grep -rln --include='*.java' '@Autowired' family-tree-*/src/main` | 0（测试侧 8 个文件，见 EX-20261202-003） |
-| `SELECT *`（#18 / 红线 #6） | `grep -rni --include='*.java' 'select \*' family-tree-*/src/main` | 0 |
-| SQL 里裸 `${}`（#18 / 红线 #6） | `grep -rn --include='*.java' '\${' family-tree-*/src/main \| grep -v '@Value'` | 0（现存 11 处全为 Spring `@Value` 占位符，非 SQL） |
-| `Executors` 工厂建线程池（#15 / 红线 #8） | `grep -rn --include='*.java' 'Executors\.' family-tree-*/src/main` | 0 |
-| 显式 `LoggerFactory`（#17 / 红线 #5） | `grep -rln --include='*.java' 'LoggerFactory.getLogger' family-tree-*/src/main` | 68 个文件（EX-20261202-002 登记，新代码用 `@Slf4j`） |
-| `printStackTrace`（#16 / 红线 #11） | `grep -rn --include='*.java' 'printStackTrace' family-tree-*/src/main` | 0 |
-| 转换器集中度（#22 / 红线 #12） | `ls family-tree-infrastructure/src/main/java/com/mouhin/family/tree/infrastructure/converter \| wc -l` | 34 个（全部集中在 `infrastructure.converter`，EX-20261202-001） |
+| 布尔属性 `is` 前缀（#2 / 红线 #7） | `grep -rn --include='*.java' -E 'private +(Boolean\|boolean) +is[A-Za-z0-9_]+;' family-tree-*/src/main` | **0 处**（原 **2 处真违规**：`TimelineEvent.isNew` / `TimelineEventDO.isNew`，2026-12-04 随台账 G07 改名为 `newlyAdded` 并在 DO 侧显式 `@TableField("is_new")` 保留列名）；注意加字段限定，裸写会误命中私有方法（2026-12-02 取证为 2） |
+| 生产代码字段 `@Autowired`（#25 / 红线 #1） | `grep -rln --include='*.java' '@Autowired' family-tree-*/src/main` | 0（测试侧 8 个文件，见 EX-20261202-003；2026-12-02） |
+| `SELECT *`（#18 / 红线 #6） | `grep -rni --include='*.java' 'select \*' family-tree-*/src/main` | 0（2026-12-02） |
+| SQL 里裸 `${}`（#18 / 红线 #6） | `grep -rn --include='*.java' '\${' family-tree-*/src/main \| grep -v '@Value'` | 0（现存 11 处全为 Spring `@Value` 占位符，非 SQL；2026-12-02） |
+| `Executors` 工厂建线程池（#15 / 红线 #8） | `grep -rn --include='*.java' 'Executors\.' family-tree-*/src/main` | 0（红线 #8 为预防性条款，命中即违规；2026-12-03 复核） |
+| 显式 `LoggerFactory`（#17 / 红线 #5） | `grep -rln --include='*.java' 'LoggerFactory.getLogger' family-tree-*/src/main` | 68 个文件（EX-20261202-002 登记，新代码用 `@Slf4j`；2026-12-02） |
+| `printStackTrace`（#16 / 红线 #11） | `grep -rn --include='*.java' 'printStackTrace' family-tree-*/src/main` | 0（2026-12-02） |
+| 转换器集中度（#22 / 红线 #12） | `ls family-tree-infrastructure/src/main/java/com/mouhin/family/tree/infrastructure/converter \| wc -l` | 34 个（全部集中在 `infrastructure.converter`，EX-20261202-001；2026-12-02） |
+| 单行 >120 **字符**（#7 / 红线 #3） | **禁用** `grep -E '.{121,}'`（BSD grep 按字节，中文 1 字符 = 3 字节会虚高到 91 文件 / 263 行）；改用下方命令块 ① | 13 文件 / 20 行 → **12 文件 / 18 行**（2026-12-03 为 14 文件 / 21 行，2026-12-04 随台账 G14 参数项整改换行收敛 1 处，同日随台账 G06 末批删掉 `AuthController` 两处超长 `data.put` 行再收 2 行） |
+| 方法体 >50 行（#8 / 红线 #4） | 下方命令块 ②；签名正则**须排除 `^    @` 注解行**，否则 `@GetMapping` / `@Value` 会被当签名导致行号偏移、误报 | 23 个方法（application 14 / domain 7 / web 2；2026-12-03 取证，2026-12-04 随 G14 参数项整改复跑仍 23） |
+| ≥6 参**业务方法**（#4 / 红线 #4） | 命令见 [docs/agents-md-gap-remediation.md](docs/agents-md-gap-remediation.md) §8 的「G14 参数个数」计数块（该 awk 为该指标唯一真源，须保留 `index(sig," record ")` 排除口径） | 业务方法 **0 个**（≥6 参声明 23 处全为数据载体：`record` 头 14 + 领域事件 `of()` 工厂 9；原 23 个业务方法于 2026-12-04 随台账 G14 参数项整改封装归零） |
+| 弱类型返回值（#6 / 红线 #17） | `grep -rn --include='*.java' -E 'public +(Result\|ResponseEntity)<(PageResult<)?(Map\|Object)\|List<Map<' family-tree-web/src/main/java/com/mouhin/family/tree/web/controller \| wc -l`（与台账 G06 的 `--include='*Controller.java'` 全仓口径**同为 0**，因本仓库无 `web/controller` 之外的 Controller） | **0 命中**（2026-12-03 取证为 32 命中 = 29 端点 + 3 局部；2026-12-04 随台账 G06 首批收敛为 25、第二批收敛为 18、第三批收敛为 6、末批 `AuthController` 六端点改具名 VO 后**归零**；`Result<Map` 字面在 controller 目录亦由 17 行 / 10 文件降到 **0**）。⚠ `(PageResult<)?` 分支不可省，否则 `Result<PageResult<Map<String, Object>>>`（原 `TimelineController:58`）会漏判。残余弱类型不在本命令口径内：app/domain 7 处 `public Map<…>` 返回值与 websocket 3 处 `Map<String, Object>`（台账 G06 处置动作 ④⑤） |
+| domain 层框架注解（红线 #13，自检清单无对应可判项） | `grep -rn --include='*.java' -E '@(TableName\|TableField\|Select\|Mapper\|RestController\|Transactional)' family-tree-domain/src/main \| wc -l` | 0（`@Service` / `@Component` 属 ADR-004 允许，不在本命令口径内；2026-12-03） |
+| domain 引用 `common.dto`（#23 / D2） | `grep -rln --include='*.java' 'family\.tree\.common\.dto' family-tree-domain/src/main` | 1 个文件（`domain.service.FamilyTreeDomainService`，台账 G19 登记；2026-12-03） |
+| web 越层 import domain 内部类型（#23 / 红线 #13） | `grep -rn --include='*.java' 'com\.mouhin\.family\.tree\.domain\.\(repository\|entity\)' family-tree-web/src/main` | 2 文件 / 2 行（原 4 文件 / 9 行；2026-12-04 随台账 G11 整改后 **repository 直引归零**、余 5 行全为 entity 直引；同日随台账 G06 首批再收 `VersionControlController`:6/:7/:8 三行，现余 `PhotoController`:11、`TimelineController`:9） |
+| 覆盖率门禁真值（#34 / A11） | `grep -n 'minimum.line-coverage' pom.xml family-tree-*/pom.xml`（**必须带上 `family-tree-*/pom.xml`**：只查根 pom 会漏掉模块覆盖，正是 2026-12-02 把门禁误记为 `0.00` 的根因） | 根 `0.00` + 四个模块覆盖：application `0.7574` / common `0.0612` / domain `0.4406` / infrastructure `0.1167`；`family-tree-web` 无覆盖项、继承根值（2026-12-04） |
+
+**命令块 ①（单行 >120 字符，按码点计）**
+
+```bash
+find family-tree-*/src/main -name '*.java' | xargs python3 -c \
+'import sys
+R=[open(p,encoding="utf-8").read().splitlines() for p in sys.argv[1:]]
+H=[sum(1 for l in r if len(l)>120) for r in R]
+print("files=",sum(1 for h in H if h),"lines=",sum(H))'
+```
+
+**命令块 ②（方法体 >50 行，输出 `文件:行数`）**
+
+```bash
+find family-tree-*/src/main -name '*.java' | while read -r f; do
+  awk -v F="$f" '
+    /^    (public|protected|private)[A-Za-z0-9_<>, \[\]\.]* [A-Za-z0-9_]+\(/ { if (!s) s=NR }
+    /^    \}$/ { if (s && NR-s+1>50) {print F":"NR-s+1}; s=0 }
+  ' "$f"
+done | sort
+```
 
 - 不可机判项（如"是否贫血实体""聚合根是否唯一暴露"）依赖评审判断，AI 生成代码时须在 PR 描述里逐条说明落点，而不是留空。
+- 新增 / 删除任一命令行时，须同步本表说明里的"16 行 / 11 条"计数与 §0.1 取证日期句（见 §0.1 真源优先级下方注）。
 
 ---
 
@@ -774,9 +815,9 @@ AI 生成代码时，逐条自检。
 | 层间转换 | BW：未规定；FT：`final` 工具类 Converter；KR：优先 MapStruct | **MapStruct 尚未引入**（根 pom 无该依赖）：现状统一手写 `final` 转换器并集中在 `infrastructure.converter`（34 个，EX-20261202-001）；引入 MapStruct 属依赖变更，须走 Part F | 不得在代码里凭空使用未声明依赖的注解（会编译失败） |
 | 架构风格 | BW：传统分层；FT：DDD；KR：COLA | 统一采用 COLA 骨架（物理落点见 D1 / D2），按 §0.3 单体剖面解释；吸收传统分层的 Query 对象规约与 DDD 的实体 / 值对象 / 聚合 / 领域事件 | 一套骨架可避免多模板并存导致的规则分裂 |
 | 端口命名 | KR 理想结构统一 `Gateway`；本仓库历史用 `Repository` | **数据库端口 `Repository` / `RepositoryImpl`，外部服务端口 `Gateway` / `GatewayImpl`**（§0.3、A1.7、D3 唯一口径） | 新代码不得为同一张表另起第二种后缀 |
-| 事务边界 | KR：`CmdExe` / `QryExe` 一个执行器一个事务；本仓库：`XxxApplicationService` 方法 | 现状即合规（`CmdExe` 目录 0 个）；单方法 >8 个协作者或出现分支化用例时才拆执行器（§0.3） | 为不存在第二形态的代码先造一层，属反向动机 |
+| 事务边界 | KR：`CmdExe` / `QryExe` 一个执行器一个事务；本仓库：`XxxApplicationService` 方法 | 现状即合规（`CmdExe` 目录 0 个）；单方法 >8 个协作者或出现分支化用例时才拆执行器（§0.3、ADR-005） | 为不存在第二形态的代码先造一层，属反向动机 |
 | 审计字段 / 逻辑删除 | 华山版六字段 + `is_deleted` + `@TableLogic`；本仓库存量三字段、物理删除 | 新表一律六字段；存量表 `create_time` / `update_time` 为同义过渡字段，`creator` / `modifier` 由 `operation_log` 承担，逻辑删除未启用（§0.3、C1） | 改存量表属破坏性迁移，需单独授权，不得夹进功能 PR |
-| 自检清单 | BW 14 项；FT 22 项；KR 31 条（在分册） | 合并去重为 36 项（其中 8 项领域层设计为 COLA 必查），并补"清单校验方式"小节给出可机判命令与 2026-12-02 基线计数 | 覆盖全部来源检查点，去除重复表述；2026-11-30 新增接口返回值检查项 |
+| 自检清单 | BW 14 项；FT 22 项；KR 31 条（在分册） | 合并去重为 36 项（其中 8 项领域层设计为 COLA 必查），并补"清单校验方式"小节：**16 项**可机判命令（8 项取证 2026-12-02，6 项 2026-12-03 补入，2 项 2026-12-04 补入），覆盖 17 条红线中的 **11 条**，余 6 条依赖评审 | 覆盖全部来源检查点，去除重复表述；2026-11-30 新增接口返回值检查项；2026-12-03 扩容机判表（见本表末尾 2026-12-03 各行）；2026-12-04 补覆盖率门禁真值行（见本表末行）与参数计数行（G14 参数项闭环，见下表） |
 | 文档形态 | BW / FT：全文内嵌；KR：红线 + `docs/` 分册 | 红线 Always-on（§1，MUST）+ 分册按需（默认 SHOULD）+ 任务路由表；分册与本仓库 pom / 目录冲突时，分册为错（§0.1） | 兼顾"必须遵守"与"按需细查"，并给出真源优先级避免文档漂移 |
 | 接口返回值类型（2026-11-30 新增） | 三份来源规范仅约束"查询入参 >2 个禁用 `Map`""ORM 不用 `HashMap` 接结果"，未统一约束对外接口返回值 | 对外接口与层间接口（含 Repository）禁止 `Object` / `Map` 及弱类型嵌套，必须返回显式定义的 DTO / VO / 领域对象；集合元素同样需为具名类型 | 弱类型返回值破坏接口契约可读性，无法在编译期校验字段，且与契约层定位冲突；动态结构走 G1 例外登记 |
 | 时间字段命名（2026-11-30 修正） | 华山版：`gmt_create` / `gmt_modified`（现在时主动创建 / 过去分词被动更新）；三份来源规范简化为 `create_time` / `update_time` 且未写语义 | 回归华山版定义：新表统一 `gmt_create` / `gmt_modified`（`datetime`），补充语义说明；历史 `create_time` / `update_time` 视为同义过渡字段 | 与文档声明的基线《Java 开发手册》v1.5.0 保持一致；明确语义可避免把"更新时间"当创建时间等误用 |
@@ -784,6 +825,14 @@ AI 生成代码时，逐条自检。
 | SNAPSHOT 条款（2026-12-02 修正） | 模板原文"线上不依赖 `SNAPSHOT` 版本"，与本仓库 `1.0.0-SNAPSHOT` 自相矛盾 | 改为"不得依赖**外部** SNAPSHOT"；仓库自身 SNAPSHOT 与发布 tag / 镜像策略见 Part F | 按原文逐字执行即违规，属"照做就错"的模板遗留 |
 | CI 门禁表述（2026-12-02 修正） | 模板原文"提交前门禁：`test` + `checkstyle:check` + `spotless:check`" | 实际门禁是 `./mvnw verify` + 前端 `node --check` / `node --test` + `mysql-integration`（MySQL 8 + Flyway）；本仓库**未配置** Checkstyle / Spotless / PMD（G2） | 不得让规范声称存在并不存在的拦截能力，否则评审会误信"已过门禁" |
 | 已知版本陷阱位置（2026-12-02 修正） | 模板把具体版本坑写在正文附录 | 迁出为 [docs/known-version-pitfalls.md](docs/known-version-pitfalls.md)，§2 路由表指向该文件 | 具体版本问题是本仓库事实而非通用基线，属分册内容（G3"项目特有经验沉淀到 docs"） |
+| `switch` 穷举表达式（2026-12-03 修正） | 华山版基线（Java 8 时代）"每个 `switch` 必须有 `default`"；本仓库 JDK 21 已大量使用 `case X ->` 穷举式 `switch` 表达式 | 红线 #10 与 A7 增加例外：枚举 / 密封类型的**穷举式 `switch` 表达式**由编译器完备性保证，不要求 `default`；语句式 `switch` 与 `String` 入参仍要求 | 原口径下补 `default` 是死分支（编译器已拒绝漏分支），且本仓库 `AvatarController.getAvatar` 等既有写法会被自己判违规；红线不能与编译期保障对立 |
+| 行长度量口径（2026-12-03 修正） | 华山版与模板均写"单行 ≤120 字符"，未定义度量单位；实测时误用 `grep -E '.{121,}'` | 红线 #3 明确按 **Unicode 码点（字符）** 计，非字节；机判命令改用 Python（见校验表命令块 ①），并记录旧命令的虚高值 | BSD/macOS `grep` 的 `.` 按字节匹配，中文 1 字符 = 3 字节：同批代码字节口径报 91 文件 / 263 行，字符口径为 **14 文件 / 21 行**（该行为 2026-12-03 快照，2026-12-04 随台账 G14 参数项整改复跑为 **13 文件 / 20 行**，同日随台账 G06 末批为 **12 文件 / 18 行**），差 12 倍会导致整改清单严重失真 |
+| 机判表扩容（2026-12-03 新增） | 原「清单校验方式」仅 8 行，红线 #4（方法体量）、#13（domain 纯净）、#17（弱类型返回值）无命令，只能靠评审 | 扩为 14 行并逐条给出可复现命令与 2026-12-03 基线（方法体量 23、弱类型返回 32 = 29 端点 + 3 局部变量、domain 框架注解 0、domain 引 `common.dto` 1 文件、web 越层 import 4 文件 9 行） | 红线是 MUST，无机判口径时"当前合规"无法复核；命令块 ② 特意排除 `^    @` 注解行——含注解的旧命令实测虚报到 26 |
+| 覆盖率门禁表述（2026-12-04 修正） | §0.1 / A11 / G2 / 清单 34 均写阈值 `0.00`、"只上传不阻断""达标是趋势而非阻断" | 阈值由**模块 pom** 覆盖：application `0.7574` / common `0.0612` / domain `0.4406` / infrastructure `0.1167`，仅 `family-tree-web` 继承根 pom `0.00`；`coverage-check` 绑 `verify`，四模块为**零余量硬阻断** | 2026-12-02 取证命令 `grep -n 'minimum.line-coverage' pom.xml` 只查根 pom，漏掉四个模块覆盖（该覆盖自 `c4c1a33` 起即存在），导致全文六处同源表述集体失真；实跑 `jacoco:check@coverage-check` 四模块均输出 `All coverage checks have been met`，证明门禁生效。修正后 AI 生成代码须按 A11 的"新增未覆盖行即让 `./mvnw verify` 失败"约束配套单测，而不是把覆盖率当趋势值 |
+| 规范文件间接线（2026-12-03 修正） | 正文以纯文本写"见整改清单 G19 / G15"（无链接），[docs/agents-md-gap-remediation.md](docs/agents-md-gap-remediation.md) 未入 §0.1 分册索引与 §2 路由表，ADR-005 全文零引用，[docs/coding-guideline.md](docs/coding-guideline.md) 入索引但路由表 0 次 | G15 / G19 改为指向台账的真链接；台账补入 §0.1 索引与 §2 路由；§0.3 事务边界行与 D4 / D8 补 ADR-005 指针；§2 新增"通用规约细目"与"规范偏差 / 例外 / 整改进度"两行，并声明与 Part A 重叠处以本文件为准 | §2 尾注与 §0.1 索引要求"路径必须真实存在且被路由"，未接线的分册等于不存在；ADR-005 是本仓库事务边界的真源决策却无引用，读者会以为未落 ADR |
+| 文档定位声明（2026-12-03 新增） | 标题沿用通用模板名《AGENTS.md — 通用规范》，容易被当作可跨仓库移植的模板执行 | §0 开头补"本文件是 Family Tree 仓库的项目真源规范"，并声明 §0.1 / §0.3 已填实际值、占位符未填即规范未落地的前提；附录 A 的 BW / FT / KR 仅作历史取值说明 | 本仓库已按项目事实改写 §0.1 / §0.3 / G1 / G2，若仍标榜"通用"，读者会把三个来源代号当依赖或真源，与 §0.1 真源优先级冲突 |
+| Controller 返回类型豁免（2026-12-04 新增） | D6 与红线 #17 原文只写"Controller 统一包裹 `Result`"，未给非 JSON 响应留出口；实测按"返回类型不以 `Result` 开头"筛出 9 处，逐条复核后 **0 处**属真违规、**8 处**属合理例外、**1 处**（`MenuController:38` 的 `ResponseEntity<Result<List<MenuVO>>>`）属正则误判 | D6 增加「非 JSON 响应豁免」条：视图名 / 文件流 / 监控抓取文本 / 重定向四类可不套 `Result`，须在方法 Javadoc 标明豁免类型，且**豁免只免 `Result` 包裹、不免红线 #17 的显式返回类型**；台账另存筛查命令（[docs/agents-md-gap-remediation.md](docs/agents-md-gap-remediation.md) §8 的 G31 行），**机判表不新增该行** | 照字面执行会把 `/api/metrics` 的 Prometheus 文本、GEDCOM 下载流包成 `Result`，直接破坏监控抓取与下载；该判定需人工分类，进机判表只会制造假精度并连带改动"15 行 / 11 条"计数（G31 决策当次为 15 行，2026-12-04 随参数计数行扩为 16 行，见台账 G31） |
+| 参数计数入机判表（2026-12-04 新增） | 红线 #4 的"参数 ≤5"此前只在正文写、无命中数，G14 参数项整改前只在台账 §8 留一条 awk；两个口径（**≥6 参声明总数** vs **扣除 `record` 头与 `of()` 工厂后的业务方法数**）易被混用，12-02 的"24 个"与 12-03 的"23 个"即同一批代码的两种说法 | 机判表新增「≥6 参**业务方法**」一行，基线 **0 个**，命令以台账 §8 的 G14 计数块为唯一真源；A3 补参数条目写明 `record` / `of()` 工厂属数据载体不计违规；`OperatorContextDTO` 作为 `userId` / `username` / `ipAddress` 三元组的默认封装载体（web → app 传参） | 整改归零后若无机判口径，新代码重新引入 6 参方法无法复核；该 awk 可稳定复现（本次复跑 `>=6 total=23 record=14 of=9 业务方法=0`），与 G31 的"需人工分类"性质不同，故值得入表 |
 
 ## 附录 B 已知版本陷阱（已迁出）
 

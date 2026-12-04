@@ -4,7 +4,7 @@
 > 实测（2026-12-02）：`Milvus` / `VectorStore` / `EmbeddingModel` / `MinIO` / `ObjectStorageGateway` / `PathGuard` /
 > `DocumentExtractionService` / `TenantContext` 在 `family-tree-*/src` 与全部 pom **命中 0**；
 > 本仓库的 AI 能力仅为 `domain.gateway.AiChatGateway`（实现 `infrastructure.ai.SpringAiChatGatewayImpl` /
-> `DisabledAiChatGateway`，由 Spring AI 2.0.0 OpenAI 启动器提供）+ `SmsGateway`，照片 / 头像存储走
+> `DisabledAiChatGatewayImpl`，由 Spring AI 2.0.0 OpenAI 启动器提供）+ `SmsGateway`，照片 / 头像存储走
 > `family-tree-web/storage/PhotoStorage` 本地磁盘，无对象存储、无向量检索、无多租户。
 > 本文件**未被 AGENTS.md §0.1 分册索引与 §2 任务路由表收录**（孤儿分册），仅作为后续引入 RAG 时的参考草案。
 > 整改台账 [agents-md-gap-remediation.md](agents-md-gap-remediation.md) G05 记录了两条处置路径（移出仓库 / 保留加声明），

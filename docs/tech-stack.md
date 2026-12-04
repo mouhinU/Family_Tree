@@ -25,7 +25,7 @@
 | `spring-ai.version` | 2.0.0 | `spring-ai-bom` import + `spring-ai-starter-model-openai` | [pom.xml:35](../pom.xml#L35)、[:82-88](../pom.xml#L82) |
 | `lunar.version` | 1.7.8 | 农历 ↔ 阳历换算（`cn.6tail:lunar`） | [pom.xml:37](../pom.xml#L37)；前端另有 `static/js/lib/lunar.js`，**前后端必须同版本**以保证换算表一致 |
 | `h2.version` | **2.3.232** | 测试 / 本地文件库 | [pom.xml:38-39](../pom.xml#L38)：H2 2.4 移除 `DATETIME` 类型会破坏存量迁移脚本，故钉死，不得随手升级 |
-| `jacoco.version` / `jacoco.minimum.line-coverage` | 0.8.14 / **0.00** | 覆盖率报告与 `verify` 阶段阈值 | [pom.xml:40-42](../pom.xml#L40)、[:163-182](../pom.xml#L163)：阈值 0.00 = **目前不阻断**，AGENTS.md A11 的 70% 是趋势值而非门禁 |
+| `jacoco.version` / `jacoco.minimum.line-coverage` | 0.8.14 / 根 `0.00`，四模块覆盖 | 覆盖率报告与 `verify` 阶段阈值 | [pom.xml:40-42](../pom.xml#L40)、[:163-182](../pom.xml#L163)：`coverage-check` 绑 `verify`，阈值由模块 pom 覆盖（application `0.7574` / common `0.0612` / domain `0.4406` / infrastructure `0.1167`，取证 2026-12-04），四模块为**零余量硬阻断**；仅 `family-tree-web` 继承根 `0.00` 只报告。AGENTS.md A11 的 70% 仍是趋势目标（口径同 A11 / G2） |
 | `aliyun-dypnsapi.version` | 1.2.3 | 短信认证服务 `com.aliyun:dypnsapi20170525`（`SendSmsVerifyCode`） | [pom.xml:44](../pom.xml#L44) |
 | `embedded-redis.version` | 1.4.3 | 集成测试内嵌 Redis（`com.github.codemonstur:embedded-redis`），跑真实 Lua 与 RESP 协议 | [pom.xml:46](../pom.xml#L46) |
 | `family-tree.version` | 1.0.0-SNAPSHOT | 五个内部模块互相引用 | [pom.xml:47](../pom.xml#L47)，Part F 口径 |
