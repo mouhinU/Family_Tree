@@ -7,7 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * GEDCOM 家庭记录中间结构
+ * GEDCOM 家庭记录中间结构（解析中间结构，可变且不按值比较，故非 D3 口径的值对象）
  *
  * @author Family-Tree
  * @date 2026-08-28

@@ -5,7 +5,9 @@ import com.mouhin.family.tree.common.dto.FamilyAdminRowVO;
 import com.mouhin.family.tree.common.dto.FamilySettingSaveDTO;
 import com.mouhin.family.tree.common.dto.FamilySettingVO;
 import com.mouhin.family.tree.common.dto.GenerationRepairSummaryVO;
+import com.mouhin.family.tree.common.dto.OperatorContextDTO;
 import com.mouhin.family.tree.common.dto.OperationLogDTO;
+import com.mouhin.family.tree.common.dto.OperationLogQuery;
 import com.mouhin.family.tree.common.dto.PageResult;
 import com.mouhin.family.tree.common.dto.PlatformOperationLogVO;
 import com.mouhin.family.tree.common.dto.PlatformOverviewVO;
@@ -25,6 +27,7 @@ import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.entity.FamilySetting;
 import com.mouhin.family.tree.domain.entity.FamilyUserNode;
 import com.mouhin.family.tree.domain.entity.OperationLog;
+import com.mouhin.family.tree.domain.entity.OperationLogFilter;
 import com.mouhin.family.tree.domain.entity.User;
 import com.mouhin.family.tree.domain.event.MemberRoleChangedEvent;
 import com.mouhin.family.tree.domain.event.OperationPerformedEvent;
@@ -46,7 +49,9 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -76,6 +81,11 @@ public class PlatformAdminApplicationService {
      * 家族列表默认每页大小
      */
     private static final int DEFAULT_PAGE_SIZE = 20;
+
+    /**
+     * 检索截止日的收尾时刻：留痕时间列以秒存储，取 23:59:59 即可覆盖整天
+     */
+    private static final LocalTime END_OF_DAY = LocalTime.of(23, 59, 59);
 
     /**
      * 家族列表最大每页大小，同时约束分组统计 IN 条件的元素数量
@@ -290,35 +300,39 @@ public class PlatformAdminApplicationService {
      * 平台级检索跨家族的操作日志
      *
      * <p>日志是只读留痕：家族被删除后其历史日志仍可检索，只是家族名称回落为 null；
-     * 时间区间为闭区间，由调用方把"某一天"换算成当天的起止时刻。</p>
+     * 日期区间按整天语义解释，起止时刻的换算在本层完成。</p>
      *
-     * @param familyId      家族ID，null 表示全部家族
-     * @param operationType 操作类型编码，空白表示全部
-     * @param keyword       用户名 / 操作描述前缀，空白表示不过滤
-     * @param startTime     操作时间下界（含），null 表示不限
-     * @param endTime       操作时间上界（含），null 表示不限
-     * @param page          页码（从 1 开始）
-     * @param size          每页大小，超过上限时按上限截断
+     * @param query 检索条件对象，空白与非正数分页项按默认口径处理
      * @return 日志分页结果，按操作时间倒序
      */
-    public PageResult<PlatformOperationLogVO> listOperationLogs(Long familyId, String operationType, String keyword,
-                                                                LocalDateTime startTime, LocalDateTime endTime,
-                                                                int page, int size) {
-        int normalizedPage = Math.max(page, 1);
-        int normalizedSize = normalizePageSize(size);
-        String trimmedType = operationType == null || operationType.isBlank() ? null : operationType.trim();
-        String trimmedKeyword = keyword == null || keyword.isBlank() ? null : keyword.trim();
-        assertTimeRangeOrdered(startTime, endTime);
+    public PageResult<PlatformOperationLogVO> listOperationLogs(OperationLogQuery query) {
+        int normalizedPage = Math.max(query.getPage() == null ? 1 : query.getPage(), 1);
+        int normalizedSize = normalizePageSize(query.getSize() == null ? 0 : query.getSize());
+        OperationLogFilter filter = toLogFilter(query);
+        assertTimeRangeOrdered(filter.startTime(), filter.endTime());
 
-        long total = operationLogRepository.countByFilter(
-                familyId, trimmedType, trimmedKeyword, startTime, endTime);
+        long total = operationLogRepository.countByFilter(filter);
         if (total == 0) {
             return new PageResult<>(List.of(), 0L, normalizedPage, normalizedSize);
         }
         int offset = (normalizedPage - 1) * normalizedSize;
-        List<OperationLog> logs = operationLogRepository.listByFilter(
-                familyId, trimmedType, trimmedKeyword, startTime, endTime, offset, normalizedSize);
+        List<OperationLog> logs = operationLogRepository.listByFilter(filter, offset, normalizedSize);
         return new PageResult<>(buildLogRows(logs), total, normalizedPage, normalizedSize);
+    }
+
+    /**
+     * 把检索请求换算为仓储条件值对象：空白项转 null，日期按整天闭区间取起止时刻
+     */
+    private OperationLogFilter toLogFilter(OperationLogQuery query) {
+        String operationType = query.getOperationType();
+        String keyword = query.getKeyword();
+        LocalDate startDate = query.getStartDate();
+        LocalDate endDate = query.getEndDate();
+        return new OperationLogFilter(query.getFamilyId(),
+                operationType == null || operationType.isBlank() ? null : operationType.trim(),
+                keyword == null || keyword.isBlank() ? null : keyword.trim(),
+                startDate == null ? null : startDate.atStartOfDay(),
+                endDate == null ? null : endDate.atTime(END_OF_DAY));
     }
 
     /**
@@ -516,8 +530,8 @@ public class PlatformAdminApplicationService {
         familyRepository.update(family);
 
         logger.info("Family renamed, familyId: {}, oldName: {}, newName: {}", familyId, oldName, family.getName());
-        publishFamilyOperation(operatorId, operatorName, OPERATION_TYPE_FAMILY_RENAME,
-                "重命名家族：" + oldName + " -> " + family.getName(), familyId, ipAddress);
+        publishFamilyOperation(new OperatorContextDTO(operatorId, operatorName, ipAddress),
+                OPERATION_TYPE_FAMILY_RENAME, "重命名家族：" + oldName + " -> " + family.getName(), familyId);
         return toRow(family);
     }
 
@@ -547,8 +561,9 @@ public class PlatformAdminApplicationService {
 
         logger.info("Family status changed, familyId: {}, {} -> {}", familyId, currentStatus.getCode(),
                 targetStatus.getCode());
-        publishFamilyOperation(operatorId, operatorName, OPERATION_TYPE_FAMILY_STATUS,
-                "家族状态变更：" + currentStatus.getLabel() + " -> " + targetStatus.getLabel(), familyId, ipAddress);
+        publishFamilyOperation(new OperatorContextDTO(operatorId, operatorName, ipAddress),
+                OPERATION_TYPE_FAMILY_STATUS,
+                "家族状态变更：" + currentStatus.getLabel() + " -> " + targetStatus.getLabel(), familyId);
         return toRow(family);
     }
 
@@ -604,8 +619,8 @@ public class PlatformAdminApplicationService {
             eventPublisher.publishEvent(MemberRoleChangedEvent.of(familyId, previousOwner.getUserId(),
                     FamilyMemberRoleEnum.MEMBER.getCode()));
         }
-        publishFamilyOperation(operatorId, operatorName, OPERATION_TYPE_FAMILY_OWNER_TRANSFER,
-                "转让族长给 " + targetUser.getUsername(), familyId, ipAddress);
+        publishFamilyOperation(new OperatorContextDTO(operatorId, operatorName, ipAddress),
+                OPERATION_TYPE_FAMILY_OWNER_TRANSFER, "转让族长给 " + targetUser.getUsername(), familyId);
         return toRow(family);
     }
 
@@ -933,10 +948,10 @@ public class PlatformAdminApplicationService {
         }
     }
 
-    private void publishFamilyOperation(Long operatorId, String operatorName, String operationType,
-                                        String detail, Long familyId, String ipAddress) {
-        eventPublisher.publishEvent(OperationPerformedEvent.of(operatorId, operatorName,
-                operationType, detail, TARGET_TYPE_FAMILY, familyId, familyId, ipAddress));
+    private void publishFamilyOperation(OperatorContextDTO operator, String operationType,
+                                        String detail, Long familyId) {
+        eventPublisher.publishEvent(OperationPerformedEvent.of(operator.getUserId(), operator.getUsername(),
+                operationType, detail, TARGET_TYPE_FAMILY, familyId, familyId, operator.getIpAddress()));
     }
 
     private Family requireFamily(Long familyId) {

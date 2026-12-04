@@ -1,5 +1,6 @@
 package com.mouhin.family.tree.common.dto;
 
+import jakarta.validation.constraints.NotNull;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -16,6 +17,7 @@ public class OfferingDTO {
     /**
      * 受祭的已故节点ID
      */
+    @NotNull(message = "请选择要祭奠的先人")
     private Long nodeId;
 
     /**

@@ -5,6 +5,9 @@ import com.mouhin.family.tree.application.service.FamilyNodeApplicationService;
 import com.mouhin.family.tree.application.service.FamilyNodeVisibilityApplicationService;
 import com.mouhin.family.tree.application.service.FamilyRelationApplicationService;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
+import com.mouhin.family.tree.common.dto.FamilyRelationDTO;
+import com.mouhin.family.tree.common.dto.RelationPathStepVO;
+import com.mouhin.family.tree.common.dto.RelationPathVO;
 import com.mouhin.family.tree.common.result.Result;
 import com.mouhin.family.tree.domain.event.OperationPerformedEvent;
 import jakarta.servlet.http.HttpServletRequest;
@@ -55,7 +58,7 @@ public class RelationPathController extends BaseController {
      * @param toNodeId   目标节点ID
      */
     @GetMapping
-    public Result<Map<String, Object>> findPath(
+    public Result<RelationPathVO> findPath(
             @RequestParam Long fromNodeId,
             @RequestParam Long toNodeId,
             HttpSession session,
@@ -105,10 +108,7 @@ public class RelationPathController extends BaseController {
         }
 
         if (!found) {
-            Map<String, Object> result = new HashMap<>();
-            result.put("found", false);
-            result.put("message", "两个节点之间没有关系路径");
-            return Result.success(result);
+            return Result.success(new RelationPathVO(false, "两个节点之间没有关系路径", null, null));
         }
 
         // 回溯路径
@@ -126,31 +126,8 @@ public class RelationPathController extends BaseController {
             nameMap.put(node.getId(), node.getName());
         }
 
-        List<Map<String, Object>> pathDetails = new ArrayList<>();
-        for (int i = 0; i < path.size(); i++) {
-            Map<String, Object> step = new HashMap<>();
-            step.put("nodeId", path.get(i));
-            step.put("name", nameMap.getOrDefault(path.get(i), "未知"));
-            if (i < path.size() - 1) {
-                // 找到连接关系
-                Long from = path.get(i);
-                Long to = path.get(i + 1);
-                for (var rel : allRelations) {
-                    if ((rel.getFromNodeId().equals(from) && rel.getToNodeId().equals(to))
-                            || (rel.getFromNodeId().equals(to) && rel.getToNodeId().equals(from))) {
-                        step.put("relationType", rel.getRelationType());
-                        step.put("relationId", rel.getId());
-                        break;
-                    }
-                }
-            }
-            pathDetails.add(step);
-        }
-
-        Map<String, Object> result = new HashMap<>();
-        result.put("found", true);
-        result.put("pathLength", path.size());
-        result.put("path", pathDetails);
+        List<RelationPathStepVO> pathSteps = buildPathSteps(path, nameMap, allRelations);
+        RelationPathVO result = new RelationPathVO(true, null, path.size(), pathSteps);
 
         String username = (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME);
         String fromName = nameMap.getOrDefault(fromNodeId, "未知");
@@ -159,5 +136,39 @@ public class RelationPathController extends BaseController {
                 "关系路径分析: " + fromName + " → " + toName, "node", fromNodeId, familyId, getClientIp(request)));
 
         return Result.success(result);
+    }
+
+    /**
+     * 组装路径节点明细：名称取自节点表，连接关系取路径上相邻两端的关系。
+     *
+     * @param path         最短路径上的节点ID序列
+     * @param nameMap      节点ID到姓名的映射
+     * @param allRelations 可见关系列表
+     * @return 路径节点明细
+     */
+    private static List<RelationPathStepVO> buildPathSteps(List<Long> path, Map<Long, String> nameMap,
+                                                           List<FamilyRelationDTO> allRelations) {
+        List<RelationPathStepVO> steps = new ArrayList<>(path.size());
+        for (int i = 0; i < path.size(); i++) {
+            Long nodeId = path.get(i);
+            Integer relationType = null;
+            Long relationId = null;
+            if (i < path.size() - 1) {
+                // 找到连接关系
+                Long from = path.get(i);
+                Long to = path.get(i + 1);
+                for (FamilyRelationDTO rel : allRelations) {
+                    if ((rel.getFromNodeId().equals(from) && rel.getToNodeId().equals(to))
+                            || (rel.getFromNodeId().equals(to) && rel.getToNodeId().equals(from))) {
+                        relationType = rel.getRelationType();
+                        relationId = rel.getId();
+                        break;
+                    }
+                }
+            }
+            steps.add(new RelationPathStepVO(nodeId, nameMap.getOrDefault(nodeId, "未知"),
+                    relationType, relationId));
+        }
+        return steps;
     }
 }

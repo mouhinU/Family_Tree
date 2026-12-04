@@ -16,6 +16,7 @@ import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -23,7 +24,7 @@ import static org.mockito.Mockito.*;
 
 /**
  * 族谱留言应用服务单元测试。
- * 覆盖：发布留言（正常/空内容/超长/null用户名/回复）、分页查询（空/有数据/own标记/含回复）、
+ * 覆盖：发布留言（正常/空内容/超长/null用户名/回复）、分页查询（空/有数据/own标记/含回复/单页上限夹紧）、
  * 删除（正常/非本人/不存在/级联删除回复/删除回复减计数）、回复列表查询。
  *
  * @author Family-Tree
@@ -190,6 +191,25 @@ class FamilyMessageApplicationServiceTest {
 
         assertEquals(0L, result.getTotal());
         assertTrue(result.getRecords().isEmpty());
+    }
+
+    @Test
+    void listMessages_sizeOverCap_clampedToMaxPageSize() {
+        when(familyMessageRepository.countByFamilyId(FAMILY_ID, null)).thenReturn(1L);
+        when(familyMessageRepository.findByFamilyId(eq(FAMILY_ID), isNull(), anyInt(), anyInt()))
+                .thenReturn(List.of(buildMessage(1L, USER_ID, "用户A", "留言")));
+        when(familyMessageRepository.findLikedMessageIds(anyList(), eq(USER_ID))).thenReturn(Set.of());
+
+        PageResult<MessageVO> result = messageApplicationService.listMessages(
+                FAMILY_ID, USER_ID, null, 3, 5000);
+
+        ArgumentCaptor<Integer> offsetCaptor = ArgumentCaptor.forClass(Integer.class);
+        ArgumentCaptor<Integer> sizeCaptor = ArgumentCaptor.forClass(Integer.class);
+        verify(familyMessageRepository).findByFamilyId(eq(FAMILY_ID), isNull(),
+                offsetCaptor.capture(), sizeCaptor.capture());
+        assertEquals(100, sizeCaptor.getValue().intValue());
+        assertEquals(200, offsetCaptor.getValue().intValue());
+        assertEquals(100, result.getSize());
     }
 
     @Test

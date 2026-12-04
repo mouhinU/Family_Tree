@@ -5,6 +5,7 @@ import com.mouhin.family.tree.application.service.FamilyRelationApplicationServi
 import com.mouhin.family.tree.application.service.FamilySettingApplicationService;
 import com.mouhin.family.tree.application.service.GedcomApplicationService;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
+import com.mouhin.family.tree.common.dto.DataExportVO;
 import com.mouhin.family.tree.common.dto.FamilyNodeDTO;
 import com.mouhin.family.tree.common.dto.FamilyRelationDTO;
 import com.mouhin.family.tree.common.dto.GedcomImportResultVO;
@@ -30,9 +31,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 数据导入导出控制器
@@ -69,17 +68,13 @@ public class DataExportController extends BaseController {
      */
     @GetMapping("/export")
     @RequireFamilyManager
-    public Result<Map<String, Object>> exportData(HttpSession session, HttpServletRequest request) {
+    public Result<DataExportVO> exportData(HttpSession session, HttpServletRequest request) {
         Long familyId = getCurrentFamilyId(session);
         settingService.assertEnabled(familyId, FamilySettingKeyEnum.DATA_EXPORT_ENABLED);
         List<FamilyNodeDTO> nodes = familyNodeService.listNodes(familyId);
         List<FamilyRelationDTO> relations = familyRelationService.listAllRelations(familyId);
 
-        Map<String, Object> data = new HashMap<>(4);
-        data.put("nodes", nodes);
-        data.put("relations", relations);
-        data.put("nodeCount", nodes.size());
-        data.put("relationCount", relations.size());
+        DataExportVO data = new DataExportVO(nodes, relations, nodes.size(), relations.size());
 
         eventPublisher.publishEvent(OperationPerformedEvent.of(getCurrentUserId(session),
                 (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME),

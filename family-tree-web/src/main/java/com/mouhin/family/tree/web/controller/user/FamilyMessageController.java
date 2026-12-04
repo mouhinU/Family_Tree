@@ -8,6 +8,7 @@ import com.mouhin.family.tree.common.dto.MessageVO;
 import com.mouhin.family.tree.common.dto.PageResult;
 import com.mouhin.family.tree.common.result.Result;
 import jakarta.servlet.http.HttpSession;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -36,7 +37,7 @@ public class FamilyMessageController extends BaseController {
      * @return 操作结果
      */
     @PostMapping
-    public Result<Void> postMessage(@RequestBody MessageCreateDTO dto, HttpSession session) {
+    public Result<Void> postMessage(@Valid @RequestBody MessageCreateDTO dto, HttpSession session) {
         Long userId = getCurrentUserId(session);
         Long familyId = getCurrentFamilyId(session);
         String username = (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME);

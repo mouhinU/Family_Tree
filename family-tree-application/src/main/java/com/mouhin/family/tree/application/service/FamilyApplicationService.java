@@ -2,9 +2,12 @@ package com.mouhin.family.tree.application.service;
 
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.FamilyCreateDTO;
+import com.mouhin.family.tree.common.dto.FamilyInfoUpdateDTO;
 import com.mouhin.family.tree.common.dto.FamilyDTO;
 import com.mouhin.family.tree.common.dto.FamilyJoinDTO;
 import com.mouhin.family.tree.common.dto.FamilyMemberDTO;
+import com.mouhin.family.tree.common.dto.GenerationLayoutDTO;
+import com.mouhin.family.tree.common.dto.OperatorContextDTO;
 import com.mouhin.family.tree.common.dto.NodeCreateDTO;
 import com.mouhin.family.tree.common.dto.PageResult;
 import com.mouhin.family.tree.common.enums.FamilyMemberRoleEnum;
@@ -514,46 +517,41 @@ public class FamilyApplicationService {
     /**
      * 更新家族信息（堂号、祖籍）
      *
-     * @param familyId       家族ID
-     * @param operatorUserId 操作者用户ID
-     * @param hallName       堂号
-     * @param ancestralHome  祖籍
-     * @param operatorName   操作者用户名
-     * @param ipAddress      客户端IP
+     * @param familyId 家族ID
+     * @param dto      待更新的堂号与祖籍
+     * @param operator 操作者上下文（用户ID、用户名、来源IP）
      */
     @Transactional(rollbackFor = Exception.class)
-    public void updateFamilyInfo(Long familyId, Long operatorUserId,
-                                 String hallName, String ancestralHome,
-                                 String operatorName, String ipAddress) {
+    public void updateFamilyInfo(Long familyId, FamilyInfoUpdateDTO dto, OperatorContextDTO operator) {
+        Long operatorUserId = operator.getUserId();
         checkManager(familyId, operatorUserId);
 
         Family family = familyRepository.findById(familyId);
         if (family == null) {
             throw new BusinessException("家族不存在");
         }
-        family.updateHallInfo(hallName, ancestralHome);
+        family.updateHallInfo(dto.getHallName(), dto.getAncestralHome());
         family.setUpdateTime(LocalDateTime.now());
         familyRepository.update(family);
 
         logger.info("Updated family info for family={} by user={}", familyId, operatorUserId);
-        eventPublisher.publishEvent(OperationPerformedEvent.of(operatorUserId, operatorName,
-                "FAMILY_INFO_UPDATE", "更新家族信息(堂号/籍贯)", "family", familyId, familyId, ipAddress));
+        eventPublisher.publishEvent(OperationPerformedEvent.of(operatorUserId, operator.getUsername(),
+                "FAMILY_INFO_UPDATE", "更新家族信息(堂号/籍贯)", "family", familyId, familyId,
+                operator.getIpAddress()));
     }
 
     /**
      * 更新辈分管理布局（行列数）
      *
-     * @param familyId       家族ID
-     * @param operatorUserId 操作者用户ID
-     * @param cols           列数
-     * @param rows           行数
-     * @param operatorName   操作者用户名
-     * @param ipAddress      客户端IP
+     * @param familyId 家族ID
+     * @param dto      目标行列布局
+     * @param operator 操作者上下文（用户ID、用户名、来源IP）
      */
     @Transactional(rollbackFor = Exception.class)
-    public void updateGenerationLayout(Long familyId, Long operatorUserId,
-                                       Integer cols, Integer rows,
-                                       String operatorName, String ipAddress) {
+    public void updateGenerationLayout(Long familyId, GenerationLayoutDTO dto, OperatorContextDTO operator) {
+        Long operatorUserId = operator.getUserId();
+        Integer cols = dto.getCols();
+        Integer rows = dto.getRows();
         checkManager(familyId, operatorUserId);
 
         Family family = familyRepository.findById(familyId);
@@ -567,8 +565,9 @@ public class FamilyApplicationService {
 
         logger.info("Updated generation layout for family={} cols={} rows={} by user={}",
                 familyId, cols, rows, operatorUserId);
-        eventPublisher.publishEvent(OperationPerformedEvent.of(operatorUserId, operatorName,
-                "GENERATION_LAYOUT", "保存辈分管理行列布局", "generation", null, familyId, ipAddress));
+        eventPublisher.publishEvent(OperationPerformedEvent.of(operatorUserId, operator.getUsername(),
+                "GENERATION_LAYOUT", "保存辈分管理行列布局", "generation", null, familyId,
+                operator.getIpAddress()));
     }
 
     /**

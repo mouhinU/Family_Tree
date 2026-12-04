@@ -4,6 +4,7 @@ import com.mouhin.family.tree.common.dto.AffinityCandidateVO;
 import com.mouhin.family.tree.common.dto.FamilyBriefVO;
 import com.mouhin.family.tree.common.dto.NodeAffinityFamilyVO;
 import com.mouhin.family.tree.common.dto.NodeMemberFamilyVO;
+import com.mouhin.family.tree.common.dto.OperatorContextDTO;
 import com.mouhin.family.tree.common.enums.AffinityTypeEnum;
 import com.mouhin.family.tree.common.enums.FamilyMemberRoleEnum;
 import com.mouhin.family.tree.common.enums.NodeLinkSourceEnum;
@@ -190,13 +191,13 @@ class AffinityFamilyApplicationServiceTest {
         when(familyNodeRepository.findById(NODE_ID)).thenReturn(node(NODE_ID, FAMILY_ID, "蒙大"));
         when(crossFamilyLinkRepository.findById(8L)).thenReturn(null);
         assertThrows(BusinessException.class, () -> affinityFamilyApplicationService
-                .unlinkNode(FAMILY_ID, NODE_ID, 8L, VIEWER_ID, "meng", "127.0.0.1"));
+                .unlinkNode(FAMILY_ID, NODE_ID, 8L, new OperatorContextDTO(VIEWER_ID, "meng", "127.0.0.1")));
 
         CrossFamilyLink unrelated = link(8L, FAMILY_ID, 11L, OTHER_FAMILY_ID, DST_NODE_ID,
                 NodeLinkSourceEnum.MANUAL.getCode());
         when(crossFamilyLinkRepository.findById(8L)).thenReturn(unrelated);
         assertThrows(BusinessException.class, () -> affinityFamilyApplicationService
-                .unlinkNode(FAMILY_ID, NODE_ID, 8L, VIEWER_ID, "meng", "127.0.0.1"));
+                .unlinkNode(FAMILY_ID, NODE_ID, 8L, new OperatorContextDTO(VIEWER_ID, "meng", "127.0.0.1")));
         verify(crossFamilyLinkRepository, never()).removeById(any());
     }
 
@@ -210,7 +211,7 @@ class AffinityFamilyApplicationServiceTest {
         when(visibilityApplicationService.isManager(OTHER_FAMILY_ID, VIEWER_ID)).thenReturn(false);
 
         assertThrows(BusinessException.class, () -> affinityFamilyApplicationService
-                .unlinkNode(FAMILY_ID, NODE_ID, 8L, VIEWER_ID, "meng", "127.0.0.1"));
+                .unlinkNode(FAMILY_ID, NODE_ID, 8L, new OperatorContextDTO(VIEWER_ID, "meng", "127.0.0.1")));
         verify(crossFamilyLinkRepository, never()).removeById(any());
     }
 
@@ -223,7 +224,8 @@ class AffinityFamilyApplicationServiceTest {
         when(visibilityApplicationService.isManager(FAMILY_ID, VIEWER_ID)).thenReturn(false);
         when(visibilityApplicationService.isManager(OTHER_FAMILY_ID, VIEWER_ID)).thenReturn(true);
 
-        affinityFamilyApplicationService.unlinkNode(FAMILY_ID, NODE_ID, 8L, VIEWER_ID, "meng", "127.0.0.1");
+        affinityFamilyApplicationService.unlinkNode(FAMILY_ID, NODE_ID, 8L,
+                new OperatorContextDTO(VIEWER_ID, "meng", "127.0.0.1"));
 
         verify(crossFamilyLinkRepository).removeById(8L);
         verify(eventPublisher).publishEvent(any(OperationPerformedEvent.class));

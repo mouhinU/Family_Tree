@@ -70,8 +70,8 @@ public class PhotoApplicationService {
         photo.validateForCreate();
         familyPhotoRepository.save(photo);
         logger.info("用户 {} 在家族 {} 上传照片: id={}", userId, familyId, photo.getId());
-        operationLogPublish(userId, username, "PHOTO_UPLOAD",
-                "上传家族照片: " + photo.getTitle(), "photo", photo.getId(), familyId);
+        eventPublisher.publishEvent(OperationPerformedEvent.of(userId, username, "PHOTO_UPLOAD",
+                "上传家族照片: " + photo.getTitle(), "photo", photo.getId(), familyId, null));
         return toPhotoVO(photo, userId);
     }
 
@@ -143,8 +143,8 @@ public class PhotoApplicationService {
         familyPhotoRepository.removeTagsByPhotoId(photoId);
         familyPhotoRepository.removeById(photoId);
         logger.info("用户 {} 删除照片: id={}", userId, photoId);
-        operationLogPublish(userId, photo.getUsername(), "PHOTO_DELETE",
-                "删除家族照片: " + photo.getTitle(), "photo", photoId, photo.getFamilyId());
+        eventPublisher.publishEvent(OperationPerformedEvent.of(userId, photo.getUsername(), "PHOTO_DELETE",
+                "删除家族照片: " + photo.getTitle(), "photo", photoId, photo.getFamilyId(), null));
         return removed;
     }
 
@@ -237,14 +237,5 @@ public class PhotoApplicationService {
         vo.setNodeId(tag.getNodeId());
         vo.setNodeName(tag.getNodeName());
         return vo;
-    }
-
-    /**
-     * 发布统一操作审计事件（相册操作无请求上下文，IP 置空）
-     */
-    private void operationLogPublish(Long userId, String username, String operationType,
-                                     String operationDesc, String targetType, Long targetId, Long familyId) {
-        eventPublisher.publishEvent(OperationPerformedEvent.of(userId, username, operationType,
-                operationDesc, targetType, targetId, familyId, null));
     }
 }

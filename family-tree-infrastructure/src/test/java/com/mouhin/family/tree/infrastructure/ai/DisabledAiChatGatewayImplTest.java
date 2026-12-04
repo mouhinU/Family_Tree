@@ -12,9 +12,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @author Family-Tree
  * @date 2026-08-30
  */
-class DisabledAiChatGatewayTest {
+class DisabledAiChatGatewayImplTest {
 
-    private final DisabledAiChatGateway gateway = new DisabledAiChatGateway();
+    private final DisabledAiChatGatewayImpl gateway = new DisabledAiChatGatewayImpl();
 
     @Test
     void chat_throwsBusinessException() {

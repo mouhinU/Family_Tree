@@ -3,6 +3,7 @@ package com.mouhin.family.tree.web.controller;
 import com.mouhin.family.tree.application.service.AiApplicationService;
 import com.mouhin.family.tree.application.service.FamilySettingApplicationService;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
+import com.mouhin.family.tree.common.dto.AiStatusVO;
 import com.mouhin.family.tree.common.enums.FamilySettingKeyEnum;
 import com.mouhin.family.tree.common.result.Result;
 import com.mouhin.family.tree.web.controller.user.AiController;
@@ -13,8 +14,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
-
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
@@ -53,10 +52,10 @@ class AiControllerTest {
 
     @Test
     void statusNotConfiguredByDefault() {
-        Result<Map<String, Object>> result = aiController.status(session);
+        Result<AiStatusVO> result = aiController.status(session);
 
         assertEquals(200, result.getCode());
-        assertEquals(Boolean.FALSE, result.getData().get("configured"));
+        assertEquals(Boolean.FALSE, result.getData().getConfigured());
     }
 
     @Test
@@ -64,9 +63,9 @@ class AiControllerTest {
         ReflectionTestUtils.setField(aiController, "llmEnabled", true);
         ReflectionTestUtils.setField(aiController, "openaiApiKey", "  ");
 
-        Result<Map<String, Object>> result = aiController.status(session);
+        Result<AiStatusVO> result = aiController.status(session);
 
-        assertEquals(Boolean.FALSE, result.getData().get("configured"));
+        assertEquals(Boolean.FALSE, result.getData().getConfigured());
     }
 
     @Test
@@ -74,9 +73,9 @@ class AiControllerTest {
         ReflectionTestUtils.setField(aiController, "llmEnabled", false);
         ReflectionTestUtils.setField(aiController, "openaiApiKey", "sk-test-key");
 
-        Result<Map<String, Object>> result = aiController.status(session);
+        Result<AiStatusVO> result = aiController.status(session);
 
-        assertEquals(Boolean.FALSE, result.getData().get("configured"));
+        assertEquals(Boolean.FALSE, result.getData().getConfigured());
     }
 
     @Test
@@ -87,9 +86,9 @@ class AiControllerTest {
         when(settingService.isEnabled(eq(FAMILY_ID), eq(FamilySettingKeyEnum.AI_FEATURE_ENABLED)))
                 .thenReturn(true);
 
-        Result<Map<String, Object>> result = aiController.status(session);
+        Result<AiStatusVO> result = aiController.status(session);
 
-        assertEquals(Boolean.TRUE, result.getData().get("configured"));
+        assertEquals(Boolean.TRUE, result.getData().getConfigured());
     }
 
     @Test
@@ -100,9 +99,9 @@ class AiControllerTest {
         when(settingService.isEnabled(eq(FAMILY_ID), eq(FamilySettingKeyEnum.AI_FEATURE_ENABLED)))
                 .thenReturn(false);
 
-        Result<Map<String, Object>> result = aiController.status(session);
+        Result<AiStatusVO> result = aiController.status(session);
 
-        assertEquals(Boolean.FALSE, result.getData().get("configured"));
+        assertEquals(Boolean.FALSE, result.getData().getConfigured());
     }
 
     @Test
@@ -111,9 +110,9 @@ class AiControllerTest {
         ReflectionTestUtils.setField(aiController, "openaiApiKey", "sk-test-key");
         when(session.getAttribute(FamilyTreeConsts.SESSION_FAMILY_ID)).thenReturn(null);
 
-        Result<Map<String, Object>> result = aiController.status(session);
+        Result<AiStatusVO> result = aiController.status(session);
 
-        assertEquals(Boolean.FALSE, result.getData().get("configured"));
+        assertEquals(Boolean.FALSE, result.getData().getConfigured());
         verify(settingService, never()).isEnabled(any(), any());
     }
 }

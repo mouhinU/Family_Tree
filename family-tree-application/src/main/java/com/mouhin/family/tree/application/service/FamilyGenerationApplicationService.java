@@ -60,6 +60,9 @@ public class FamilyGenerationApplicationService {
         if (dtos == null || dtos.isEmpty()) {
             return;
         }
+        if (dtos.size() > FamilyTreeConsts.MAX_BATCH_SIZE) {
+            throw new BusinessException("单次最多提交" + FamilyTreeConsts.MAX_BATCH_SIZE + "个辈分");
+        }
         for (FamilyGenerationDTO dto : dtos) {
             if (dto.getGeneration() == null) {
                 throw new BusinessException("世代不能为空");

@@ -69,16 +69,16 @@ public class FamilyTreeDomainService {
 
         Set<Long> visited = new HashSet<>();
         Set<Long> globalSatelliteSpouseIds = new HashSet<>();
+        TreeContext context = new TreeContext(spouseRelByNode, childIdsByParent, parentIdsByChild,
+                nodeMap, childIds, visited, globalSatelliteSpouseIds, contestedSpouseSet,
+                contestedPreferredHusband);
         List<TreeNodeVO> tree = new ArrayList<>();
 
         for (FamilyNode root : roots) {
             if (visited.contains(root.getId())) {
                 continue;
             }
-            TreeNodeVO vo = buildSubTree(root, spouseRelByNode, childIdsByParent,
-                    parentIdsByChild, nodeMap, visited, childIds,
-                    globalSatelliteSpouseIds, contestedSpouseSet,
-                    contestedPreferredHusband);
+            TreeNodeVO vo = buildSubTree(root, context);
             tree.add(vo);
         }
 
@@ -114,13 +114,9 @@ public class FamilyTreeDomainService {
         calculateContestedSpouses(spouseRelByNode, contestedSpouseSet,
                 contestedPreferredHusband);
 
-        Set<Long> visited = new HashSet<>();
-        Set<Long> globalSatelliteSpouseIds = new HashSet<>();
-
-        return buildSubTree(rootNode, spouseRelByNode, childIdsByParent,
-                parentIdsByChild, nodeMap, visited, childIds,
-                globalSatelliteSpouseIds, contestedSpouseSet,
-                contestedPreferredHusband);
+        return buildSubTree(rootNode, new TreeContext(spouseRelByNode, childIdsByParent,
+                parentIdsByChild, nodeMap, childIds, new HashSet<>(), new HashSet<>(),
+                contestedSpouseSet, contestedPreferredHusband));
     }
 
     /**
@@ -214,16 +210,16 @@ public class FamilyTreeDomainService {
     /**
      * 构建子树（递归）
      */
-    private TreeNodeVO buildSubTree(FamilyNode node,
-                                    Map<Long, List<FamilyRelation>> spouseRelByNode,
-                                    Map<Long, List<Long>> childIdsByParent,
-                                    Map<Long, List<Long>> parentIdsByChild,
-                                    Map<Long, FamilyNode> nodeMap,
-                                    Set<Long> visited,
-                                    Set<Long> childIds,
-                                    Set<Long> globalSatelliteSpouseIds,
-                                    Set<Long> contestedSpouseSet,
-                                    Map<Long, Long> contestedPreferredHusband) {
+    private TreeNodeVO buildSubTree(FamilyNode node, TreeContext context) {
+        Map<Long, List<FamilyRelation>> spouseRelByNode = context.spouseRelByNode();
+        Map<Long, List<Long>> childIdsByParent = context.childIdsByParent();
+        Map<Long, List<Long>> parentIdsByChild = context.parentIdsByChild();
+        Map<Long, FamilyNode> nodeMap = context.nodeMap();
+        Set<Long> visited = context.visited();
+        Set<Long> childIds = context.childIds();
+        Set<Long> globalSatelliteSpouseIds = context.globalSatelliteSpouseIds();
+        Set<Long> contestedSpouseSet = context.contestedSpouseSet();
+        Map<Long, Long> contestedPreferredHusband = context.contestedPreferredHusband();
         if (visited.contains(node.getId())) {
             return toVO(node);
         }
@@ -340,10 +336,7 @@ public class FamilyTreeDomainService {
                 .collect(Collectors.toList());
 
         for (FamilyNode childNode : childNodes) {
-            TreeNodeVO childVO = buildSubTree(childNode, spouseRelByNode,
-                    childIdsByParent, parentIdsByChild, nodeMap, visited, childIds,
-                    globalSatelliteSpouseIds, contestedSpouseSet,
-                    contestedPreferredHusband);
+            TreeNodeVO childVO = buildSubTree(childNode, context);
             vo.getChildren().add(childVO);
         }
 
@@ -487,5 +480,29 @@ public class FamilyTreeDomainService {
         vo.setBirthOrder(node.getBirthOrder());
         vo.setColorLabel(node.getColorLabel());
         return vo;
+    }
+
+    /**
+     * 建树过程的只读索引与遍历状态集合（一次建树共享一份，递归过程原地更新 visited 等可变集合）
+     *
+     * @param spouseRelByNode          节点到其配偶关系边的索引
+     * @param childIdsByParent         父节点到子女ID列表的索引
+     * @param parentIdsByChild         子女到父节点ID列表的索引
+     * @param nodeMap                  节点ID到领域节点的索引
+     * @param childIds                 有父边的节点ID集合，用于区分血亲配偶与入嫁配偶
+     * @param visited                  已挂载节点ID集合，防止环与重复挂载
+     * @param globalSatelliteSpouseIds 跨支已作为卫星配偶挂载的节点ID集合
+     * @param contestedSpouseSet       存在改嫁/续弦争议的配偶节点ID集合
+     * @param contestedPreferredHusband 争议配偶的优先挂载丈夫节点ID
+     */
+    private record TreeContext(Map<Long, List<FamilyRelation>> spouseRelByNode,
+                               Map<Long, List<Long>> childIdsByParent,
+                               Map<Long, List<Long>> parentIdsByChild,
+                               Map<Long, FamilyNode> nodeMap,
+                               Set<Long> childIds,
+                               Set<Long> visited,
+                               Set<Long> globalSatelliteSpouseIds,
+                               Set<Long> contestedSpouseSet,
+                               Map<Long, Long> contestedPreferredHusband) {
     }
 }

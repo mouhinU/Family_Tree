@@ -87,7 +87,8 @@ ai:
     enabled: false
 
 # 阿里云短信认证服务（Dypnsapi，SendSmsVerifyCode 验证码短信）：enabled=false 或未配置时走日志模式，
-# 验证码仅落 INFO 日志（本地开发/端到端测试可用）。凭据、签名与模板全部经环境变量注入，
+# 该模式只落一条 INFO 表明"未接入网关"，验证码原文不入日志（红线 #5）；本地开发/端到端测试取码
+# 读 Redis 键 sms:code:<场景>:<手机号>。凭据、签名与模板全部经环境变量注入，
 # Secret 不入库不落日志；SignName/TemplateCode 须为短信认证服务赠送组合（恒创联众 / 100001），
 # 验证码由服务端生成并经 Redis 自校验（自定义码模式，阿里云侧不核验）
 aliyun:

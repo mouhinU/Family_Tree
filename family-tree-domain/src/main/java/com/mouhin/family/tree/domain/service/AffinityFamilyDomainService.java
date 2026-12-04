@@ -14,10 +14,8 @@ import com.mouhin.family.tree.domain.repository.FamilyRepository;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 
 /**
  * 亲族家族领域服务：给定族谱节点解析其父族/母族/妻族/夫族
@@ -86,12 +84,11 @@ public class AffinityFamilyDomainService {
                     origin.linkId(), origin.linkSource(), origin.confirmedBy()));
         }
 
-        Set<String> visited = new HashSet<>(16);
         for (FamilyRelation relation : relations) {
             if (relation.isParentChild() || relation.isAdoption()) {
-                appendMotherFamily(result, relation, node, visited, nativeToCurrentFamily);
+                appendMotherFamily(result, relation, node, nativeToCurrentFamily);
             } else if (relation.isSpouse()) {
-                appendSpouseFamily(result, relation, node, visited, nativeToCurrentFamily);
+                appendSpouseFamily(result, relation, node, nativeToCurrentFamily);
             }
         }
         return result;
@@ -117,7 +114,7 @@ public class AffinityFamilyDomainService {
      * 母亲入嫁本族且出身无证据时不显示（林世强类，不猜测）
      */
     private void appendMotherFamily(List<AffinityFamilyValueObject> result, FamilyRelation relation,
-                                    FamilyNode node, Set<String> visited, boolean nativeToCurrentFamily) {
+                                    FamilyNode node, boolean nativeToCurrentFamily) {
         if (!Objects.equals(relation.getToNodeId(), node.getId())) {
             return;
         }
@@ -130,11 +127,11 @@ public class AffinityFamilyDomainService {
             return;
         }
         if (!Objects.equals(origin.familyId(), node.getFamilyId())) {
-            addAffinityRow(result, AffinityTypeEnum.MOTHER, origin.familyId(), origin.familyName(),
-                    mother, origin, visited);
+            addAffinityRow(result, buildRow(AffinityTypeEnum.MOTHER, origin.familyId(),
+                    origin.familyName(), mother, origin));
         } else if (!nativeToCurrentFamily && hasOriginEvidence(mother, origin)) {
-            addAffinityRow(result, AffinityTypeEnum.MOTHER, node.getFamilyId(),
-                    currentFamilyName(node.getFamilyId()), mother, origin, visited);
+            addAffinityRow(result, buildRow(AffinityTypeEnum.MOTHER, node.getFamilyId(),
+                    currentFamilyName(node.getFamilyId()), mother, origin));
         }
     }
 
@@ -144,7 +141,7 @@ public class AffinityFamilyDomainService {
      * 本族应以妻族/夫族身份显示给入嫁方（冉从桃/谭丽萍类节点，2026-11-22 修订）
      */
     private void appendSpouseFamily(List<AffinityFamilyValueObject> result, FamilyRelation relation,
-                                    FamilyNode node, Set<String> visited, boolean nativeToCurrentFamily) {
+                                    FamilyNode node, boolean nativeToCurrentFamily) {
         Long spouseId = relation.getSpouseId(node.getId());
         if (spouseId == null) {
             return;
@@ -159,27 +156,36 @@ public class AffinityFamilyDomainService {
         }
         OriginFamilyValueObject origin = resolveOriginFamily(spouse, null);
         if (origin.familyId() != null && !Objects.equals(origin.familyId(), node.getFamilyId())) {
-            addAffinityRow(result, type, origin.familyId(), origin.familyName(), spouse, origin, visited);
+            addAffinityRow(result, buildRow(type, origin.familyId(), origin.familyName(), spouse, origin));
         } else if (!nativeToCurrentFamily && hasOriginEvidence(spouse, origin)) {
             Family currentFamily = familyRepository.findById(node.getFamilyId());
             if (currentFamily != null) {
-                addAffinityRow(result, type, currentFamily.getId(), currentFamily.getName(), spouse, origin, visited);
+                addAffinityRow(result, buildRow(type, currentFamily.getId(), currentFamily.getName(),
+                        spouse, origin));
             }
         }
     }
 
     /**
-     * 去重后追加亲族视图行（键为 类型:家族:对应人）
+     * 由出身解析结果组装一行亲族视图：家族归属可被"本族"覆盖，链接证据始终取自出身结果
      */
-    private void addAffinityRow(List<AffinityFamilyValueObject> result, AffinityTypeEnum type,
-                                Long familyId, String familyName, FamilyNode relative,
-                                OriginFamilyValueObject origin, Set<String> visited) {
-        if (!visited.add(type.name() + ":" + familyId + ":" + relative.getId())) {
-            return;
-        }
-        result.add(new AffinityFamilyValueObject(type, familyId, familyName,
+    private AffinityFamilyValueObject buildRow(AffinityTypeEnum type, Long familyId, String familyName,
+                                               FamilyNode relative, OriginFamilyValueObject origin) {
+        return new AffinityFamilyValueObject(type, familyId, familyName,
                 relative.getId(), relative.getName(),
-                origin.linkId(), origin.linkSource(), origin.confirmedBy()));
+                origin.linkId(), origin.linkSource(), origin.confirmedBy());
+    }
+
+    /**
+     * 去重后追加亲族视图行（同一 类型:家族:对应人 只保留首条）
+     */
+    private void addAffinityRow(List<AffinityFamilyValueObject> result, AffinityFamilyValueObject row) {
+        boolean duplicated = result.stream().anyMatch(existed -> existed.type() == row.type()
+                && Objects.equals(existed.familyId(), row.familyId())
+                && Objects.equals(existed.relatedPersonNodeId(), row.relatedPersonNodeId()));
+        if (!duplicated) {
+            result.add(row);
+        }
     }
 
     /**

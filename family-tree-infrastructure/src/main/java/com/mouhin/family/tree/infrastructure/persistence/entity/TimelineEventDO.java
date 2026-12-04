@@ -1,6 +1,7 @@
 package com.mouhin.family.tree.infrastructure.persistence.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Getter;
@@ -67,9 +68,10 @@ public class TimelineEventDO {
     private Long relationId;
 
     /**
-     * 是否新增数据：1新增 0修改
+     * 是否新增数据：1新增 0修改（POJO 属性按红线 #7 不带 `is` 前缀，列名显式映射）
      */
-    private Boolean isNew;
+    @TableField("is_new")
+    private Boolean newlyAdded;
 
     /**
      * 创建时间

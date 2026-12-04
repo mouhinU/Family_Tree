@@ -1,9 +1,11 @@
 package com.mouhin.family.tree.domain.entity;
 
+import java.util.Objects;
+
 /**
  * 巡检配额上下文：应用层按平台生效配置解析出的规模上限，供配额类巡检项比对存量数据。
  *
- * <p>只读值对象。家族级覆盖（如 MAX_NODE_COUNT 的单族覆盖）由探测语句在库内比对，
+ * <p>值对象：无标识、按值比较、构造后不可变。家族级覆盖（如 MAX_NODE_COUNT 的单族覆盖）由探测语句在库内比对，
  * 此处仅承载平台生效值作为缺省上限。</p>
  *
  * @author Family-Tree
@@ -32,6 +34,23 @@ public final class InspectionQuota {
 
     public int getMaxFamilyMembers() {
         return maxFamilyMembers;
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof InspectionQuota)) {
+            return false;
+        }
+        InspectionQuota other = (InspectionQuota) obj;
+        return maxNodeCount == other.maxNodeCount && maxFamilyMembers == other.maxFamilyMembers;
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(maxNodeCount, maxFamilyMembers);
     }
 
     @Override

@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 import java.util.Objects;
 
 /**
- * 家族活动实体（聚会组织、报名与费用 AA 的聚合根）
+ * 家族活动聚合根实体（`EventSignup` 无独立端口，读写按活动 ID 或活动 + 用户定位，撤销报名与活动级联清理见其端口）
  *
  * @author Family-Tree
  * @date 2026-08-30

@@ -332,8 +332,8 @@
                 method: 'POST'
             });
             if (res.code === 200 && res.data) {
-                var nodeCount = res.data.nodes ? res.data.nodes.length : 0;
-                var relationCount = res.data.relations ? res.data.relations.length : 0;
+                var nodeCount = res.data.nodeCount || 0;
+                var relationCount = res.data.relationCount || 0;
                 var html = '<div style="text-align:left;">'
                     + '<h4 style="margin-bottom:12px;">快照预览</h4>'
                     + '<p>此快照包含 <strong>' + nodeCount + '</strong> 个节点和 <strong>'

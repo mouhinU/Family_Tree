@@ -7,6 +7,7 @@ import com.mouhin.family.tree.common.dto.FamilySettingSaveDTO;
 import com.mouhin.family.tree.common.dto.FamilySettingVO;
 import com.mouhin.family.tree.common.dto.GenerationRepairSummaryVO;
 import com.mouhin.family.tree.common.dto.OperationLogDTO;
+import com.mouhin.family.tree.common.dto.OperationLogQuery;
 import com.mouhin.family.tree.common.dto.PageResult;
 import com.mouhin.family.tree.common.dto.PlatformOperationLogVO;
 import com.mouhin.family.tree.common.dto.PlatformOverviewVO;
@@ -23,6 +24,7 @@ import com.mouhin.family.tree.domain.entity.FamilyMember;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.entity.FamilyUserNode;
 import com.mouhin.family.tree.domain.entity.OperationLog;
+import com.mouhin.family.tree.domain.entity.OperationLogFilter;
 import com.mouhin.family.tree.domain.entity.PlatformSetting;
 import com.mouhin.family.tree.domain.entity.FamilySetting;
 import com.mouhin.family.tree.domain.entity.User;
@@ -48,6 +50,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -881,8 +884,9 @@ class PlatformAdminApplicationServiceTest {
     @Test
     void logSearchWithoutFiltersReadsAllFamiliesAndFillsFamilyNames() {
         PlatformAdminApplicationService service = newService("mouhin");
-        when(operationLogRepository.countByFilter(null, null, null, null, null)).thenReturn(2L);
-        when(operationLogRepository.listByFilter(null, null, null, null, null, 0, 20))
+        OperationLogFilter emptyFilter = new OperationLogFilter(null, null, null, null, null);
+        when(operationLogRepository.countByFilter(emptyFilter)).thenReturn(2L);
+        when(operationLogRepository.listByFilter(emptyFilter, 0, 20))
                 .thenReturn(List.of(operationLog(1L, FAMILY_ID, "NODE_CREATE"),
                         operationLog(2L, SECOND_FAMILY_ID, "LOGIN")));
         Family second = family();
@@ -891,7 +895,7 @@ class PlatformAdminApplicationServiceTest {
         when(familyRepository.findByIds(anyList())).thenReturn(List.of(family(), second));
 
         PageResult<PlatformOperationLogVO> result = service.listOperationLogs(
-                null, null, null, null, null, 1, 20);
+                logQuery(null, null, null, null, null, 1, 20));
 
         assertEquals(2L, result.getTotal());
         assertEquals("蒙氏家族", result.getRecords().get(0).getFamilyName());
@@ -902,15 +906,15 @@ class PlatformAdminApplicationServiceTest {
     @Test
     void logSearchShortCircuitsWhenNothingMatches() {
         PlatformAdminApplicationService service = newService("mouhin");
-        when(operationLogRepository.countByFilter(FAMILY_ID, "LOGIN", "meng", null, null)).thenReturn(0L);
+        when(operationLogRepository.countByFilter(
+                new OperationLogFilter(FAMILY_ID, "LOGIN", "meng", null, null))).thenReturn(0L);
 
         PageResult<PlatformOperationLogVO> result = service.listOperationLogs(
-                FAMILY_ID, "LOGIN", "meng", null, null, 1, 20);
+                logQuery(FAMILY_ID, "LOGIN", "meng", null, null, 1, 20));
 
         assertEquals(0L, result.getTotal());
         assertTrue(result.getRecords().isEmpty());
-        verify(operationLogRepository, never())
-                .listByFilter(any(), any(), any(), any(), any(), anyInt(), anyInt());
+        verify(operationLogRepository, never()).listByFilter(any(), anyInt(), anyInt());
     }
 
     @Test
@@ -918,12 +922,15 @@ class PlatformAdminApplicationServiceTest {
         PlatformAdminApplicationService service = newService("mouhin");
         LocalDateTime start = LocalDateTime.of(2026, 11, 1, 0, 0);
         LocalDateTime end = LocalDateTime.of(2026, 11, 16, 23, 59, 59);
-        when(operationLogRepository.countByFilter(FAMILY_ID, "LOGIN", "meng", start, end)).thenReturn(30L);
-        when(operationLogRepository.listByFilter(FAMILY_ID, "LOGIN", "meng", start, end, 40, 20))
+        when(operationLogRepository.countByFilter(
+                new OperationLogFilter(FAMILY_ID, "LOGIN", "meng", start, end))).thenReturn(30L);
+        when(operationLogRepository.listByFilter(
+                new OperationLogFilter(FAMILY_ID, "LOGIN", "meng", start, end), 40, 20))
                 .thenReturn(List.of(operationLog(3L, null, "LOGIN")));
 
         PageResult<PlatformOperationLogVO> result = service.listOperationLogs(
-                FAMILY_ID, "  LOGIN  ", "  meng  ", start, end, 3, 20);
+                logQuery(FAMILY_ID, "  LOGIN  ", "  meng  ",
+                        LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 16), 3, 20));
 
         // 家族无关日志（登录）没有家族名可回填，但行本身仍要留痕
         assertNull(result.getRecords().get(0).getFamilyName());
@@ -933,15 +940,16 @@ class PlatformAdminApplicationServiceTest {
     @Test
     void logSearchCapsPageSizeAndFloorPage() {
         PlatformAdminApplicationService service = newService("mouhin");
-        when(operationLogRepository.countByFilter(null, null, null, null, null)).thenReturn(1L);
-        when(operationLogRepository.listByFilter(null, null, null, null, null, 0, 100))
+        OperationLogFilter emptyFilter = new OperationLogFilter(null, null, null, null, null);
+        when(operationLogRepository.countByFilter(emptyFilter)).thenReturn(1L);
+        when(operationLogRepository.listByFilter(emptyFilter, 0, 100))
                 .thenReturn(List.of(operationLog(4L, FAMILY_ID, "LOGIN")));
         when(familyRepository.findByIds(anyList())).thenReturn(List.of(family()));
 
         PageResult<PlatformOperationLogVO> oversized = service.listOperationLogs(
-                null, null, null, null, null, 0, 500);
+                logQuery(null, null, null, null, null, 0, 500));
         PageResult<PlatformOperationLogVO> blankFilters = service.listOperationLogs(
-                null, "   ", "   ", null, null, 1, 100);
+                logQuery(null, "   ", "   ", null, null, 1, 100));
 
         assertEquals(100, oversized.getSize());
         assertEquals(1, oversized.getPage());
@@ -951,30 +959,45 @@ class PlatformAdminApplicationServiceTest {
     @Test
     void reversedTimeRangeIsRejectedBeforeAnyQuery() {
         PlatformAdminApplicationService service = newService("mouhin");
-        LocalDateTime start = LocalDateTime.of(2026, 11, 16, 0, 0);
-        LocalDateTime end = LocalDateTime.of(2026, 11, 1, 0, 0);
 
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.listOperationLogs(null, null, null, start, end, 1, 20));
+                () -> service.listOperationLogs(logQuery(null, null, null,
+                        LocalDate.of(2026, 11, 16), LocalDate.of(2026, 11, 1), 1, 20)));
 
         assertEquals("开始时间不能晚于结束时间", ex.getMessage());
-        verify(operationLogRepository, never())
-                .countByFilter(any(), any(), any(), any(), any());
+        verify(operationLogRepository, never()).countByFilter(any());
     }
 
     @Test
     void logSearchLeavesFamilyNameEmptyWhenFamilyDeleted() {
         PlatformAdminApplicationService service = newService("mouhin");
-        when(operationLogRepository.countByFilter(null, null, null, null, null)).thenReturn(1L);
-        when(operationLogRepository.listByFilter(null, null, null, null, null, 0, 20))
+        OperationLogFilter emptyFilter = new OperationLogFilter(null, null, null, null, null);
+        when(operationLogRepository.countByFilter(emptyFilter)).thenReturn(1L);
+        when(operationLogRepository.listByFilter(emptyFilter, 0, 20))
                 .thenReturn(List.of(operationLog(5L, FAMILY_ID, "NODE_DELETE")));
         when(familyRepository.findByIds(anyList())).thenReturn(List.of());
 
         PageResult<PlatformOperationLogVO> result = service.listOperationLogs(
-                null, null, null, null, null, 1, 20);
+                logQuery(null, null, null, null, null, 1, 20));
 
         assertEquals(FAMILY_ID, result.getRecords().get(0).getFamilyId());
         assertNull(result.getRecords().get(0).getFamilyName());
+    }
+
+    /**
+     * 组装日志检索查询对象，便于逐个用例只声明变化的条件
+     */
+    private OperationLogQuery logQuery(Long familyId, String operationType, String keyword,
+                                       LocalDate startDate, LocalDate endDate, Integer page, Integer size) {
+        OperationLogQuery query = new OperationLogQuery();
+        query.setFamilyId(familyId);
+        query.setOperationType(operationType);
+        query.setKeyword(keyword);
+        query.setStartDate(startDate);
+        query.setEndDate(endDate);
+        query.setPage(page);
+        query.setSize(size);
+        return query;
     }
 
     @Test

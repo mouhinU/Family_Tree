@@ -2,6 +2,7 @@ package com.mouhin.family.tree.application.service;
 
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.GedcomImportResultVO;
+import com.mouhin.family.tree.common.dto.OperatorContextDTO;
 import com.mouhin.family.tree.common.enums.RelationTypeEnum;
 import com.mouhin.family.tree.common.exception.BusinessException;
 import com.mouhin.family.tree.common.util.LunarSolarUtil;
@@ -96,7 +97,7 @@ public class GedcomApplicationService {
     @Transactional(rollbackFor = Exception.class)
     public GedcomImportResultVO importGedcom(Long familyId, Long userId, String username,
                                              String ipAddress, String content) {
-        return doImport(familyId, userId, username, ipAddress, content, true);
+        return doImport(familyId, content, new OperatorContextDTO(userId, username, ipAddress), true);
     }
 
     /**
@@ -112,7 +113,7 @@ public class GedcomApplicationService {
     @Transactional(rollbackFor = Exception.class)
     public GedcomImportResultVO appendImportGedcom(Long familyId, Long userId, String username,
                                                    String ipAddress, String content) {
-        return doImport(familyId, userId, username, ipAddress, content, false);
+        return doImport(familyId, content, new OperatorContextDTO(userId, username, ipAddress), false);
     }
 
     /**
@@ -152,16 +153,15 @@ public class GedcomApplicationService {
     /**
      * 执行导入逻辑
      *
-     * @param familyId  目标家族ID
-     * @param userId    操作用户ID
-     * @param username  操作用户名
-     * @param ipAddress 客户端IP
-     * @param content   GEDCOM 文件内容
+     * @param familyId 目标家族ID
+     * @param content  GEDCOM 文件内容
+     * @param operator 操作人上下文（用户ID、用户名、来源IP）
      * @param overwrite 是否覆盖现有数据
      * @return 导入结果
      */
-    private GedcomImportResultVO doImport(Long familyId, Long userId, String username,
-                                          String ipAddress, String content, boolean overwrite) {
+    private GedcomImportResultVO doImport(Long familyId, String content,
+                                          OperatorContextDTO operator, boolean overwrite) {
+        Long userId = operator.getUserId();
         GedcomData data = gedcomParserDomainService.parse(content);
 
         if (data.getIndividuals().isEmpty()) {
@@ -200,7 +200,7 @@ public class GedcomApplicationService {
         // 发布事件（树结构变更 + 导入操作日志）
         eventPublisher.publishEvent(FamilyTreeUpdatedEvent.of(familyId));
         eventPublisher.publishEvent(GedcomImportedEvent.of(familyId, xrefToNodeId.size(),
-                relationCount, overwrite, userId, username, ipAddress));
+                relationCount, overwrite, userId, operator.getUsername(), operator.getIpAddress()));
 
         // 构建结果
         GedcomImportResultVO result = new GedcomImportResultVO();

@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -259,7 +260,40 @@ class FamilyNodeVisibilityApplicationServiceTest {
         assertTrue(ex.getMessage().contains("仅管理员"));
     }
 
+    // ========== 关系可见集合：resolveVisibleRelationIds ==========
+
+    @Test
+    void resolveVisibleRelationIds_unrestricted_returnsNullAndSkipsLookups() {
+        assertNull(service.resolveVisibleRelationIds(FAMILY_ID, null));
+        verify(familyRelationRepository, never()).findByFamilyId(anyLong());
+    }
+
+    @Test
+    void resolveVisibleRelationIds_keepsOnlyBothEndsVisible() {
+        when(familyRelationRepository.findByFamilyId(FAMILY_ID)).thenReturn(List.of(
+                relWithId(10L, SELF, 401L, RelationTypeEnum.SPOUSE.getCode()),
+                relWithId(11L, SELF, 700L, RelationTypeEnum.PARENT_CHILD.getCode()),
+                relWithId(12L, 100L, 200L, RelationTypeEnum.PARENT_CHILD.getCode())));
+
+        Set<Long> result = service.resolveVisibleRelationIds(FAMILY_ID, Set.of(SELF, 401L, 500L));
+
+        assertEquals(Set.of(10L), result);
+    }
+
+    @Test
+    void resolveVisibleRelationIds_emptyNodeSet_returnsEmpty() {
+        when(familyRelationRepository.findByFamilyId(FAMILY_ID)).thenReturn(lineageRelations());
+
+        assertTrue(service.resolveVisibleRelationIds(FAMILY_ID, Set.of()).isEmpty());
+    }
+
     // ========== 测试夹具 ==========
+
+    private FamilyRelation relWithId(long id, long from, long to, int type) {
+        FamilyRelation relation = rel(from, to, type);
+        relation.setId(id);
+        return relation;
+    }
 
     private void stubMember(String role) {
         when(familyMemberRepository.findByFamilyIdAndUserId(FAMILY_ID, USER_ID)).thenReturn(member(role));

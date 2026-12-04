@@ -8,6 +8,7 @@ import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.web.security.NodeAccessActionEnum;
 import com.mouhin.family.tree.web.security.RequireNodeAccess;
 import jakarta.servlet.http.HttpSession;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -33,7 +34,7 @@ public class FamilyOfferingController extends BaseController {
      */
     @PostMapping
     @RequireNodeAccess(node = "#dto.nodeId", action = NodeAccessActionEnum.OPERATE)
-    public Result<Void> offer(@RequestBody OfferingDTO dto, HttpSession session) {
+    public Result<Void> offer(@Valid @RequestBody OfferingDTO dto, HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
         familyOfferingService.offer(familyId, userId, dto);

@@ -9,6 +9,7 @@ import com.google.zxing.qrcode.QRCodeReader;
 import com.mouhin.family.tree.application.service.FamilyApplicationService;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.FamilyDTO;
+import com.mouhin.family.tree.common.dto.InviteLinkVO;
 import com.mouhin.family.tree.common.exception.BusinessException;
 import com.mouhin.family.tree.common.result.Result;
 import com.mouhin.family.tree.web.controller.user.InviteController;
@@ -25,7 +26,6 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -64,10 +64,10 @@ class InviteControllerTest {
     void getInviteLink_usesStoredCodeOfSessionFamily() {
         when(familyApplicationService.getFamilyById(FAMILY_ID)).thenReturn(family(INVITE_CODE));
 
-        Map<String, Object> data = inviteController.getInviteLink(session(), directRequest()).getData();
+        InviteLinkVO data = inviteController.getInviteLink(session(), directRequest()).getData();
 
-        assertEquals(INVITE_CODE, data.get("inviteCode"));
-        assertEquals(Long.valueOf(FAMILY_ID), data.get("familyId"));
+        assertEquals(INVITE_CODE, data.getInviteCode());
+        assertEquals(Long.valueOf(FAMILY_ID), data.getFamilyId());
         verify(familyApplicationService).getFamilyById(FAMILY_ID);
     }
 
@@ -77,7 +77,7 @@ class InviteControllerTest {
         MockHttpServletRequest request = directRequest();
         request.addHeader("Host", "tree.example.com:8090");
 
-        String url = (String) inviteController.getInviteLink(session(), request).getData().get("inviteUrl");
+        String url = inviteController.getInviteLink(session(), request).getData().getInviteUrl();
 
         assertEquals("http://tree.example.com:8090/s/" + INVITE_CODE, url);
     }
@@ -92,7 +92,7 @@ class InviteControllerTest {
         request.addHeader("Host", "tree.example.com");
         request.addHeader("X-Forwarded-Proto", "https");
 
-        String url = (String) inviteController.getInviteLink(session(), request).getData().get("inviteUrl");
+        String url = inviteController.getInviteLink(session(), request).getData().getInviteUrl();
 
         assertEquals("https://tree.example.com/s/" + INVITE_CODE, url);
     }
@@ -103,7 +103,7 @@ class InviteControllerTest {
         MockHttpServletRequest request = directRequest();
         request.addHeader("Host", "evil.example.com/login");
 
-        String url = (String) inviteController.getInviteLink(session(), request).getData().get("inviteUrl");
+        String url = inviteController.getInviteLink(session(), request).getData().getInviteUrl();
 
         assertEquals("/s/" + INVITE_CODE, url);
     }
@@ -112,8 +112,8 @@ class InviteControllerTest {
     void getInviteLink_fallsBackToRelativePathWithoutHostHeader() {
         when(familyApplicationService.getFamilyById(FAMILY_ID)).thenReturn(family(INVITE_CODE));
 
-        String url = (String) inviteController.getInviteLink(session(), new MockHttpServletRequest())
-                .getData().get("inviteUrl");
+        String url = inviteController.getInviteLink(session(), new MockHttpServletRequest())
+                .getData().getInviteUrl();
 
         assertEquals("/s/" + INVITE_CODE, url);
     }
@@ -125,7 +125,7 @@ class InviteControllerTest {
         request.addHeader("Host", "tree.example.com");
         request.addHeader("X-Forwarded-Proto", "javascript:alert");
 
-        String url = (String) inviteController.getInviteLink(session(), request).getData().get("inviteUrl");
+        String url = inviteController.getInviteLink(session(), request).getData().getInviteUrl();
 
         assertEquals("http://tree.example.com/s/" + INVITE_CODE, url);
     }
@@ -165,14 +165,14 @@ class InviteControllerTest {
         request.addHeader("Host", "tree.example.com");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        Result<Map<String, Object>> link = inviteController.getInviteLink(session(), request);
+        Result<InviteLinkVO> link = inviteController.getInviteLink(session(), request);
         inviteController.getInviteQrCode(session(), request, response);
 
         assertEquals("image/png", response.getContentType());
         BufferedImage image = ImageIO.read(new ByteArrayInputStream(response.getContentAsByteArray()));
         com.google.zxing.Result decoded = new QRCodeReader().decode(
                 new BinaryBitmap(new HybridBinarizer(new BufferedImageLuminanceSource(image))));
-        assertEquals(link.getData().get("inviteUrl"), decoded.getText());
+        assertEquals(link.getData().getInviteUrl(), decoded.getText());
     }
 
     // ========== 辅助 ==========

@@ -9,6 +9,7 @@ import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
 import com.mouhin.family.tree.application.service.FamilyApplicationService;
 import com.mouhin.family.tree.common.dto.FamilyDTO;
+import com.mouhin.family.tree.common.dto.InviteLinkVO;
 import com.mouhin.family.tree.common.exception.BusinessException;
 import com.mouhin.family.tree.common.result.Result;
 import jakarta.servlet.http.HttpServletRequest;
@@ -69,16 +70,11 @@ public class InviteController extends BaseController {
      * @return 包含邀请码、邀请链接和家族ID的响应
      */
     @GetMapping("/link")
-    public Result<Map<String, Object>> getInviteLink(HttpSession session, HttpServletRequest request) {
+    public Result<InviteLinkVO> getInviteLink(HttpSession session, HttpServletRequest request) {
         Long familyId = getCurrentFamilyId(session);
         String inviteCode = currentInviteCode(familyId);
 
-        Map<String, Object> data = new HashMap<>(4);
-        data.put("inviteCode", inviteCode);
-        data.put("inviteUrl", inviteUrl(request, inviteCode));
-        data.put("familyId", familyId);
-
-        return Result.success(data);
+        return Result.success(new InviteLinkVO(inviteCode, inviteUrl(request, inviteCode), familyId));
     }
 
     /**

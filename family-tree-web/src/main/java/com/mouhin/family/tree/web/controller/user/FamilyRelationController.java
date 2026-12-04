@@ -4,14 +4,13 @@ import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.application.service.FamilyRelationApplicationService;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.FamilyRelationDTO;
+import com.mouhin.family.tree.common.dto.RelationCreateVO;
 import com.mouhin.family.tree.common.result.Result;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 族谱关系控制器
@@ -30,16 +29,14 @@ public class FamilyRelationController extends BaseController {
     }
 
     @PostMapping
-    public Result<Map<String, Object>> create(@RequestBody FamilyRelationDTO dto, HttpSession session,
+    public Result<RelationCreateVO> create(@RequestBody FamilyRelationDTO dto, HttpSession session,
                                               HttpServletRequest request) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
         String username = (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME);
         String ipAddress = getClientIp(request);
         Long relationId = familyRelationService.createRelation(familyId, userId, username, ipAddress, dto);
-        Map<String, Object> data = new HashMap<>(4);
-        data.put("relationId", relationId);
-        return Result.success(data);
+        return Result.success(new RelationCreateVO(relationId));
     }
 
     @DeleteMapping("/{relationId}")

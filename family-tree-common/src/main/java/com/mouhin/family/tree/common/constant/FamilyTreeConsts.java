@@ -60,6 +60,10 @@ public final class FamilyTreeConsts {
      * 默认分页大小
      */
     public static final int DEFAULT_PAGE_SIZE = 50;
+    /**
+     * 批量接口的单次入参上限（标色节点列表、辈分批量保存等）
+     */
+    public static final int MAX_BATCH_SIZE = 100;
 
     /**
      * 乐观锁冲突提示

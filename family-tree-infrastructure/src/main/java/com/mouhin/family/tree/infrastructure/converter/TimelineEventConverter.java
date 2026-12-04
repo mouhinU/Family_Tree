@@ -38,7 +38,7 @@ public final class TimelineEventConverter {
         entity.setDescription(doObj.getDescription());
         entity.setNodeId(doObj.getNodeId());
         entity.setRelationId(doObj.getRelationId());
-        entity.setIsNew(doObj.getIsNew());
+        entity.setNewlyAdded(doObj.getNewlyAdded());
         entity.setCreateTime(doObj.getCreateTime());
         entity.setUpdateTime(doObj.getUpdateTime());
         return entity;
@@ -64,7 +64,7 @@ public final class TimelineEventConverter {
         doObj.setDescription(entity.getDescription());
         doObj.setNodeId(entity.getNodeId());
         doObj.setRelationId(entity.getRelationId());
-        doObj.setIsNew(entity.getIsNew());
+        doObj.setNewlyAdded(entity.getNewlyAdded());
         doObj.setCreateTime(entity.getCreateTime());
         doObj.setUpdateTime(entity.getUpdateTime());
         return doObj;

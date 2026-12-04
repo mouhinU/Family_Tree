@@ -5,15 +5,14 @@ import com.mouhin.family.tree.application.service.PrivateMessageApplicationServi
 import com.mouhin.family.tree.common.dto.ConversationVO;
 import com.mouhin.family.tree.common.dto.PrivateMessageDTO;
 import com.mouhin.family.tree.common.dto.PrivateMessageVO;
+import com.mouhin.family.tree.common.dto.UnreadCountVO;
 import com.mouhin.family.tree.common.dto.UserContactVO;
 import com.mouhin.family.tree.common.result.Result;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 私信消息控制器
@@ -73,10 +72,8 @@ public class PrivateMessageController extends BaseController {
      * 查询未读私信总数
      */
     @GetMapping("/unread-count")
-    public Result<Map<String, Object>> countUnread(HttpSession session) {
+    public Result<UnreadCountVO> countUnread(HttpSession session) {
         long count = privateMessageApplicationService.countUnread(getCurrentUserId(session));
-        Map<String, Object> data = new HashMap<>(4);
-        data.put("count", count);
-        return Result.success(data);
+        return Result.success(new UnreadCountVO(count));
     }
 }

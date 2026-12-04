@@ -1,6 +1,13 @@
 package com.mouhin.family.tree.application.service;
 
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
+import com.mouhin.family.tree.common.dto.OperatorContextDTO;
+import com.mouhin.family.tree.common.dto.SnapshotCreateVO;
+import com.mouhin.family.tree.common.dto.SnapshotPreviewVO;
+import com.mouhin.family.tree.common.dto.SnapshotVO;
+import com.mouhin.family.tree.common.dto.VersionDiffVO;
+import com.mouhin.family.tree.common.dto.VersionHistoryPageVO;
+import com.mouhin.family.tree.common.dto.VersionHistoryVO;
 import com.mouhin.family.tree.common.exception.BusinessException;
 import com.mouhin.family.tree.common.exception.ConflictException;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
@@ -40,7 +47,14 @@ public class VersionControlApplicationService {
 
     private static final Logger logger = LoggerFactory.getLogger(VersionControlApplicationService.class);
     private static final JsonMapper objectMapper = JsonMapper.builder().build();
+    /**
+     * 关系历史两端可见性校验时单次扫描的历史记录条数上限
+     */
     private static final int HISTORY_SCAN_LIMIT = 100;
+    /**
+     * 历史分页的默认每页大小（请求越界时收敛到该值）
+     */
+    private static final int DEFAULT_PAGE_SIZE = 20;
 
     /**
      * 操作日志类型：节点版本回滚
@@ -88,28 +102,66 @@ public class VersionControlApplicationService {
      * @param familyId 家族ID
      * @param page     页码（从1开始）
      * @param size     每页大小
-     * @return 历史记录列表
+     * @return 历史记录分页视图，page 与 size 原样回显
      */
-    public List<NodeHistory> getNodeHistory(Long nodeId, Long familyId, int page, int size) {
-        if (page < 1) {
-            page = 1;
-        }
-        if (size < 1 || size > 100) {
-            size = 20;
-        }
-        int offset = (page - 1) * size;
-        return historyRepository.findNodeHistoryByNodeId(nodeId, familyId, offset, size);
+    public VersionHistoryPageVO<VersionHistoryVO> getNodeHistory(Long nodeId, Long familyId, int page, int size) {
+        int querySize = normalizePageSize(size);
+        int offset = (normalizePage(page) - 1) * querySize;
+        List<VersionHistoryVO> list = historyRepository
+                .findNodeHistoryByNodeId(nodeId, familyId, offset, querySize)
+                .stream().map(VersionControlApplicationService::toHistoryVO).toList();
+        long total = historyRepository.countNodeHistoryByNodeId(nodeId, familyId);
+        return new VersionHistoryPageVO<>(list, total, page, size);
     }
 
     /**
-     * 统计节点历史记录数
+     * 查询关系修改历史（分页）
      *
-     * @param nodeId   节点ID
-     * @param familyId 家族ID
-     * @return 记录数
+     * @param relationId 关系ID
+     * @param familyId   家族ID
+     * @param page       页码（从1开始）
+     * @param size       每页大小
+     * @return 历史记录分页视图，page 与 size 原样回显
      */
-    public long countNodeHistory(Long nodeId, Long familyId) {
-        return historyRepository.countNodeHistoryByNodeId(nodeId, familyId);
+    public VersionHistoryPageVO<VersionHistoryVO> getRelationHistory(Long relationId, Long familyId,
+                                                                      int page, int size) {
+        int querySize = normalizePageSize(size);
+        int offset = (normalizePage(page) - 1) * querySize;
+        List<VersionHistoryVO> list = historyRepository
+                .findRelationHistoryByRelationId(relationId, familyId, offset, querySize)
+                .stream().map(VersionControlApplicationService::toHistoryVO).toList();
+        long total = historyRepository.countRelationHistoryByRelationId(relationId, familyId);
+        return new VersionHistoryPageVO<>(list, total, page, size);
+    }
+
+    private static int normalizePage(int page) {
+        return page < 1 ? 1 : page;
+    }
+
+    private static int normalizePageSize(int size) {
+        return (size < 1 || size > HISTORY_SCAN_LIMIT) ? DEFAULT_PAGE_SIZE : size;
+    }
+
+    private static VersionHistoryVO toHistoryVO(NodeHistory history) {
+        return new VersionHistoryVO(history.getOperationType(), history.getVersionNumber(),
+                history.getChangeSummary(), history.getOperatorName(), history.getCreateTime(),
+                history.getBeforeData(), history.getAfterData());
+    }
+
+    private static VersionHistoryVO toHistoryVO(RelationHistory history) {
+        return new VersionHistoryVO(history.getOperationType(), history.getVersionNumber(),
+                history.getChangeSummary(), history.getOperatorName(), history.getCreateTime(),
+                history.getBeforeData(), history.getAfterData());
+    }
+
+    private static VersionDiffVO toDiffVO(VersionControlDomainService.VersionDiff diff) {
+        return new VersionDiffVO(diff.field(), diff.before(), diff.after());
+    }
+
+    private static SnapshotVO toSnapshotVO(FamilySnapshot snapshot) {
+        return new SnapshotVO(snapshot.getId(), snapshot.getSnapshotName(), snapshot.getDescription(),
+                snapshot.getNodeCount(), snapshot.getRelationCount(), snapshot.getCreatorName(),
+                snapshot.getCreateTime());
     }
 
     /**
@@ -172,45 +224,14 @@ public class VersionControlApplicationService {
     }
 
     /**
-     * 查询关系修改历史（分页）
-     *
-     * @param relationId 关系ID
-     * @param familyId   家族ID
-     * @param page       页码（从1开始）
-     * @param size       每页大小
-     * @return 历史记录列表
-     */
-    public List<RelationHistory> getRelationHistory(Long relationId, Long familyId, int page, int size) {
-        if (page < 1) {
-            page = 1;
-        }
-        if (size < 1 || size > 100) {
-            size = 20;
-        }
-        int offset = (page - 1) * size;
-        return historyRepository.findRelationHistoryByRelationId(relationId, familyId, offset, size);
-    }
-
-    /**
-     * 统计关系历史记录数
-     *
-     * @param relationId 关系ID
-     * @param familyId   家族ID
-     * @return 记录数
-     */
-    public long countRelationHistory(Long relationId, Long familyId) {
-        return historyRepository.countRelationHistoryByRelationId(relationId, familyId);
-    }
-
-    /**
      * 对比节点两个版本的差异
      *
      * @param nodeId        节点ID
      * @param versionNumber1 版本号1
      * @param versionNumber2 版本号2
-     * @return 差异Map（字段名 -> [旧值, 新值]）
+     * @return 字段差异列表，按字段名升序
      */
-    public Map<String, Object[]> compareNodeVersions(Long nodeId, Integer versionNumber1, Integer versionNumber2,
+    public List<VersionDiffVO> compareNodeVersions(Long nodeId, Integer versionNumber1, Integer versionNumber2,
                                                      Long familyId) {
         NodeHistory history1 = historyRepository.findNodeHistoryByVersion(nodeId, versionNumber1);
         NodeHistory history2 = historyRepository.findNodeHistoryByVersion(nodeId, versionNumber2);
@@ -232,7 +253,8 @@ public class VersionControlApplicationService {
             throw new BusinessException("版本数据不完整，无法对比");
         }
 
-        return versionControlDomainService.compareVersions(beforeData, afterData);
+        return versionControlDomainService.compareVersions(beforeData, afterData)
+                .stream().map(VersionControlApplicationService::toDiffVO).toList();
     }
 
     /**
@@ -241,10 +263,10 @@ public class VersionControlApplicationService {
      * @param relationId    关系ID
      * @param versionNumber1 版本号1
      * @param versionNumber2 版本号2
-     * @return 差异Map（字段名 -> [旧值, 新值]）
+     * @return 字段差异列表，按字段名升序
      */
-    public Map<String, Object[]> compareRelationVersions(Long relationId, Integer versionNumber1,
-                                                          Integer versionNumber2, Long familyId, Long userId) {
+    public List<VersionDiffVO> compareRelationVersions(Long relationId, Integer versionNumber1,
+                                                        Integer versionNumber2, Long familyId, Long userId) {
         RelationHistory history1 = historyRepository.findRelationHistoryByVersion(relationId, versionNumber1);
         RelationHistory history2 = historyRepository.findRelationHistoryByVersion(relationId, versionNumber2);
 
@@ -267,7 +289,8 @@ public class VersionControlApplicationService {
             throw new BusinessException("版本数据不完整，无法对比");
         }
 
-        return versionControlDomainService.compareVersions(beforeData, afterData);
+        return versionControlDomainService.compareVersions(beforeData, afterData)
+                .stream().map(VersionControlApplicationService::toDiffVO).toList();
     }
 
     /**
@@ -280,14 +303,15 @@ public class VersionControlApplicationService {
      * @param nodeId        节点ID
      * @param versionNumber 目标版本号
      * @param familyId      家族ID
-     * @param userId        操作用户ID
-     * @param username      操作用户名
-     * @param ipAddress     客户端IP
+     * @param operator      操作人上下文（用户ID、用户名与客户端IP）
      * @return 目标版本的节点数据（JSON字符串）
      */
     @Transactional(rollbackFor = Exception.class)
     public String rollbackNodeToVersion(Long nodeId, Integer versionNumber, Long familyId,
-                                        Long userId, String username, String ipAddress) {
+                                        OperatorContextDTO operator) {
+        Long userId = operator.getUserId();
+        String username = operator.getUsername();
+        String ipAddress = operator.getIpAddress();
         NodeHistory history = historyRepository.findNodeHistoryByVersion(nodeId, versionNumber);
         if (history == null) {
             throw new BusinessException("版本" + versionNumber + "不存在");
@@ -321,8 +345,8 @@ public class VersionControlApplicationService {
         eventPublisher.publishEvent(FamilyTreeUpdatedEvent.of(familyId));
         eventPublisher.publishEvent(NodeUpdatedEvent.of(familyId, nodeId, existing.getName(),
                 userId, username, ipAddress));
-        versionControlDomainService.recordNodeRollback(beforeNode, existing, versionNumber,
-                userId, username, ipAddress);
+        versionControlDomainService.recordNodeRollback(beforeNode, existing,
+                new VersionControlDomainService.NodeRollbackCmd(versionNumber, userId, username, ipAddress));
 
         if (!Objects.equals(beforeNode.getName(), existing.getName())) {
             familyUserNodeApplicationService.syncNicknameFromNode(familyId, nodeId, existing.getName());
@@ -339,41 +363,38 @@ public class VersionControlApplicationService {
      * @param familyId     家族ID
      * @param snapshotName 快照名称
      * @param description  快照描述
-     * @param creatorId    创建人ID
-     * @param creatorName  创建人姓名
-     * @param ipAddress    客户端IP
-     * @return 创建的快照
+     * @param operator     操作人上下文（创建人ID、姓名与客户端IP）
+     * @return 新建快照的ID与创建时间
      */
     @Transactional(rollbackFor = Exception.class)
-    public FamilySnapshot createSnapshot(Long familyId, String snapshotName, String description,
-                                          Long creatorId, String creatorName, String ipAddress) {
+    public SnapshotCreateVO createSnapshot(Long familyId, String snapshotName, String description,
+                                            OperatorContextDTO operator) {
         // 获取家族所有节点和关系
         List<FamilyNode> nodes = familyNodeRepository.findByFamilyId(familyId);
         List<FamilyRelation> relations = familyRelationRepository.findByFamilyId(familyId);
 
         FamilySnapshot snapshot = versionControlDomainService.createSnapshot(
-                familyId,
-                snapshotName,
-                description,
-                creatorId,
-                creatorName,
+                new VersionControlDomainService.SnapshotMeta(familyId, snapshotName, description,
+                        operator.getUserId(), operator.getUsername()),
                 nodes,
                 relations
         );
 
-        eventPublisher.publishEvent(OperationPerformedEvent.of(creatorId, creatorName, "VERSION_SNAPSHOT",
-                "创建家族快照: " + snapshotName, "snapshot", snapshot.getId(), familyId, ipAddress));
-        return snapshot;
+        eventPublisher.publishEvent(OperationPerformedEvent.of(operator.getUserId(), operator.getUsername(),
+                "VERSION_SNAPSHOT",
+                "创建家族快照: " + snapshotName, "snapshot", snapshot.getId(), familyId, operator.getIpAddress()));
+        return new SnapshotCreateVO(snapshot.getId(), snapshot.getCreateTime());
     }
 
     /**
      * 列出家族的所有快照
      *
      * @param familyId 家族ID
-     * @return 快照列表
+     * @return 快照条目列表（不含快照正文）
      */
-    public List<FamilySnapshot> listSnapshots(Long familyId) {
-        return snapshotRepository.findByFamilyId(familyId);
+    public List<SnapshotVO> listSnapshots(Long familyId) {
+        return snapshotRepository.findByFamilyId(familyId)
+                .stream().map(VersionControlApplicationService::toSnapshotVO).toList();
     }
 
     /**
@@ -381,17 +402,10 @@ public class VersionControlApplicationService {
      *
      * @param snapshotId 快照ID
      * @param familyId   当前家族ID
-     * @return 快照对象
+     * @return 快照条目（不含快照正文）
      */
-    public FamilySnapshot getSnapshot(Long snapshotId, Long familyId) {
-        FamilySnapshot snapshot = snapshotRepository.findById(snapshotId);
-        if (snapshot == null) {
-            throw new BusinessException("快照不存在");
-        }
-        if (!Objects.equals(snapshot.getFamilyId(), familyId)) {
-            throw new BusinessException("无权访问该快照");
-        }
-        return snapshot;
+    public SnapshotVO getSnapshot(Long snapshotId, Long familyId) {
+        return toSnapshotVO(loadOwnedSnapshot(snapshotId, familyId, "无权访问该快照"));
     }
 
     /**
@@ -405,13 +419,7 @@ public class VersionControlApplicationService {
      */
     public void deleteSnapshot(Long snapshotId, Long familyId, Long userId,
                                String username, String ipAddress) {
-        FamilySnapshot snapshot = snapshotRepository.findById(snapshotId);
-        if (snapshot == null) {
-            throw new BusinessException("快照不存在");
-        }
-        if (!Objects.equals(snapshot.getFamilyId(), familyId)) {
-            throw new BusinessException("无权删除该快照");
-        }
+        FamilySnapshot snapshot = loadOwnedSnapshot(snapshotId, familyId, "无权删除该快照");
         snapshotRepository.removeById(snapshotId);
 
         eventPublisher.publishEvent(OperationPerformedEvent.of(userId, username, "VERSION_SNAPSHOT_DELETE",
@@ -419,22 +427,28 @@ public class VersionControlApplicationService {
     }
 
     /**
-     * 从快照恢复数据
+     * 预览快照恢复规模（校验归属）
      * <p>
-     * 注意：此方法仅返回快照数据，实际恢复操作需由调用方执行
+     * 注意：此方法仅给出节点与关系数量供前端二次确认，实际恢复操作尚未提供接口
      *
      * @param snapshotId 快照ID
-     * @return 快照中的节点和关系数据
+     * @param familyId   当前家族ID
+     * @return 快照规模
      */
-    public Map<String, Object> restoreFromSnapshot(Long snapshotId, Long familyId) {
+    public SnapshotPreviewVO previewSnapshot(Long snapshotId, Long familyId) {
+        FamilySnapshot snapshot = loadOwnedSnapshot(snapshotId, familyId, "无权恢复该快照");
+        return new SnapshotPreviewVO(snapshot.getNodeCount(), snapshot.getRelationCount());
+    }
+
+    private FamilySnapshot loadOwnedSnapshot(Long snapshotId, Long familyId, String forbiddenMessage) {
         FamilySnapshot snapshot = snapshotRepository.findById(snapshotId);
         if (snapshot == null) {
             throw new BusinessException("快照不存在");
         }
         if (!Objects.equals(snapshot.getFamilyId(), familyId)) {
-            throw new BusinessException("无权恢复该快照");
+            throw new BusinessException(forbiddenMessage);
         }
-        return versionControlDomainService.restoreFromSnapshot(snapshotId);
+        return snapshot;
     }
 
     /**

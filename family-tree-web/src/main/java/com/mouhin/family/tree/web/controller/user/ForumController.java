@@ -4,10 +4,12 @@ import com.mouhin.family.tree.application.service.ForumApplicationService;
 import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.web.storage.PhotoStorage;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
+import com.mouhin.family.tree.common.dto.CreatedIdVO;
 import com.mouhin.family.tree.common.dto.ForumReplyVO;
 import com.mouhin.family.tree.common.dto.ForumTopicDTO;
 import com.mouhin.family.tree.common.dto.ForumTopicVO;
 import com.mouhin.family.tree.common.dto.PageResult;
+import com.mouhin.family.tree.common.dto.UploadResultVO;
 import com.mouhin.family.tree.common.result.Result;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
@@ -17,8 +19,6 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * 家族论坛控制器
@@ -59,14 +59,12 @@ public class ForumController extends BaseController {
      * 发布主题（富文本）
      */
     @PostMapping
-    public Result<Map<String, Object>> postTopic(@Valid @RequestBody ForumTopicDTO dto, HttpSession session) {
+    public Result<CreatedIdVO> postTopic(@Valid @RequestBody ForumTopicDTO dto, HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
         String username = (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME);
         Long topicId = forumApplicationService.postTopic(familyId, userId, username, dto);
-        Map<String, Object> data = new HashMap<>(4);
-        data.put("id", topicId);
-        return Result.success(data);
+        return Result.success(new CreatedIdVO(topicId));
     }
 
     /**
@@ -119,8 +117,8 @@ public class ForumController extends BaseController {
      * @return 图片访问地址
      */
     @PostMapping("/upload-image")
-    public Result<Map<String, Object>> uploadImage(@RequestParam("file") MultipartFile file,
-                                                   HttpSession session) {
+    public Result<UploadResultVO> uploadImage(@RequestParam("file") MultipartFile file,
+                                              HttpSession session) {
         Long userId = getCurrentUserId(session);
         Long familyId = getCurrentFamilyId(session);
 
@@ -130,10 +128,7 @@ public class ForumController extends BaseController {
             String url = photoStorage.urlOf(familyId, fileName);
             logger.info("用户 {} 上传论坛配图: {}", userId, url);
 
-            Map<String, Object> data = new HashMap<>(4);
-            data.put("url", url);
-            data.put("fileName", fileName);
-            return Result.success(data);
+            return Result.success(new UploadResultVO(url, fileName));
         } catch (IOException e) {
             logger.error("Failed to upload forum image for user={}: {}", userId, e.getMessage(), e);
             return Result.fail(500, "上传失败");

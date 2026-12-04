@@ -1,6 +1,7 @@
 package com.mouhin.family.tree.application.service;
 
 import com.mouhin.family.tree.common.dto.AffinityLinkDTO;
+import com.mouhin.family.tree.common.dto.OperatorContextDTO;
 import com.mouhin.family.tree.common.dto.CrossFamilyLinkProposalCommentDTO;
 import com.mouhin.family.tree.common.dto.CrossFamilyLinkProposalVO;
 import com.mouhin.family.tree.common.enums.CrossFamilyLinkProposalStatusEnum;
@@ -151,7 +152,7 @@ class CrossFamilyLinkProposalApplicationServiceTest {
             return saved;
         });
 
-        service.createProposal(request(), FAMILY_ID, OTHER_NODE_ID, MANAGER_ID, "manager", "127.0.0.1");
+        service.createProposal(request(), FAMILY_ID, OTHER_NODE_ID, operator(MANAGER_ID, "manager"));
 
         ArgumentCaptor<CrossFamilyLinkProposal> captor = ArgumentCaptor.forClass(CrossFamilyLinkProposal.class);
         verify(proposalRepository).save(captor.capture());
@@ -296,7 +297,7 @@ class CrossFamilyLinkProposalApplicationServiceTest {
                 .thenReturn(member(FAMILY_ID, FIRST_VOTER_ID, FamilyMemberRoleEnum.MEMBER.getCode()));
 
         assertThrows(BusinessException.class, () -> service.createProposal(
-                request(), FAMILY_ID, NODE_ID, FIRST_VOTER_ID, "member", "127.0.0.1"));
+                request(), FAMILY_ID, NODE_ID, operator(FIRST_VOTER_ID, "member")));
         verify(proposalRepository, never()).save(any());
     }
 
@@ -306,7 +307,7 @@ class CrossFamilyLinkProposalApplicationServiceTest {
                 .when(platformSettingService).assertEnabled(any());
 
         assertThrows(BusinessException.class, () -> service.createProposal(
-                request(), FAMILY_ID, NODE_ID, MANAGER_ID, "manager", "127.0.0.1"));
+                request(), FAMILY_ID, NODE_ID, operator(MANAGER_ID, "manager")));
         verify(proposalRepository, never()).save(any());
     }
 
@@ -504,6 +505,10 @@ class CrossFamilyLinkProposalApplicationServiceTest {
         value.setExpireAt(LocalDateTime.now().plusDays(1L));
         value.changeStatus(CrossFamilyLinkProposalStatusEnum.PENDING_VOTES, LocalDateTime.now());
         return value;
+    }
+
+    private OperatorContextDTO operator(Long userId, String username) {
+        return new OperatorContextDTO(userId, username, "127.0.0.1");
     }
 
     private AffinityLinkDTO request() {

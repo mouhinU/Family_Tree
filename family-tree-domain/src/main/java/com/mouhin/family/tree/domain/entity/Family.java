@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 import java.util.Objects;
 
 /**
- * 家族聚合根实体
+ * 家族聚合根实体（成员 / 世代 / 设置 / 用户绑定各有独立端口，跨实体不变量由 app 层用例维持）
  *
  * @author Family-Tree
  * @date 2026-08-25

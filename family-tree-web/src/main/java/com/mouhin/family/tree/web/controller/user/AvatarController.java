@@ -2,6 +2,7 @@ package com.mouhin.family.tree.web.controller.user;
 
 import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
+import com.mouhin.family.tree.common.dto.UploadResultVO;
 import com.mouhin.family.tree.common.result.Result;
 import jakarta.servlet.http.HttpSession;
 import org.slf4j.Logger;
@@ -15,8 +16,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -45,8 +44,8 @@ public class AvatarController extends BaseController {
     private String avatarDir;
 
     @PostMapping("/upload")
-    public Result<Map<String, Object>> upload(@RequestParam("file") MultipartFile file,
-                                              HttpSession session) {
+    public Result<UploadResultVO> upload(@RequestParam("file") MultipartFile file,
+                                         HttpSession session) {
         Long userId = (Long) session.getAttribute(FamilyTreeConsts.SESSION_USER_ID);
         if (userId == null) {
             return Result.fail(401, "请先登录");
@@ -85,10 +84,7 @@ public class AvatarController extends BaseController {
             String url = "/api/avatar/" + fileName;
             logger.info("Uploaded avatar for user={}: {}", userId, url);
 
-            Map<String, Object> data = new HashMap<>(4);
-            data.put("url", url);
-            data.put("fileName", fileName);
-            return Result.success(data);
+            return Result.success(new UploadResultVO(url, fileName));
         } catch (IOException e) {
             logger.error("Failed to upload avatar for user={}: {}", userId, e.getMessage(), e);
             return Result.fail(500, "上传失败");

@@ -4,6 +4,7 @@ import com.mouhin.family.tree.application.service.CrossFamilyLinkProposalApplica
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.AffinityLinkDTO;
 import com.mouhin.family.tree.common.dto.CrossFamilyLinkProposalVO;
+import com.mouhin.family.tree.common.dto.OperatorContextDTO;
 import com.mouhin.family.tree.common.dto.PageResult;
 import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.web.security.RequireFamilyManager;
@@ -25,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -57,7 +59,7 @@ class CrossFamilyLinkProposalControllerTest {
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(new CrossFamilyLinkProposalController(proposalService)).build();
-        when(proposalService.createProposal(any(), eq(FAMILY_ID), eq(NODE_ID), eq(USER_ID), eq("member"), any()))
+        when(proposalService.createProposal(any(), eq(FAMILY_ID), eq(NODE_ID), any(OperatorContextDTO.class)))
                 .thenReturn(new CrossFamilyLinkProposalVO());
         when(proposalService.agree(eq(PROPOSAL_ID), eq(FAMILY_ID), eq(USER_ID), eq("member"), any()))
                 .thenReturn(new CrossFamilyLinkProposalVO());
@@ -81,8 +83,9 @@ class CrossFamilyLinkProposalControllerTest {
                 .andExpect(jsonPath("$.code").value(200));
 
         ArgumentCaptor<AffinityLinkDTO> captor = ArgumentCaptor.forClass(AffinityLinkDTO.class);
-        verify(proposalService).createProposal(captor.capture(), eq(FAMILY_ID), eq(NODE_ID), eq(USER_ID),
-                eq("member"), any());
+        verify(proposalService).createProposal(captor.capture(), eq(FAMILY_ID), eq(NODE_ID),
+                argThat(operator -> USER_ID.equals(operator.getUserId())
+                        && "member".equals(operator.getUsername())));
         assertEquals(Long.valueOf(30L), captor.getValue().getDstNodeId());
         assertEquals("同一人", captor.getValue().getReason());
     }
@@ -96,7 +99,7 @@ class CrossFamilyLinkProposalControllerTest {
                 .andExpect(status().isBadRequest());
 
         verify(proposalService, org.mockito.Mockito.never())
-                .createProposal(any(), any(), any(), any(), any(), any());
+                .createProposal(any(), any(), any(), any());
     }
 
     @Test

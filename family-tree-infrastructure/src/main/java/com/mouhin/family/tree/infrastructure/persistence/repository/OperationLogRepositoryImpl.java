@@ -2,13 +2,13 @@ package com.mouhin.family.tree.infrastructure.persistence.repository;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mouhin.family.tree.domain.entity.OperationLog;
+import com.mouhin.family.tree.domain.entity.OperationLogFilter;
 import com.mouhin.family.tree.domain.repository.OperationLogRepository;
 import com.mouhin.family.tree.infrastructure.converter.OperationLogConverter;
 import com.mouhin.family.tree.infrastructure.persistence.entity.OperationLogDO;
 import com.mouhin.family.tree.infrastructure.persistence.mapper.OperationLogMapper;
 import org.springframework.stereotype.Repository;
 
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -59,11 +59,8 @@ public class OperationLogRepositoryImpl implements OperationLogRepository {
     }
 
     @Override
-    public List<OperationLog> listByFilter(Long familyId, String operationType, String keyword,
-                                           LocalDateTime startTime, LocalDateTime endTime,
-                                           int offset, int limit) {
-        LambdaQueryWrapper<OperationLogDO> wrapper = filterWrapper(
-                familyId, operationType, keyword, startTime, endTime);
+    public List<OperationLog> listByFilter(OperationLogFilter filter, int offset, int limit) {
+        LambdaQueryWrapper<OperationLogDO> wrapper = filterWrapper(filter);
         wrapper.orderByDesc(OperationLogDO::getCreateTime)
                 .orderByDesc(OperationLogDO::getId)
                 .last("LIMIT " + limit + " OFFSET " + offset);
@@ -71,9 +68,8 @@ public class OperationLogRepositoryImpl implements OperationLogRepository {
     }
 
     @Override
-    public long countByFilter(Long familyId, String operationType, String keyword,
-                              LocalDateTime startTime, LocalDateTime endTime) {
-        return mapper.selectCount(filterWrapper(familyId, operationType, keyword, startTime, endTime));
+    public long countByFilter(OperationLogFilter filter) {
+        return mapper.selectCount(filterWrapper(filter));
     }
 
     @Override
@@ -96,25 +92,26 @@ public class OperationLogRepositoryImpl implements OperationLogRepository {
      * 组装平台日志检索条件：家族与类型为等值，文本走右模糊，时间走闭区间。
      * 排序只在列表查询里追加，计数必须保持无序以免 H2 严格模式报错。
      */
-    private LambdaQueryWrapper<OperationLogDO> filterWrapper(Long familyId, String operationType, String keyword,
-                                                             LocalDateTime startTime, LocalDateTime endTime) {
+    private LambdaQueryWrapper<OperationLogDO> filterWrapper(OperationLogFilter filter) {
         LambdaQueryWrapper<OperationLogDO> wrapper = new LambdaQueryWrapper<>();
-        if (familyId != null) {
-            wrapper.eq(OperationLogDO::getFamilyId, familyId);
+        if (filter.familyId() != null) {
+            wrapper.eq(OperationLogDO::getFamilyId, filter.familyId());
         }
+        String operationType = filter.operationType();
         if (operationType != null && !operationType.isBlank()) {
             wrapper.eq(OperationLogDO::getOperationType, operationType.trim());
         }
+        String keyword = filter.keyword();
         if (keyword != null && !keyword.isBlank()) {
             String trimmed = keyword.trim();
             wrapper.and(w -> w.likeRight(OperationLogDO::getUsername, trimmed)
                     .or().likeRight(OperationLogDO::getOperationDesc, trimmed));
         }
-        if (startTime != null) {
-            wrapper.ge(OperationLogDO::getCreateTime, startTime);
+        if (filter.startTime() != null) {
+            wrapper.ge(OperationLogDO::getCreateTime, filter.startTime());
         }
-        if (endTime != null) {
-            wrapper.le(OperationLogDO::getCreateTime, endTime);
+        if (filter.endTime() != null) {
+            wrapper.le(OperationLogDO::getCreateTime, filter.endTime());
         }
         return wrapper;
     }

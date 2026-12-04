@@ -9,9 +9,10 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.event.EventListener;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.time.Duration;
 
@@ -20,6 +21,12 @@ import java.time.Duration;
  * <p>
  * 使用 Redis 分布式缓存维护家族成员数和节点数的实时统计，
  * 并通过 Micrometer 计数器暴露 Prometheus 指标。
+ * <p>
+ * 三个处理器一律在发布者事务提交后执行（{@code AFTER_COMMIT}）：计数取自
+ * {@code countByFamilyId}，提交前执行会把最终被回滚的中间态写进缓存。
+ * 发布方 {@code FamilyApplicationService.createFamily / joinFamily} 与
+ * {@code FamilyNodeApplicationService.createNode} 均为显式声明回滚的事务用例，
+ * 事件不会被静默丢弃（无事务时 {@code AFTER_COMMIT} 不触发，{@code fallbackExecution} 保持默认 false）。
  *
  * @author Family-Tree
  * @date 2026-08-27
@@ -66,7 +73,7 @@ public class FamilyStatisticsEventListener {
      *
      * @param event 成员加入事件
      */
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleMemberJoined(MemberJoinedEvent event) {
         try {
             long count = familyMemberRepository.countByFamilyId(event.familyId());
@@ -84,7 +91,7 @@ public class FamilyStatisticsEventListener {
      *
      * @param event 节点创建事件
      */
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleNodeCreated(NodeCreatedEvent event) {
         try {
             long count = familyNodeRepository.countByFamilyId(event.familyId());
@@ -102,7 +109,7 @@ public class FamilyStatisticsEventListener {
      *
      * @param event 家族创建事件
      */
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleFamilyCreated(FamilyCreatedEvent event) {
         stringRedisTemplate.opsForValue().set(MEMBER_COUNT_KEY_PREFIX + event.familyId(),
                 "1", CACHE_EXPIRE_DURATION);

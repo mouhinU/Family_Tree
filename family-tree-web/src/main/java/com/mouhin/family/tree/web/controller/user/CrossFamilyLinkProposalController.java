@@ -4,6 +4,7 @@ import com.mouhin.family.tree.application.service.CrossFamilyLinkProposalApplica
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.AffinityLinkDTO;
 import com.mouhin.family.tree.common.dto.CrossFamilyLinkProposalVO;
+import com.mouhin.family.tree.common.dto.OperatorContextDTO;
 import com.mouhin.family.tree.common.dto.PageResult;
 import com.mouhin.family.tree.common.result.Result;
 import com.mouhin.family.tree.web.controller.BaseController;
@@ -46,8 +47,8 @@ public class CrossFamilyLinkProposalController extends BaseController {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
         String username = (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME);
-        return Result.success(proposalService.createProposal(dto, familyId, nodeId, userId,
-                username, getClientIp(request)));
+        return Result.success(proposalService.createProposal(dto, familyId, nodeId,
+                new OperatorContextDTO(userId, username, getClientIp(request))));
     }
 
     /**

@@ -15,6 +15,7 @@ import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.web.security.RequireSystemAdmin;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -107,7 +108,7 @@ public class AdminFamilyController extends BaseController {
      */
     @PutMapping("/family/{familyId}/settings")
     @RequireSystemAdmin
-    public Result<Void> saveSettings(@PathVariable Long familyId, @RequestBody FamilySettingSaveDTO dto,
+    public Result<Void> saveSettings(@PathVariable Long familyId, @Valid @RequestBody FamilySettingSaveDTO dto,
                                      HttpSession session, HttpServletRequest request) {
         Long operatorId = getCurrentUserId(session);
         String operatorName = (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME);
@@ -126,7 +127,7 @@ public class AdminFamilyController extends BaseController {
      */
     @PutMapping("/family/{familyId}")
     @RequireSystemAdmin
-    public Result<FamilyAdminRowVO> renameFamily(@PathVariable Long familyId, @RequestBody FamilyGovernDTO dto,
+    public Result<FamilyAdminRowVO> renameFamily(@PathVariable Long familyId, @Valid @RequestBody FamilyGovernDTO dto,
                                                  HttpSession session, HttpServletRequest request) {
         Long operatorId = getCurrentUserId(session);
         String operatorName = (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME);
@@ -145,7 +146,8 @@ public class AdminFamilyController extends BaseController {
      */
     @PutMapping("/family/{familyId}/status")
     @RequireSystemAdmin
-    public Result<FamilyAdminRowVO> updateFamilyStatus(@PathVariable Long familyId, @RequestBody FamilyGovernDTO dto,
+    public Result<FamilyAdminRowVO> updateFamilyStatus(@PathVariable Long familyId,
+                                                       @Valid @RequestBody FamilyGovernDTO dto,
                                                        HttpSession session, HttpServletRequest request) {
         Long operatorId = getCurrentUserId(session);
         String operatorName = (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME);
@@ -164,7 +166,7 @@ public class AdminFamilyController extends BaseController {
      */
     @PutMapping("/family/{familyId}/owner")
     @RequireSystemAdmin
-    public Result<FamilyAdminRowVO> transferOwner(@PathVariable Long familyId, @RequestBody FamilyGovernDTO dto,
+    public Result<FamilyAdminRowVO> transferOwner(@PathVariable Long familyId, @Valid @RequestBody FamilyGovernDTO dto,
                                                   HttpSession session, HttpServletRequest request) {
         Long operatorId = getCurrentUserId(session);
         String operatorName = (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME);

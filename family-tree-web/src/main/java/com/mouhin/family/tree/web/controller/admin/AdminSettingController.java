@@ -9,6 +9,7 @@ import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.web.security.RequireSystemAdmin;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -57,7 +58,7 @@ public class AdminSettingController extends BaseController {
      */
     @PutMapping("/platform-settings")
     @RequireSystemAdmin
-    public Result<Void> savePlatformSettings(@RequestBody PlatformSettingSaveDTO dto,
+    public Result<Void> savePlatformSettings(@Valid @RequestBody PlatformSettingSaveDTO dto,
                                              HttpSession session, HttpServletRequest request) {
         Long operatorId = getCurrentUserId(session);
         String operatorName = (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME);

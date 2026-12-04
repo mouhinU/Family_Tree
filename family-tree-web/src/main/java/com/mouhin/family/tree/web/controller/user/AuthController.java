@@ -28,8 +28,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -77,12 +75,9 @@ public class AuthController extends BaseController {
      * @return 配置项集合
      */
     @GetMapping("/config")
-    public Result<Map<String, Object>> config() {
-        Map<String, Object> data = new HashMap<>(4);
-        data.put("registerEnabled", userService.isRegisterEnabled());
-        data.put("registerSmsVerify", smsCodeService.isRegisterVerifyEnabled());
-        data.put("smsLoginEnabled", smsCodeService.isSmsLoginEnabled());
-        return Result.success(data);
+    public Result<AuthConfigVO> config() {
+        return Result.success(new AuthConfigVO(userService.isRegisterEnabled(),
+                smsCodeService.isRegisterVerifyEnabled(), smsCodeService.isSmsLoginEnabled()));
     }
 
     /**
@@ -93,14 +88,12 @@ public class AuthController extends BaseController {
      * @return 登录状态
      */
     @GetMapping("/status")
-    public Result<Map<String, Object>> authStatus(HttpServletRequest request, HttpServletResponse response) {
+    public Result<AuthStatusVO> authStatus(HttpServletRequest request, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
         HttpSession session = request.getSession(false);
         boolean loggedIn = session != null
                 && session.getAttribute(FamilyTreeConsts.SESSION_USER_ID) != null;
-        Map<String, Object> data = new HashMap<>(2);
-        data.put("loggedIn", loggedIn);
-        return Result.success(data);
+        return Result.success(new AuthStatusVO(loggedIn));
     }
 
     @RateLimit(name = "auth-ip", dimension = RateLimit.Dimension.IP,
@@ -110,7 +103,7 @@ public class AuthController extends BaseController {
             windowSeconds = LoginSecurityConsts.LOGIN_IP_LONG_WINDOW_SECONDS,
             maxRequests = LoginSecurityConsts.LOGIN_IP_MAX_LONG_ATTEMPTS, message = "注册过于频繁，请稍后再试")
     @PostMapping("/register")
-    public Result<Map<String, Object>> register(@Valid @RequestBody RegisterDTO dto, HttpServletRequest request) {
+    public Result<AuthRegisterVO> register(@Valid @RequestBody RegisterDTO dto, HttpServletRequest request) {
         Long userId = registrationApplicationService.registerWithOptionalInvite(dto);
         String ip = getClientIp(request);
         Long familyId = null;
@@ -124,9 +117,7 @@ public class AuthController extends BaseController {
         eventPublisher.publishEvent(OperationPerformedEvent.of(userId, dto.getUsername().trim(), "REGISTER",
                 "用户注册" + (familyId != null ? "并加入家族" : ""), "user", userId, familyId, ip));
 
-        Map<String, Object> data = new HashMap<>(4);
-        data.put("userId", userId);
-        return Result.success(data);
+        return Result.success(new AuthRegisterVO(userId));
     }
 
     @RateLimit(name = "auth-ip", dimension = RateLimit.Dimension.IP,
@@ -136,7 +127,7 @@ public class AuthController extends BaseController {
             windowSeconds = LoginSecurityConsts.LOGIN_IP_LONG_WINDOW_SECONDS,
             maxRequests = LoginSecurityConsts.LOGIN_IP_MAX_LONG_ATTEMPTS, message = "登录尝试过于频繁，请稍后再试")
     @PostMapping("/login")
-    public Result<Map<String, Object>> login(@Valid @RequestBody LoginDTO dto, HttpServletRequest request) {
+    public Result<LoginSessionVO> login(@Valid @RequestBody LoginDTO dto, HttpServletRequest request) {
         String ip = getClientIp(request);
         String username = dto.getUsername() != null ? dto.getUsername().trim() : "";
 
@@ -163,7 +154,7 @@ public class AuthController extends BaseController {
             windowSeconds = LoginSecurityConsts.LOGIN_IP_LONG_WINDOW_SECONDS,
             maxRequests = LoginSecurityConsts.LOGIN_IP_MAX_LONG_ATTEMPTS, message = "短信登录过于频繁，请稍后再试")
     @PostMapping("/login-sms")
-    public Result<Map<String, Object>> loginBySms(@Valid @RequestBody SmsLoginDTO dto, HttpServletRequest request) {
+    public Result<LoginSessionVO> loginBySms(@Valid @RequestBody SmsLoginDTO dto, HttpServletRequest request) {
         String ip = getClientIp(request);
         String phone = dto.getPhone().trim();
 
@@ -208,8 +199,8 @@ public class AuthController extends BaseController {
      * @param ip       客户端 IP
      * @return 登录响应数据
      */
-    private Result<Map<String, Object>> establishLoginSession(Long userId, String logDesc,
-                                                              HttpServletRequest request, String ip) {
+    private Result<LoginSessionVO> establishLoginSession(Long userId, String logDesc,
+                                                         HttpServletRequest request, String ip) {
         String nickname = userService.getNickname(userId);
 
         // 重建会话，防止会话固定攻击（Session Fixation）
@@ -233,19 +224,11 @@ public class AuthController extends BaseController {
         // 生成 CSRF Token 并写入响应
         String csrfToken = CsrfFilter.generateToken(session);
 
-        Map<String, Object> data = new HashMap<>(16);
-        data.put("userId", userId);
-        data.put("nickname", nickname);
-        data.put("csrfToken", csrfToken);
-        data.put("hasFamily", family != null);
-        data.put("mustChangePassword", userService.isMustChangePassword(userId));
-        data.put("isSystemAdmin", platformAdminService.isPlatformAdmin(userId));
-        if (family != null) {
-            data.put("familyId", family.getId());
-            data.put("familyName", family.getName());
-            data.put("familyRole", family.getCurrentRole());
-        }
-        return Result.success(data);
+        return Result.success(new LoginSessionVO(userId, nickname, csrfToken, family != null,
+                userService.isMustChangePassword(userId), platformAdminService.isPlatformAdmin(userId),
+                family != null ? family.getId() : null,
+                family != null ? family.getName() : null,
+                family != null ? family.getCurrentRole() : null));
     }
 
     @PostMapping("/logout")
@@ -263,7 +246,7 @@ public class AuthController extends BaseController {
     }
 
     @GetMapping("/me")
-    public Result<Map<String, Object>> me(HttpSession session) {
+    public Result<CurrentUserVO> me(HttpSession session) {
         Long userId = (Long) session.getAttribute(FamilyTreeConsts.SESSION_USER_ID);
         if (userId == null) {
             return Result.fail(401, "未登录");
@@ -282,36 +265,30 @@ public class AuthController extends BaseController {
             }
         }
 
-        // 一次查询获取用户所有信息
+        // 一次查询获取用户所有信息；邮箱与手机号仅下发给本人会话，节点绑定按当前家族取值
         UserProfileDTO profile = userService.getUserProfile(userId);
+        boolean dataExportEnabled = family != null
+                && familySettingService.isEnabled(family.getId(), FamilySettingKeyEnum.DATA_EXPORT_ENABLED);
+        boolean gedcomImportEnabled = family != null
+                && familySettingService.isEnabled(family.getId(), FamilySettingKeyEnum.GEDCOM_IMPORT_ENABLED);
 
-        Map<String, Object> data = new HashMap<>(16);
-        data.put("userId", userId);
-        data.put("nickname", profile != null ? profile.getNickname() : null);
-        data.put("gender", profile != null ? profile.getGender() : null);
-        data.put("birthDate", profile != null ? profile.getBirthDate() : null);
-        data.put("lunarBirthDate", profile != null ? profile.getLunarBirthDate() : null);
-        data.put("birthCalendar", profile != null ? profile.getBirthCalendar() : null);
-        // 联系方式仅返回给本人会话，用于资料页展示与编辑
-        data.put("email", profile != null ? profile.getEmail() : null);
-        data.put("phone", profile != null ? profile.getPhone() : null);
-        // 节点绑定按家族隔离，取当前家族内的绑定
-        data.put("nodeId", familyUserNodeService.getBoundNodeId(familyId, userId));
-        data.put("csrfToken", csrfToken);
-        data.put("mustChangePassword", userService.isMustChangePassword(userId));
-        // 平台管理员身份独立于家族角色，由配置白名单裁决，前端据此决定是否展示平台管理入口
-        data.put("isSystemAdmin", platformAdminService.isPlatformAdmin(userId));
-
-        data.put("hasFamily", family != null);
-        if (family != null) {
-            data.put("familyId", family.getId());
-            data.put("familyName", family.getName());
-            data.put("familyRole", family.getCurrentRole());
-            data.put("inviteCode", family.getInviteCode());
-            data.put("dataExportEnabled", familySettingService.isEnabled(family.getId(), FamilySettingKeyEnum.DATA_EXPORT_ENABLED));
-            data.put("gedcomImportEnabled", familySettingService.isEnabled(family.getId(), FamilySettingKeyEnum.GEDCOM_IMPORT_ENABLED));
-        }
-        return Result.success(data);
+        // 平台管理员身份独立于家族角色，由配置白名单裁决
+        return Result.success(new CurrentUserVO(userId,
+                profile != null ? profile.getNickname() : null,
+                profile != null ? profile.getGender() : null,
+                profile != null ? profile.getBirthDate() : null,
+                profile != null ? profile.getLunarBirthDate() : null,
+                profile != null ? profile.getBirthCalendar() : null,
+                profile != null ? profile.getEmail() : null,
+                profile != null ? profile.getPhone() : null,
+                familyUserNodeService.getBoundNodeId(familyId, userId),
+                csrfToken, userService.isMustChangePassword(userId),
+                platformAdminService.isPlatformAdmin(userId), family != null,
+                family != null ? family.getId() : null,
+                family != null ? family.getName() : null,
+                family != null ? family.getCurrentRole() : null,
+                family != null ? family.getInviteCode() : null,
+                dataExportEnabled, gedcomImportEnabled));
     }
 
     /**
@@ -363,7 +340,7 @@ public class AuthController extends BaseController {
      * 标记当前用户在族谱中的位置（关联节点ID）
      */
     @PutMapping("/my-node")
-    public Result<Void> updateMyNodeId(@RequestBody Map<String, Long> body, HttpSession session,
+    public Result<Void> updateMyNodeId(@RequestBody MyNodeBindDTO body, HttpSession session,
                                        HttpServletRequest request) {
         Long userId = (Long) session.getAttribute(FamilyTreeConsts.SESSION_USER_ID);
         if (userId == null) {
@@ -374,7 +351,7 @@ public class AuthController extends BaseController {
         if (familyId == null) {
             return Result.fail(400, "请先加入家族");
         }
-        Long nodeId = body.get("nodeId");
+        Long nodeId = body.getNodeId();
         familyUserNodeService.bindMyNode(familyId, userId, nodeId);
 
         eventPublisher.publishEvent(OperationPerformedEvent.of(userId, username, "MARK_SELF",

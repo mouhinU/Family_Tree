@@ -139,6 +139,29 @@ public class FamilyNodeVisibilityApplicationService {
     }
 
     /**
+     * 在节点可见集合内求解可见关系 ID 集合（关系两端均可见才可见）。
+     *
+     * <p>供时间线等按关系聚合的读接口使用，避免 Web 层直接注入 {@code FamilyRelationRepository}。</p>
+     *
+     * @param familyId       家族ID
+     * @param visibleNodeIds 可见节点集合，{@code null} 表示不受限（管理者）
+     * @return 可见关系 ID 集合；{@code visibleNodeIds} 为 {@code null} 时返回 {@code null} 表示无需过滤
+     */
+    public Set<Long> resolveVisibleRelationIds(Long familyId, Set<Long> visibleNodeIds) {
+        if (visibleNodeIds == null) {
+            return null;
+        }
+        Set<Long> relationIds = new HashSet<>();
+        for (FamilyRelation relation : familyRelationRepository.findByFamilyId(familyId)) {
+            if (visibleNodeIds.contains(relation.getFromNodeId())
+                    && visibleNodeIds.contains(relation.getToNodeId())) {
+                relationIds.add(relation.getId());
+            }
+        }
+        return relationIds;
+    }
+
+    /**
      * 断言用户可查看指定节点的详情，越权抛出业务异常
      *
      * @param familyId 家族ID

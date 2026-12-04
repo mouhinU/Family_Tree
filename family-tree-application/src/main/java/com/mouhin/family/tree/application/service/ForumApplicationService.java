@@ -37,6 +37,11 @@ public class ForumApplicationService {
      */
     private static final int SUMMARY_MAX_LENGTH = 120;
 
+    /**
+     * 分页单页条数上限（C4：拼接进 LIMIT 的 size 必须受上限常量约束）
+     */
+    private static final int MAX_PAGE_SIZE = 100;
+
     private final ForumRepository forumRepository;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -88,21 +93,23 @@ public class ForumApplicationService {
      *
      * @param familyId      家族ID
      * @param currentUserId 当前用户ID
-     * @param page          页码（从1开始）
-     * @param size          每页大小
+     * @param page          页码（从1开始，小于1按1处理）
+     * @param size          每页大小（夹到 1~{@value #MAX_PAGE_SIZE}）
      * @return 分页结果
      */
     public PageResult<ForumTopicVO> listTopics(Long familyId, Long currentUserId, int page, int size) {
+        int safePage = Math.max(page, 1);
+        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         long total = forumRepository.countTopicsByFamilyId(familyId);
         if (total == 0) {
-            return new PageResult<>(List.of(), 0L, page, size);
+            return new PageResult<>(List.of(), 0L, safePage, safeSize);
         }
-        int offset = (page - 1) * size;
-        List<ForumTopic> topics = forumRepository.findTopicsByFamilyId(familyId, offset, size);
+        int offset = (safePage - 1) * safeSize;
+        List<ForumTopic> topics = forumRepository.findTopicsByFamilyId(familyId, offset, safeSize);
         List<ForumTopicVO> voList = topics.stream()
                 .map(topic -> toTopicVO(topic, currentUserId, false))
                 .collect(Collectors.toList());
-        return new PageResult<>(voList, total, page, size);
+        return new PageResult<>(voList, total, safePage, safeSize);
     }
 
     /**

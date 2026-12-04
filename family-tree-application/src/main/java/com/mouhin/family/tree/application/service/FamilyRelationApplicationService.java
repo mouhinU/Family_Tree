@@ -169,9 +169,8 @@ public class FamilyRelationApplicationService {
 
         // 记录时间线事件（仅夫妻关系且有结婚日期时）
         if (Objects.equals(dto.getRelationType(), RelationTypeEnum.SPOUSE.getCode())) {
-            timelineApplicationService.recordMarriageEvent(familyId, relation.getId(),
-                    findNodeName(relation.getFromNodeId()), findNodeName(relation.getToNodeId()),
-                    relation.getMarriageDate(), true);
+            timelineApplicationService.recordMarriageEvent(relation,
+                    findNodeName(relation.getFromNodeId()), findNodeName(relation.getToNodeId()), true);
         }
 
         return relation.getId();
@@ -284,9 +283,8 @@ public class FamilyRelationApplicationService {
 
         // 记录时间线事件（修改）
         if (Objects.equals(relation.getRelationType(), RelationTypeEnum.SPOUSE.getCode())) {
-            timelineApplicationService.recordMarriageEvent(familyId, relation.getId(),
-                    findNodeName(relation.getFromNodeId()), findNodeName(relation.getToNodeId()),
-                    relation.getMarriageDate(), false);
+            timelineApplicationService.recordMarriageEvent(relation,
+                    findNodeName(relation.getFromNodeId()), findNodeName(relation.getToNodeId()), false);
         }
         return toDTO(relation);
     }

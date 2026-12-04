@@ -1,7 +1,9 @@
 package com.mouhin.family.tree.application.service;
 
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
+import com.mouhin.family.tree.common.dto.ColorUpdateDTO;
 import com.mouhin.family.tree.common.dto.FamilyNodeDTO;
+import com.mouhin.family.tree.common.dto.OperatorContextDTO;
 import com.mouhin.family.tree.common.dto.NodeCreateDTO;
 import com.mouhin.family.tree.common.enums.ColorLabelEnum;
 import com.mouhin.family.tree.common.enums.RelationTypeEnum;
@@ -530,9 +532,11 @@ class FamilyNodeApplicationServiceTest {
                 .thenReturn(new ArrayList<>(mockNodes));
 
         // 执行
-        familyNodeApplicationService.updateColor(
-                FAMILY_ID, List.of(1L, 2L, 3L), ColorLabelEnum.PATERNAL.getCode(),
-                USER_ID, "测试用户", "127.0.0.1");
+        ColorUpdateDTO colorDto = new ColorUpdateDTO();
+        colorDto.setNodeIds(List.of(1L, 2L, 3L));
+        colorDto.setColorLabel(ColorLabelEnum.PATERNAL.getCode());
+        familyNodeApplicationService.updateColor(FAMILY_ID, colorDto,
+                new OperatorContextDTO(USER_ID, "测试用户", "127.0.0.1"));
 
         // 验证：批量查询校验归属
         verify(familyNodeRepository).findByIds(List.of(1L, 2L, 3L));

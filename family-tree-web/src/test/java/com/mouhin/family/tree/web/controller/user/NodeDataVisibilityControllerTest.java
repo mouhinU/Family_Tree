@@ -12,9 +12,7 @@ import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.AnniversaryDTO;
 import com.mouhin.family.tree.common.dto.FamilyRelationDTO;
 import com.mouhin.family.tree.common.exception.BusinessException;
-import com.mouhin.family.tree.domain.entity.FamilyRelation;
 import com.mouhin.family.tree.domain.entity.TimelineEvent;
-import com.mouhin.family.tree.domain.repository.FamilyRelationRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -26,7 +24,6 @@ import org.springframework.mock.web.MockHttpSession;
 
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -59,7 +56,6 @@ class NodeDataVisibilityControllerTest {
     @Mock private DeathAnniversaryApplicationService deathService;
     @Mock private VersionControlApplicationService versionService;
     @Mock private FamilyNodeVisibilityApplicationService visibilityService;
-    @Mock private FamilyRelationRepository relationRepository;
     @Mock private ApplicationEventPublisher eventPublisher;
     @InjectMocks private TimelineController timelineController;
     @InjectMocks private AnniversaryController anniversaryController;
@@ -72,27 +68,24 @@ class NodeDataVisibilityControllerTest {
     void timeline_filtersHiddenNodeAndRelationEndpointsBeforePagination() {
         TimelineEvent visible = event(1L, 1L, null);
         TimelineEvent hiddenNode = event(2L, 99L, null);
-        TimelineEvent halfVisibleRelation = event(3L, null, 10L);
+        TimelineEvent visibleRelation = event(4L, null, 11L);
+        TimelineEvent hiddenRelation = event(3L, null, 10L);
         when(timelineService.listEventsByYear(FAMILY_ID, null))
-                .thenReturn(List.of(visible, hiddenNode, halfVisibleRelation));
+                .thenReturn(List.of(visible, hiddenNode, visibleRelation, hiddenRelation));
         when(visibilityService.resolveDetailVisibleNodeIds(FAMILY_ID, USER_ID)).thenReturn(Set.of(1L, 2L));
-        FamilyRelation relation = new FamilyRelation();
-        relation.setId(10L);
-        relation.setFromNodeId(1L);
-        relation.setToNodeId(99L);
-        when(relationRepository.findByFamilyId(FAMILY_ID)).thenReturn(List.of(relation));
+        when(visibilityService.resolveVisibleRelationIds(FAMILY_ID, Set.of(1L, 2L))).thenReturn(Set.of(11L));
 
         var result = timelineController.getTimeline(null, null, 1, 10, session());
 
-        assertEquals(1L, result.getData().getTotal());
-        assertEquals(1L, ((Map<?, ?>) result.getData().getRecords().get(0)).get("id"));
+        assertEquals(2L, result.getData().getTotal());
+        assertEquals(1L, result.getData().getRecords().get(0).getId());
     }
 
     @Test
     void timeline_missingRelationFailsClosed() {
         when(timelineService.listEventsByYear(FAMILY_ID, null)).thenReturn(List.of(event(1L, null, 10L)));
         when(visibilityService.resolveDetailVisibleNodeIds(FAMILY_ID, USER_ID)).thenReturn(Set.of(1L, 2L));
-        when(relationRepository.findByFamilyId(FAMILY_ID)).thenReturn(List.of());
+        when(visibilityService.resolveVisibleRelationIds(FAMILY_ID, Set.of(1L, 2L))).thenReturn(Set.of());
 
         var result = timelineController.getTimeline(null, null, 1, 10, session());
 
@@ -123,7 +116,7 @@ class NodeDataVisibilityControllerTest {
 
         var result = relationPathController.findPath(1L, 2L, session(), new MockHttpServletRequest());
 
-        assertTrue((Boolean) result.getData().get("found"));
+        assertTrue(result.getData().getFound());
         verify(relationService).listAllRelations(FAMILY_ID, USER_ID);
     }
 

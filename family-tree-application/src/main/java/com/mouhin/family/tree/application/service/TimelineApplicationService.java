@@ -63,9 +63,8 @@ public class TimelineApplicationService {
         if (birthDate == null) {
             return;
         }
-        upsertEvent(familyId, TimelineSourceTypeEnum.NODE.getCode(), nodeId,
-                TimelineEventTypeEnum.BIRTH.getCode(), birthDate,
-                nodeName + " 出生", nodeId, null, isNew);
+        upsertEvent(new EventDraft(familyId, TimelineSourceTypeEnum.NODE.getCode(), nodeId,
+                TimelineEventTypeEnum.BIRTH.getCode(), birthDate, nodeName + " 出生", nodeId, null), isNew);
     }
 
     /**
@@ -83,31 +82,28 @@ public class TimelineApplicationService {
         if (deathDate == null) {
             return;
         }
-        upsertEvent(familyId, TimelineSourceTypeEnum.NODE.getCode(), nodeId,
-                TimelineEventTypeEnum.DEATH.getCode(), deathDate,
-                nodeName + " 去世", nodeId, null, isNew);
+        upsertEvent(new EventDraft(familyId, TimelineSourceTypeEnum.NODE.getCode(), nodeId,
+                TimelineEventTypeEnum.DEATH.getCode(), deathDate, nodeName + " 去世", nodeId, null), isNew);
     }
 
     /**
      * 记录结婚事件
      *
-     * @param familyId    家族ID
-     * @param relationId  关系ID
-     * @param fromName    关系发起方姓名
-     * @param toName      关系接收方姓名
-     * @param marriageDate 结婚日期
-     * @param isNew       是否为新增关系
+     * @param relation  夫妻关系（取家族、关系ID 与结婚日期）
+     * @param fromName  关系发起方姓名
+     * @param toName    关系接收方姓名
+     * @param isNew     是否为新增关系
      */
     @Transactional(rollbackFor = Exception.class)
-    public void recordMarriageEvent(Long familyId, Long relationId,
-                                    String fromName, String toName,
-                                    LocalDate marriageDate, boolean isNew) {
+    public void recordMarriageEvent(FamilyRelation relation, String fromName,
+                                    String toName, boolean isNew) {
+        LocalDate marriageDate = relation.getMarriageDate();
         if (marriageDate == null) {
             return;
         }
-        upsertEvent(familyId, TimelineSourceTypeEnum.RELATION.getCode(), relationId,
-                TimelineEventTypeEnum.MARRIAGE.getCode(), marriageDate,
-                fromName + " 与 " + toName + " 结婚", null, relationId, isNew);
+        upsertEvent(new EventDraft(relation.getFamilyId(), TimelineSourceTypeEnum.RELATION.getCode(),
+                relation.getId(), TimelineEventTypeEnum.MARRIAGE.getCode(), marriageDate,
+                fromName + " 与 " + toName + " 结婚", null, relation.getId()), isNew);
     }
 
     /**
@@ -125,9 +121,9 @@ public class TimelineApplicationService {
         if (eventDate == null) {
             return;
         }
-        upsertEvent(familyId, TimelineSourceTypeEnum.EVENT.getCode(), eventId,
+        upsertEvent(new EventDraft(familyId, TimelineSourceTypeEnum.EVENT.getCode(), eventId,
                 TimelineEventTypeEnum.ACTIVITY.getCode(), eventDate,
-                "家族活动: " + title, null, null, isNew);
+                "家族活动: " + title, null, null), isNew);
     }
 
     /**
@@ -211,39 +207,53 @@ public class TimelineApplicationService {
     }
 
     /**
+     * 时间线事件草拟参数（值对象）：一条待 upsert 的事件字段，
+     * 避免 upsert 落库入口承载 8 个平铺参数
+     *
+     * @param familyId    家族ID
+     * @param sourceType  来源类型（节点/关系/活动）
+     * @param sourceId    来源对象ID
+     * @param eventType   事件类型（出生/去世/结婚/活动）
+     * @param eventDate   事件日期
+     * @param description 事件描述
+     * @param nodeId      关联节点ID，关系与活动事件为 null
+     * @param relationId  关联关系ID，非关系事件为 null
+     */
+    private record EventDraft(Long familyId, String sourceType, Long sourceId, String eventType,
+                              LocalDate eventDate, String description, Long nodeId, Long relationId) {
+    }
+
+    /**
      * Upsert 时间线事件：存在则更新，不存在则新增
      */
-    private void upsertEvent(Long familyId, String sourceType, Long sourceId,
-                             String eventType, LocalDate eventDate,
-                             String description, Long nodeId, Long relationId,
-                             boolean isNew) {
+    private void upsertEvent(EventDraft draft, boolean isNew) {
         TimelineEvent existing = timelineEventRepository.findBySourceAndType(
-                sourceType, sourceId, eventType);
+                draft.sourceType(), draft.sourceId(), draft.eventType());
 
         if (existing != null) {
-            existing.setEventDate(eventDate);
-            existing.setDescription(description);
-            existing.setIsNew(false);
-            existing.setNodeId(nodeId);
-            existing.setRelationId(relationId);
+            existing.setEventDate(draft.eventDate());
+            existing.setDescription(draft.description());
+            existing.setNewlyAdded(false);
+            existing.setNodeId(draft.nodeId());
+            existing.setRelationId(draft.relationId());
             timelineEventRepository.update(existing);
             logger.debug("Updated timeline event: sourceType={}, sourceId={}, eventType={}",
-                    sourceType, sourceId, eventType);
+                    draft.sourceType(), draft.sourceId(), draft.eventType());
         } else {
             TimelineEvent event = new TimelineEvent();
-            event.setFamilyId(familyId);
-            event.setSourceType(sourceType);
-            event.setSourceId(sourceId);
-            event.setEventType(eventType);
-            event.setEventDate(eventDate);
-            event.setDescription(description);
-            event.setNodeId(nodeId);
-            event.setRelationId(relationId);
-            event.setIsNew(isNew);
+            event.setFamilyId(draft.familyId());
+            event.setSourceType(draft.sourceType());
+            event.setSourceId(draft.sourceId());
+            event.setEventType(draft.eventType());
+            event.setEventDate(draft.eventDate());
+            event.setDescription(draft.description());
+            event.setNodeId(draft.nodeId());
+            event.setRelationId(draft.relationId());
+            event.setNewlyAdded(isNew);
             event.validateForCreate();
             timelineEventRepository.save(event);
             logger.debug("Created timeline event: sourceType={}, sourceId={}, eventType={}, isNew={}",
-                    sourceType, sourceId, eventType, isNew);
+                    draft.sourceType(), draft.sourceId(), draft.eventType(), isNew);
         }
     }
 
@@ -263,15 +273,15 @@ public class TimelineApplicationService {
         List<FamilyNode> nodes = familyNodeRepository.findByFamilyId(familyId);
         for (FamilyNode node : nodes) {
             if (node.getBirthDate() != null) {
-                upsertEvent(familyId, TimelineSourceTypeEnum.NODE.getCode(), node.getId(),
+                upsertEvent(new EventDraft(familyId, TimelineSourceTypeEnum.NODE.getCode(), node.getId(),
                         TimelineEventTypeEnum.BIRTH.getCode(), node.getBirthDate(),
-                        node.getName() + " 出生", node.getId(), null, true);
+                        node.getName() + " 出生", node.getId(), null), true);
                 count++;
             }
             if (node.getDeathDate() != null) {
-                upsertEvent(familyId, TimelineSourceTypeEnum.NODE.getCode(), node.getId(),
+                upsertEvent(new EventDraft(familyId, TimelineSourceTypeEnum.NODE.getCode(), node.getId(),
                         TimelineEventTypeEnum.DEATH.getCode(), node.getDeathDate(),
-                        node.getName() + " 去世", node.getId(), null, true);
+                        node.getName() + " 去世", node.getId(), null), true);
                 count++;
             }
         }
@@ -284,9 +294,10 @@ public class TimelineApplicationService {
                     && relation.getMarriageDate() != null) {
                 String fromName = findNodeName(relation.getFromNodeId());
                 String toName = findNodeName(relation.getToNodeId());
-                upsertEvent(familyId, TimelineSourceTypeEnum.RELATION.getCode(), relation.getId(),
-                        TimelineEventTypeEnum.MARRIAGE.getCode(), relation.getMarriageDate(),
-                        fromName + " 与 " + toName + " 结婚", null, relation.getId(), true);
+                upsertEvent(new EventDraft(familyId, TimelineSourceTypeEnum.RELATION.getCode(),
+                        relation.getId(), TimelineEventTypeEnum.MARRIAGE.getCode(),
+                        relation.getMarriageDate(), fromName + " 与 " + toName + " 结婚",
+                        null, relation.getId()), true);
                 count++;
             }
         }
@@ -295,9 +306,9 @@ public class TimelineApplicationService {
         List<FamilyEvent> events = familyEventRepository.findByFamilyId(familyId);
         for (FamilyEvent event : events) {
             if (event.getEventTime() != null) {
-                upsertEvent(familyId, TimelineSourceTypeEnum.EVENT.getCode(), event.getId(),
+                upsertEvent(new EventDraft(familyId, TimelineSourceTypeEnum.EVENT.getCode(), event.getId(),
                         TimelineEventTypeEnum.ACTIVITY.getCode(), event.getEventTime().toLocalDate(),
-                        "家族活动: " + event.getTitle(), null, null, true);
+                        "家族活动: " + event.getTitle(), null, null), true);
                 count++;
             }
         }

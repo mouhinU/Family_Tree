@@ -13,6 +13,7 @@ import com.mouhin.family.tree.web.storage.PhotoStorage;
 import com.mouhin.family.tree.web.security.NodeAccessActionEnum;
 import com.mouhin.family.tree.web.security.RequireNodeAccess;
 import jakarta.servlet.http.HttpSession;
+import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -126,7 +127,7 @@ public class PhotoController extends BaseController {
     @PostMapping("/{photoId}/tags")
     @RequireNodeAccess(node = "#dto.nodeId", action = NodeAccessActionEnum.OPERATE)
     public Result<PhotoTagVO> addTag(@PathVariable Long photoId,
-                                     @RequestBody PhotoTagDTO dto,
+                                     @Valid @RequestBody PhotoTagDTO dto,
                                      HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);

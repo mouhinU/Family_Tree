@@ -1,5 +1,6 @@
 package com.mouhin.family.tree.common.dto;
 
+import jakarta.validation.constraints.NotNull;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -22,6 +23,7 @@ public class PlatformSettingSaveDTO {
      * 仅允许 {@code PlatformSettingKeyEnum} 已登记的键；取值与代码默认值相同的键不写覆盖行，
      * 已有的覆盖行会被删除，即"改回默认即恢复默认"。
      */
+    @NotNull(message = "请填写要保存的配置项")
     private Map<String, String> settings = new LinkedHashMap<>();
 
     @Override

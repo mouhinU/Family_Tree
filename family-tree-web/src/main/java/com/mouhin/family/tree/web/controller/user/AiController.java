@@ -20,9 +20,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.HashMap;
-import java.util.Map;
-
 /**
  * AI 助手控制器
  * <p>
@@ -61,10 +58,9 @@ public class AiController extends BaseController {
      * 前端据此决定 AI 助手入口显隐，与功能端点的 {@link #assertAiEnabled(Long)} 同一口径
      */
     @GetMapping("/status")
-    public Result<Map<String, Object>> status(HttpSession session) {
-        Map<String, Object> data = new HashMap<>(2);
-        data.put("configured", llmEnabled && StringUtils.hasText(openaiApiKey) && aiEnabledForSession(session));
-        return Result.success(data);
+    public Result<AiStatusVO> status(HttpSession session) {
+        return Result.success(new AiStatusVO(
+                llmEnabled && StringUtils.hasText(openaiApiKey) && aiEnabledForSession(session)));
     }
 
     /**

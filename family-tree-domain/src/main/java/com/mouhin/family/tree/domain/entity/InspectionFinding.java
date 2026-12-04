@@ -2,9 +2,12 @@ package com.mouhin.family.tree.domain.entity;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 单个巡检项的探测结果：异常总数与若干样本明细。
+ *
+ * <p>值对象：无标识、按值比较、构造后不可变（样本列表在构造时复制为不可变视图）。</p>
  *
  * <p>总数来自数据库侧的窗口计数，样本按主键升序截断，因此样本数可能小于总数。</p>
  *
@@ -48,6 +51,23 @@ public final class InspectionFinding {
 
     public List<InspectionSample> getSamples() {
         return samples;
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof InspectionFinding)) {
+            return false;
+        }
+        InspectionFinding other = (InspectionFinding) obj;
+        return total == other.total && Objects.equals(samples, other.samples);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(total, samples);
     }
 
     @Override

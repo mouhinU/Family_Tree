@@ -5,6 +5,7 @@ import com.mouhin.family.tree.common.dto.AffinityCandidateVO;
 import com.mouhin.family.tree.common.dto.FamilyBriefVO;
 import com.mouhin.family.tree.common.dto.NodeAffinityFamilyVO;
 import com.mouhin.family.tree.common.dto.NodeMemberFamilyVO;
+import com.mouhin.family.tree.common.dto.OperatorContextDTO;
 import com.mouhin.family.tree.common.enums.BirthCalendarEnum;
 import com.mouhin.family.tree.common.exception.BusinessException;
 import com.mouhin.family.tree.domain.entity.Family;
@@ -189,16 +190,14 @@ public class AffinityFamilyApplicationService {
     /**
      * 解除亲族关联：链接任一端家族的管理者均可操作（含候选/账号来源链的显式清除）
      *
-     * @param familyId   会话当前家族ID（用于确认操作入口节点属于本族）
-     * @param nodeId     操作入口节点ID（须为链接端点）
-     * @param linkId     链接ID
-     * @param userId     操作者用户ID
-     * @param username   操作者用户名
-     * @param ipAddress  客户端IP
+     * @param familyId 会话当前家族ID（用于确认操作入口节点属于本族）
+     * @param nodeId   操作入口节点ID（须为链接端点）
+     * @param linkId   链接ID
+     * @param operator 操作者上下文（用户ID、用户名、来源IP）
      */
     @Transactional(rollbackFor = Exception.class)
-    public void unlinkNode(Long familyId, Long nodeId, Long linkId, Long userId,
-                           String username, String ipAddress) {
+    public void unlinkNode(Long familyId, Long nodeId, Long linkId, OperatorContextDTO operator) {
+        Long userId = operator.getUserId();
         requireNodeInFamily(familyId, nodeId);
         CrossFamilyLink link = crossFamilyLinkRepository.findById(linkId);
         if (link == null || !link.touchesNode(nodeId)) {
@@ -211,9 +210,9 @@ public class AffinityFamilyApplicationService {
         }
         crossFamilyLinkRepository.removeById(linkId);
 
-        eventPublisher.publishEvent(OperationPerformedEvent.of(userId, username,
+        eventPublisher.publishEvent(OperationPerformedEvent.of(userId, operator.getUsername(),
                 OperationLogConsts.OP_NODE_UNLINK, "解除亲族关联",
-                OperationLogConsts.TARGET_NODE_LINK, linkId, familyId, ipAddress));
+                OperationLogConsts.TARGET_NODE_LINK, linkId, familyId, operator.getIpAddress()));
         logger.info("Cross-family link removed: linkId={} by userId={}", linkId, userId);
     }
 

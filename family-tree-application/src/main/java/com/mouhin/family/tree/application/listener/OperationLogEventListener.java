@@ -1,6 +1,7 @@
 package com.mouhin.family.tree.application.listener;
 
 import com.mouhin.family.tree.application.service.OperationLogApplicationService;
+import com.mouhin.family.tree.application.service.OperationLogApplicationService.OperationLogCmd;
 import com.mouhin.family.tree.common.enums.ColorLabelEnum;
 import com.mouhin.family.tree.common.enums.RelationTypeEnum;
 import com.mouhin.family.tree.domain.event.FamilyCreatedEvent;
@@ -52,7 +53,7 @@ public class OperationLogEventListener {
     @TransactionalEventListener
     public void handleNodeCreated(NodeCreatedEvent event) {
         try {
-            operationLogApplicationService.log(
+            operationLogApplicationService.log(new OperationLogCmd(
                     event.userId(),
                     event.username(),
                     "NODE_CREATE",
@@ -61,7 +62,7 @@ public class OperationLogEventListener {
                     event.nodeId(),
                     event.familyId(),
                     event.ipAddress()
-            );
+            ));
         } catch (Exception e) {
             logger.error("Failed to log NodeCreatedEvent for family={}, nodeId={}",
                     event.familyId(), event.nodeId(), e);
@@ -76,7 +77,7 @@ public class OperationLogEventListener {
     @TransactionalEventListener
     public void handleNodeUpdated(NodeUpdatedEvent event) {
         try {
-            operationLogApplicationService.log(
+            operationLogApplicationService.log(new OperationLogCmd(
                     event.userId(),
                     event.username(),
                     "NODE_UPDATE",
@@ -85,7 +86,7 @@ public class OperationLogEventListener {
                     event.nodeId(),
                     event.familyId(),
                     event.ipAddress()
-            );
+            ));
         } catch (Exception e) {
             logger.error("Failed to log NodeUpdatedEvent for family={}, nodeId={}",
                     event.familyId(), event.nodeId(), e);
@@ -100,7 +101,7 @@ public class OperationLogEventListener {
     @TransactionalEventListener
     public void handleNodeDeleted(NodeDeletedEvent event) {
         try {
-            operationLogApplicationService.log(
+            operationLogApplicationService.log(new OperationLogCmd(
                     event.userId(),
                     event.username(),
                     "NODE_DELETE",
@@ -109,7 +110,7 @@ public class OperationLogEventListener {
                     event.nodeId(),
                     event.familyId(),
                     event.ipAddress()
-            );
+            ));
         } catch (Exception e) {
             logger.error("Failed to log NodeDeletedEvent for family={}, nodeId={}",
                     event.familyId(), event.nodeId(), e);
@@ -125,7 +126,7 @@ public class OperationLogEventListener {
     public void handleNodeColorUpdated(NodeColorUpdatedEvent event) {
         try {
             String colorDesc = ColorLabelEnum.fromCode(event.colorLabel()).getDescription();
-            operationLogApplicationService.log(
+            operationLogApplicationService.log(new OperationLogCmd(
                     event.userId(),
                     event.username(),
                     "NODE_COLOR",
@@ -134,7 +135,7 @@ public class OperationLogEventListener {
                     null,
                     event.familyId(),
                     event.ipAddress()
-            );
+            ));
         } catch (Exception e) {
             logger.error("Failed to log NodeColorUpdatedEvent for family={}",
                     event.familyId(), e);
@@ -149,7 +150,7 @@ public class OperationLogEventListener {
     @TransactionalEventListener
     public void handleRelationCreated(RelationCreatedEvent event) {
         try {
-            operationLogApplicationService.log(
+            operationLogApplicationService.log(new OperationLogCmd(
                     event.userId(),
                     event.username(),
                     "RELATION_CREATE",
@@ -159,7 +160,7 @@ public class OperationLogEventListener {
                     event.relationId(),
                     event.familyId(),
                     event.ipAddress()
-            );
+            ));
         } catch (Exception e) {
             logger.error("Failed to log RelationCreatedEvent for family={}, relationId={}",
                     event.familyId(), event.relationId(), e);
@@ -174,7 +175,7 @@ public class OperationLogEventListener {
     @TransactionalEventListener
     public void handleRelationUpdated(RelationUpdatedEvent event) {
         try {
-            operationLogApplicationService.log(
+            operationLogApplicationService.log(new OperationLogCmd(
                     event.userId(),
                     event.username(),
                     "RELATION_UPDATE",
@@ -184,7 +185,7 @@ public class OperationLogEventListener {
                     event.relationId(),
                     event.familyId(),
                     event.ipAddress()
-            );
+            ));
         } catch (Exception e) {
             logger.error("Failed to log RelationUpdatedEvent for family={}, relationId={}",
                     event.familyId(), event.relationId(), e);
@@ -199,7 +200,7 @@ public class OperationLogEventListener {
     @TransactionalEventListener
     public void handleRelationDeleted(RelationDeletedEvent event) {
         try {
-            operationLogApplicationService.log(
+            operationLogApplicationService.log(new OperationLogCmd(
                     event.userId(),
                     event.username(),
                     "RELATION_DELETE",
@@ -209,7 +210,7 @@ public class OperationLogEventListener {
                     event.relationId(),
                     event.familyId(),
                     event.ipAddress()
-            );
+            ));
         } catch (Exception e) {
             logger.error("Failed to log RelationDeletedEvent for family={}, relationId={}",
                     event.familyId(), event.relationId(), e);
@@ -225,7 +226,7 @@ public class OperationLogEventListener {
     public void handleGedcomImported(GedcomImportedEvent event) {
         try {
             String mode = event.overwrite() ? "覆盖导入" : "追加导入";
-            operationLogApplicationService.log(
+            operationLogApplicationService.log(new OperationLogCmd(
                     event.userId(),
                     event.username(),
                     "GEDCOM_IMPORT",
@@ -235,7 +236,7 @@ public class OperationLogEventListener {
                     null,
                     event.familyId(),
                     event.ipAddress()
-            );
+            ));
         } catch (Exception e) {
             logger.error("Failed to log GedcomImportedEvent for family={}",
                     event.familyId(), e);
@@ -250,7 +251,7 @@ public class OperationLogEventListener {
     @TransactionalEventListener
     public void handleMemberRemoved(MemberRemovedEvent event) {
         try {
-            operationLogApplicationService.log(
+            operationLogApplicationService.log(new OperationLogCmd(
                     event.userId(),
                     null,
                     "MEMBER_REMOVE",
@@ -259,7 +260,7 @@ public class OperationLogEventListener {
                     event.userId(),
                     event.familyId(),
                     null
-            );
+            ));
         } catch (Exception e) {
             logger.error("Failed to log MemberRemovedEvent for family={}, userId={}",
                     event.familyId(), event.userId(), e);
@@ -274,7 +275,7 @@ public class OperationLogEventListener {
     @TransactionalEventListener
     public void handleMemberRoleChanged(MemberRoleChangedEvent event) {
         try {
-            operationLogApplicationService.log(
+            operationLogApplicationService.log(new OperationLogCmd(
                     event.userId(),
                     null,
                     "MEMBER_ROLE_CHANGE",
@@ -283,7 +284,7 @@ public class OperationLogEventListener {
                     event.userId(),
                     event.familyId(),
                     null
-            );
+            ));
         } catch (Exception e) {
             logger.error("Failed to log MemberRoleChangedEvent for family={}, userId={}",
                     event.familyId(), event.userId(), e);
@@ -298,7 +299,7 @@ public class OperationLogEventListener {
     @TransactionalEventListener
     public void handleFamilyMessageDeleted(FamilyMessageDeletedEvent event) {
         try {
-            operationLogApplicationService.log(
+            operationLogApplicationService.log(new OperationLogCmd(
                     event.userId(),
                     null,
                     "MESSAGE_DELETE",
@@ -307,7 +308,7 @@ public class OperationLogEventListener {
                     event.messageId(),
                     event.familyId(),
                     null
-            );
+            ));
         } catch (Exception e) {
             logger.error("Failed to log FamilyMessageDeletedEvent for family={}, messageId={}",
                     event.familyId(), event.messageId(), e);
@@ -322,7 +323,7 @@ public class OperationLogEventListener {
     @TransactionalEventListener
     public void handleGenerationUpdated(GenerationUpdatedEvent event) {
         try {
-            operationLogApplicationService.log(
+            operationLogApplicationService.log(new OperationLogCmd(
                     null,
                     null,
                     "GENERATION_UPDATE",
@@ -331,7 +332,7 @@ public class OperationLogEventListener {
                     null,
                     event.familyId(),
                     null
-            );
+            ));
         } catch (Exception e) {
             logger.error("Failed to log GenerationUpdatedEvent for family={}",
                     event.familyId(), e);
@@ -346,7 +347,7 @@ public class OperationLogEventListener {
     @TransactionalEventListener
     public void handleMemberJoined(MemberJoinedEvent event) {
         try {
-            operationLogApplicationService.log(
+            operationLogApplicationService.log(new OperationLogCmd(
                     event.userId(),
                     null,
                     "MEMBER_JOIN",
@@ -355,7 +356,7 @@ public class OperationLogEventListener {
                     event.userId(),
                     event.familyId(),
                     null
-            );
+            ));
         } catch (Exception e) {
             logger.error("Failed to log MemberJoinedEvent for family={}, userId={}",
                     event.familyId(), event.userId(), e);
@@ -370,7 +371,7 @@ public class OperationLogEventListener {
     @TransactionalEventListener
     public void handleFamilyCreated(FamilyCreatedEvent event) {
         try {
-            operationLogApplicationService.log(
+            operationLogApplicationService.log(new OperationLogCmd(
                     event.creatorUserId(),
                     null,
                     "FAMILY_CREATE",
@@ -379,7 +380,7 @@ public class OperationLogEventListener {
                     event.familyId(),
                     event.familyId(),
                     null
-            );
+            ));
         } catch (Exception e) {
             logger.error("Failed to log FamilyCreatedEvent for family={}",
                     event.familyId(), e);
@@ -394,7 +395,7 @@ public class OperationLogEventListener {
     @TransactionalEventListener
     public void handleFamilyMessagePosted(FamilyMessagePostedEvent event) {
         try {
-            operationLogApplicationService.log(
+            operationLogApplicationService.log(new OperationLogCmd(
                     event.userId(),
                     null,
                     "MESSAGE_POST",
@@ -403,7 +404,7 @@ public class OperationLogEventListener {
                     event.messageId(),
                     event.familyId(),
                     null
-            );
+            ));
         } catch (Exception e) {
             logger.error("Failed to log FamilyMessagePostedEvent for family={}, messageId={}",
                     event.familyId(), event.messageId(), e);
@@ -418,7 +419,7 @@ public class OperationLogEventListener {
     @TransactionalEventListener
     public void handleFamilyOfferingMade(FamilyOfferingMadeEvent event) {
         try {
-            operationLogApplicationService.log(
+            operationLogApplicationService.log(new OperationLogCmd(
                     event.userId(),
                     null,
                     "OFFERING",
@@ -427,7 +428,7 @@ public class OperationLogEventListener {
                     event.nodeId(),
                     event.familyId(),
                     null
-            );
+            ));
         } catch (Exception e) {
             logger.error("Failed to log FamilyOfferingMadeEvent for family={}, nodeId={}",
                     event.familyId(), event.nodeId(), e);
@@ -444,7 +445,7 @@ public class OperationLogEventListener {
     @TransactionalEventListener(fallbackExecution = true)
     public void handleOperationPerformed(OperationPerformedEvent event) {
         try {
-            operationLogApplicationService.log(
+            operationLogApplicationService.log(new OperationLogCmd(
                     event.userId(),
                     event.username(),
                     event.operationType(),
@@ -453,7 +454,7 @@ public class OperationLogEventListener {
                     event.targetId(),
                     event.familyId(),
                     event.ipAddress()
-            );
+            ));
         } catch (Exception e) {
             logger.error("Failed to log OperationPerformedEvent: type={}", event.operationType(), e);
         }

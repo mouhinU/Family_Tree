@@ -4,6 +4,7 @@ import com.mouhin.family.tree.application.service.CrossFamilyLinkProposalApplica
 import com.mouhin.family.tree.application.service.PlatformSettingApplicationService;
 import com.mouhin.family.tree.common.dto.AffinityLinkDTO;
 import com.mouhin.family.tree.common.dto.CrossFamilyLinkProposalVO;
+import com.mouhin.family.tree.common.dto.OperatorContextDTO;
 import com.mouhin.family.tree.common.enums.CrossFamilyLinkProposalStatusEnum;
 import com.mouhin.family.tree.common.enums.FamilyMemberRoleEnum;
 import com.mouhin.family.tree.common.enums.NodeLinkSourceEnum;
@@ -175,8 +176,8 @@ class CrossFamilyLinkProposalPersistenceTest {
         dto.setDstNodeId(DST_NODE_ID);
         dto.setLinkType(1);
         dto.setReason("集成测试提案");
-        return proposalService.createProposal(
-                dto, SRC_FAMILY_ID, SRC_NODE_ID, MANAGER_ID, "proposal-manager", IP_ADDRESS);
+        return proposalService.createProposal(dto, SRC_FAMILY_ID, SRC_NODE_ID,
+                new OperatorContextDTO(MANAGER_ID, "proposal-manager", IP_ADDRESS));
     }
 
     private CrossFamilyLinkProposalVO createReadyProposal() {

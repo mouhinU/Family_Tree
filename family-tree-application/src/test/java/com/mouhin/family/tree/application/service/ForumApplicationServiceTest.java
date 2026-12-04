@@ -25,7 +25,7 @@ import static org.mockito.Mockito.*;
 
 /**
  * 家族论坛应用服务单元测试。
- * 覆盖：发布主题（正常/清洗脚本/空内容/超长）、分页查询（空/摘要截断）、
+ * 覆盖：发布主题（正常/清洗脚本/空内容/超长）、分页查询（空/摘要截断/单页上限夹紧/越界页码归一）、
  * 主题详情（浏览计数/回复列表/不存在）、回复主题（正常/空内容/主题不存在）、
  * 删除主题（正常/非作者/级联删除回复）、删除回复（正常/非作者/回复数减一）。
  *
@@ -131,6 +131,36 @@ class ForumApplicationServiceTest {
         ForumTopicVO second = result.getRecords().get(1);
         assertFalse(second.getOwn());
         assertEquals("短内容", second.getSummary());
+    }
+
+    @Test
+    void listTopics_sizeOverCap_clampedToMaxPageSize() {
+        when(forumRepository.countTopicsByFamilyId(FAMILY_ID)).thenReturn(1L);
+        when(forumRepository.findTopicsByFamilyId(eq(FAMILY_ID), anyInt(), anyInt()))
+                .thenReturn(List.of(buildTopic(1L, USER_ID, "<p>正文</p>")));
+
+        forumApplicationService.listTopics(FAMILY_ID, USER_ID, 1, 5000);
+
+        ArgumentCaptor<Integer> offsetCaptor = ArgumentCaptor.forClass(Integer.class);
+        ArgumentCaptor<Integer> sizeCaptor = ArgumentCaptor.forClass(Integer.class);
+        verify(forumRepository).findTopicsByFamilyId(eq(FAMILY_ID), offsetCaptor.capture(), sizeCaptor.capture());
+        assertEquals(100, sizeCaptor.getValue().intValue());
+        assertEquals(0, offsetCaptor.getValue().intValue());
+    }
+
+    @Test
+    void listTopics_nonPositivePageAndSize_normalizedBeforeOffset() {
+        when(forumRepository.countTopicsByFamilyId(FAMILY_ID)).thenReturn(1L);
+        when(forumRepository.findTopicsByFamilyId(eq(FAMILY_ID), anyInt(), anyInt()))
+                .thenReturn(List.of(buildTopic(1L, USER_ID, "<p>正文</p>")));
+
+        PageResult<ForumTopicVO> result = forumApplicationService.listTopics(FAMILY_ID, USER_ID, 0, 0);
+
+        ArgumentCaptor<Integer> offsetCaptor = ArgumentCaptor.forClass(Integer.class);
+        verify(forumRepository).findTopicsByFamilyId(eq(FAMILY_ID), offsetCaptor.capture(), eq(1));
+        assertTrue(offsetCaptor.getValue() >= 0, "页码越界不得产生负 OFFSET：" + offsetCaptor.getValue());
+        assertEquals(1, result.getPage());
+        assertEquals(1, result.getSize());
     }
 
     // ========== 主题详情 ==========

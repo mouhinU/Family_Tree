@@ -27,6 +27,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.same;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -142,8 +143,8 @@ class FamilyRelationApplicationServiceTest {
         verify(eventPublisher, times(2)).publishEvent(any(Object.class));
         verify(versionControlDomainService).recordRelationUpdate(any(), any(), eq(USER_ID),
                 eq("testUser"), eq("127.0.0.1"));
-        verify(timelineApplicationService).recordMarriageEvent(eq(FAMILY_ID), eq(RELATION_ID),
-                eq("张三"), eq("李四"), eq(dto.getMarriageDate()), eq(false));
+        verify(timelineApplicationService).recordMarriageEvent(same(relation),
+                eq("张三"), eq("李四"), eq(false));
     }
 
     @Test

@@ -5,11 +5,13 @@ import com.mouhin.family.tree.application.service.FamilyGenerationApplicationSer
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.FamilyGenerationDTO;
 import com.mouhin.family.tree.common.dto.GenerationLayoutDTO;
+import com.mouhin.family.tree.common.dto.OperatorContextDTO;
 import com.mouhin.family.tree.common.result.Result;
 import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.web.security.RequireFamilyManager;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -47,7 +49,7 @@ public class FamilyGenerationController extends BaseController {
      */
     @PutMapping
     @RequireFamilyManager
-    public Result<Void> save(@RequestBody List<FamilyGenerationDTO> dtos, HttpSession session) {
+    public Result<Void> save(@Valid @RequestBody List<FamilyGenerationDTO> dtos, HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
         familyGenerationService.saveGenerations(familyId, dtos);
         return Result.success();
@@ -73,12 +75,13 @@ public class FamilyGenerationController extends BaseController {
      * 保存辈分管理行列布局
      */
     @PutMapping("/layout")
-    public Result<Void> saveLayout(@RequestBody GenerationLayoutDTO dto, HttpSession session,
+    public Result<Void> saveLayout(@Valid @RequestBody GenerationLayoutDTO dto, HttpSession session,
                                    HttpServletRequest request) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
-        familyService.updateGenerationLayout(familyId, userId, dto.getCols(), dto.getRows(),
-                (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME), getClientIp(request));
+        familyService.updateGenerationLayout(familyId, dto,
+                new OperatorContextDTO(userId, (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME),
+                        getClientIp(request)));
         return Result.success();
     }
 }

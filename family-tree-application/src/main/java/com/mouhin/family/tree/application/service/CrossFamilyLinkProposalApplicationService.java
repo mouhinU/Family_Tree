@@ -6,6 +6,7 @@ import com.mouhin.family.tree.common.dto.CrossFamilyLinkProposalCommentDTO;
 import com.mouhin.family.tree.common.dto.CrossFamilyLinkProposalEventVO;
 import com.mouhin.family.tree.common.dto.CrossFamilyLinkProposalVO;
 import com.mouhin.family.tree.common.dto.CrossFamilyLinkProposalVoteVO;
+import com.mouhin.family.tree.common.dto.OperatorContextDTO;
 import com.mouhin.family.tree.common.dto.PageResult;
 import com.mouhin.family.tree.common.enums.CrossFamilyLinkProposalEventTypeEnum;
 import com.mouhin.family.tree.common.enums.CrossFamilyLinkProposalStatusEnum;
@@ -120,17 +121,18 @@ public class CrossFamilyLinkProposalApplicationService {
     /**
      * 创建人工跨族链接提案。
      *
-     * @param dto         提案内容
-     * @param familyId    当前家族ID
-     * @param nodeId      当前家族节点ID
-     * @param operatorId  操作人用户ID
-     * @param username    操作人用户名
-     * @param ipAddress   客户端IP
+     * @param dto      提案内容
+     * @param familyId 当前家族ID
+     * @param nodeId   当前家族节点ID
+     * @param operator 操作人上下文（用户ID、用户名、来源IP）
      * @return 提案详情
      */
     @Transactional(rollbackFor = Exception.class)
     public CrossFamilyLinkProposalVO createProposal(AffinityLinkDTO dto, Long familyId, Long nodeId,
-                                                    Long operatorId, String username, String ipAddress) {
+                                                    OperatorContextDTO operator) {
+        Long operatorId = operator.getUserId();
+        String username = operator.getUsername();
+        String ipAddress = operator.getIpAddress();
         platformSettingService.assertEnabled(PlatformSettingKeyEnum.CROSS_FAMILY_LINK_PROPOSAL_ENABLED);
         requireManager(familyId, operatorId);
         requireFamilyNormal(familyId);
@@ -176,10 +178,10 @@ public class CrossFamilyLinkProposalApplicationService {
             throw new ConflictException("两节点已存在活跃提案");
         }
         saveEvent(proposal, CrossFamilyLinkProposalEventTypeEnum.CREATED, null, proposal.getStatus(),
-                operatorId, familyId, proposal.getReason(), ipAddress, now);
-        publishAudit(operatorId, username, OperationLogConsts.OP_NODE_LINK_PROPOSAL_CREATE,
+                new EventActor(operatorId, familyId, proposal.getReason(), ipAddress, now));
+        publishAudit(operator, OperationLogConsts.OP_NODE_LINK_PROPOSAL_CREATE,
                 "创建跨族链接提案: " + srcNode.getName() + " ↔ " + dstNode.getName(),
-                proposal.getId(), familyId, ipAddress);
+                proposal.getId(), familyId);
         logger.info("Cross-family link proposal created: proposalId={} {}<->{} by userId={}",
                 proposal.getId(), nodeId, dstNode.getId(), operatorId);
         return buildVO(proposal, operatorId, familyId, true, now);
@@ -237,13 +239,13 @@ public class CrossFamilyLinkProposalApplicationService {
             proposalRepository.update(proposal);
         }
         saveEvent(proposal, CrossFamilyLinkProposalEventTypeEnum.AGREED, fromStatus, proposal.getStatus(),
-                userId, familyId, null, ipAddress, now);
+                new EventActor(userId, familyId, null, ipAddress, now));
         if (ready) {
-            saveEvent(proposal, CrossFamilyLinkProposalEventTypeEnum.READY_FOR_REVIEW,
-                    proposal.getStatus(), proposal.getStatus(), userId, familyId, null, ipAddress, now);
+            saveEvent(proposal, CrossFamilyLinkProposalEventTypeEnum.READY_FOR_REVIEW, proposal.getStatus(),
+                    proposal.getStatus(), new EventActor(userId, familyId, null, ipAddress, now));
         }
-        publishAudit(userId, username, OperationLogConsts.OP_NODE_LINK_PROPOSAL_AGREE,
-                "同意跨族链接提案", proposalId, familyId, ipAddress);
+        publishAudit(new OperatorContextDTO(userId, username, ipAddress),
+                OperationLogConsts.OP_NODE_LINK_PROPOSAL_AGREE, "同意跨族链接提案", proposalId, familyId);
         return buildVO(proposal, userId, familyId, true, now);
     }
 
@@ -287,9 +289,9 @@ public class CrossFamilyLinkProposalApplicationService {
             proposalRepository.update(proposal);
         }
         saveEvent(proposal, CrossFamilyLinkProposalEventTypeEnum.WITHDRAWN, fromStatus, proposal.getStatus(),
-                userId, familyId, null, ipAddress, now);
-        publishAudit(userId, username, OperationLogConsts.OP_NODE_LINK_PROPOSAL_WITHDRAW,
-                "撤回跨族链接提案同意", proposalId, familyId, ipAddress);
+                new EventActor(userId, familyId, null, ipAddress, now));
+        publishAudit(new OperatorContextDTO(userId, username, ipAddress),
+                OperationLogConsts.OP_NODE_LINK_PROPOSAL_WITHDRAW, "撤回跨族链接提案同意", proposalId, familyId);
         return buildVO(proposal, userId, familyId, true, now);
     }
 
@@ -319,9 +321,9 @@ public class CrossFamilyLinkProposalApplicationService {
         proposal.changeStatus(CrossFamilyLinkProposalStatusEnum.CANCELLED, now);
         proposalRepository.update(proposal);
         saveEvent(proposal, CrossFamilyLinkProposalEventTypeEnum.CANCELLED, fromStatus, proposal.getStatus(),
-                userId, familyId, null, ipAddress, now);
-        publishAudit(userId, username, OperationLogConsts.OP_NODE_LINK_PROPOSAL_CANCEL,
-                "取消跨族链接提案", proposalId, familyId, ipAddress);
+                new EventActor(userId, familyId, null, ipAddress, now));
+        publishAudit(new OperatorContextDTO(userId, username, ipAddress),
+                OperationLogConsts.OP_NODE_LINK_PROPOSAL_CANCEL, "取消跨族链接提案", proposalId, familyId);
         return buildVO(proposal, userId, familyId, true, now);
     }
 
@@ -432,9 +434,10 @@ public class CrossFamilyLinkProposalApplicationService {
             throw new BusinessException("备注内容不能为空");
         }
         saveEvent(proposal, CrossFamilyLinkProposalEventTypeEnum.COMMENTED,
-                proposal.getStatus(), proposal.getStatus(), operatorId, null, comment, ipAddress, now);
-        publishAudit(operatorId, username, OperationLogConsts.OP_NODE_LINK_PROPOSAL_REVIEW,
-                "备注跨族链接提案", proposalId, null, ipAddress);
+                proposal.getStatus(), proposal.getStatus(),
+                new EventActor(operatorId, null, comment, ipAddress, now));
+        publishAudit(new OperatorContextDTO(operatorId, username, ipAddress),
+                OperationLogConsts.OP_NODE_LINK_PROPOSAL_REVIEW, "备注跨族链接提案", proposalId, null);
         return buildVO(proposal, null, null, true, now);
     }
 
@@ -488,9 +491,10 @@ public class CrossFamilyLinkProposalApplicationService {
         proposal.changeStatus(CrossFamilyLinkProposalStatusEnum.APPROVED, now);
         proposalRepository.update(proposal);
         saveEvent(proposal, CrossFamilyLinkProposalEventTypeEnum.APPROVED, fromStatus, proposal.getStatus(),
-                operatorId, null, proposal.getReviewComment(), ipAddress, now);
-        publishAudit(operatorId, username, OperationLogConsts.OP_NODE_LINK_PROPOSAL_REVIEW,
-                "审核通过跨族链接提案并建立正式关联", proposalId, null, ipAddress);
+                new EventActor(operatorId, null, proposal.getReviewComment(), ipAddress, now));
+        publishAudit(new OperatorContextDTO(operatorId, username, ipAddress),
+                OperationLogConsts.OP_NODE_LINK_PROPOSAL_REVIEW,
+                "审核通过跨族链接提案并建立正式关联", proposalId, null);
         logger.info("Cross-family link proposal approved: proposalId={} linkId={} by userId={}",
                 proposalId, link.getId(), operatorId);
         return buildVO(proposal, null, null, true, now);
@@ -524,9 +528,9 @@ public class CrossFamilyLinkProposalApplicationService {
         proposal.changeStatus(CrossFamilyLinkProposalStatusEnum.REJECTED, now);
         proposalRepository.update(proposal);
         saveEvent(proposal, CrossFamilyLinkProposalEventTypeEnum.REJECTED, fromStatus, proposal.getStatus(),
-                operatorId, null, comment, ipAddress, now);
-        publishAudit(operatorId, username, OperationLogConsts.OP_NODE_LINK_PROPOSAL_REVIEW,
-                "驳回跨族链接提案", proposalId, null, ipAddress);
+                new EventActor(operatorId, null, comment, ipAddress, now));
+        publishAudit(new OperatorContextDTO(operatorId, username, ipAddress),
+                OperationLogConsts.OP_NODE_LINK_PROPOSAL_REVIEW, "驳回跨族链接提案", proposalId, null);
         return buildVO(proposal, null, null, true, now);
     }
 
@@ -547,8 +551,8 @@ public class CrossFamilyLinkProposalApplicationService {
                 String fromStatus = proposal.getStatus();
                 proposal.changeStatus(CrossFamilyLinkProposalStatusEnum.EXPIRED, now);
                 proposalRepository.update(proposal);
-                saveEvent(proposal, CrossFamilyLinkProposalEventTypeEnum.EXPIRED, fromStatus, proposal.getStatus(),
-                        null, null, null, null, now);
+                saveEvent(proposal, CrossFamilyLinkProposalEventTypeEnum.EXPIRED, fromStatus,
+                        proposal.getStatus(), new EventActor(null, null, null, null, now));
                 continue;
             }
             if (!endpointsValid(proposal)) {
@@ -556,7 +560,8 @@ public class CrossFamilyLinkProposalApplicationService {
                 proposal.changeStatus(CrossFamilyLinkProposalStatusEnum.INVALIDATED, now);
                 proposalRepository.update(proposal);
                 saveEvent(proposal, CrossFamilyLinkProposalEventTypeEnum.INVALIDATED, fromStatus,
-                        proposal.getStatus(), null, null, "提案端点或家族状态失效", null, now);
+                        proposal.getStatus(),
+                        new EventActor(null, null, "提案端点或家族状态失效", null, now));
                 continue;
             }
             normalizeVotes(proposal, voteRepository.listByProposalId(proposal.getId()), now);
@@ -725,8 +730,9 @@ public class CrossFamilyLinkProposalApplicationService {
                 vote.setUpdateTime(now);
                 voteRepository.update(vote);
                 saveEvent(proposal, CrossFamilyLinkProposalEventTypeEnum.WITHDRAWN,
-                        proposal.getStatus(), proposal.getStatus(), null, vote.getFamilyId(),
-                        "成员关系、节点绑定或节点归属发生变化，原投票失效", null, now);
+                        proposal.getStatus(), proposal.getStatus(),
+                        new EventActor(null, vote.getFamilyId(),
+                                "成员关系、节点绑定或节点归属发生变化，原投票失效", null, now));
                 changed = true;
             }
         }
@@ -737,7 +743,8 @@ public class CrossFamilyLinkProposalApplicationService {
             proposal.changeStatus(CrossFamilyLinkProposalStatusEnum.PENDING_VOTES, now);
             proposalRepository.update(proposal);
             saveEvent(proposal, CrossFamilyLinkProposalEventTypeEnum.WITHDRAWN, fromStatus,
-                    proposal.getStatus(), null, null, "有效同意数不足，提案重新进入投票阶段", null, now);
+                    proposal.getStatus(),
+                    new EventActor(null, null, "有效同意数不足，提案重新进入投票阶段", null, now));
             changed = true;
         }
         return changed;
@@ -902,26 +909,40 @@ public class CrossFamilyLinkProposalApplicationService {
         return result;
     }
 
+    /**
+     * 提案流水的留痕上下文（值对象）：操作人、所属家族、备注、来源IP 与留痕时间，
+     * 避免 saveEvent 承载 9 个平铺参数
+     *
+     * @param operatorId        操作人用户ID，系统自动流转时为 null
+     * @param operatorFamilyId  操作人所属家族ID，平台侧审核时为 null
+     * @param comment           备注或系统原因说明，可为 null
+     * @param ipAddress         客户端IP，系统自动流转时为 null
+     * @param now               留痕时间
+     */
+    private record EventActor(Long operatorId, Long operatorFamilyId, String comment,
+                              String ipAddress, LocalDateTime now) {
+    }
+
     private void saveEvent(CrossFamilyLinkProposal proposal, CrossFamilyLinkProposalEventTypeEnum type,
-                           String fromStatus, String toStatus, Long operatorId, Long operatorFamilyId,
-                           String comment, String ipAddress, LocalDateTime now) {
+                           String fromStatus, String toStatus, EventActor actor) {
         CrossFamilyLinkProposalEvent event = new CrossFamilyLinkProposalEvent();
         event.setProposalId(proposal.getId());
         event.setEventType(type.getCode());
         event.setFromStatus(fromStatus);
         event.setToStatus(toStatus);
-        event.setOperatorId(operatorId);
-        event.setOperatorFamilyId(operatorFamilyId);
-        event.setComment(comment);
-        event.setIpAddress(ipAddress);
-        event.setCreateTime(now);
+        event.setOperatorId(actor.operatorId());
+        event.setOperatorFamilyId(actor.operatorFamilyId());
+        event.setComment(actor.comment());
+        event.setIpAddress(actor.ipAddress());
+        event.setCreateTime(actor.now());
         eventRepository.save(event);
     }
 
-    private void publishAudit(Long userId, String username, String operationType, String description,
-                              Long targetId, Long familyId, String ipAddress) {
-        eventPublisher.publishEvent(OperationPerformedEvent.of(userId, username, operationType, description,
-                OperationLogConsts.TARGET_NODE_LINK_PROPOSAL, targetId, familyId, ipAddress));
+    private void publishAudit(OperatorContextDTO operator, String operationType, String description,
+                              Long targetId, Long familyId) {
+        eventPublisher.publishEvent(OperationPerformedEvent.of(operator.getUserId(), operator.getUsername(),
+                operationType, description, OperationLogConsts.TARGET_NODE_LINK_PROPOSAL, targetId, familyId,
+                operator.getIpAddress()));
     }
 
     private String familyName(Long familyId) {

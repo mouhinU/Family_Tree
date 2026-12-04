@@ -6,6 +6,7 @@ import com.mouhin.family.tree.common.dto.AffinityCandidateVO;
 import com.mouhin.family.tree.common.dto.FamilyBriefVO;
 import com.mouhin.family.tree.common.dto.NodeAffinityFamilyVO;
 import com.mouhin.family.tree.common.dto.NodeMemberFamilyVO;
+import com.mouhin.family.tree.common.dto.OperatorContextDTO;
 import com.mouhin.family.tree.common.result.Result;
 import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.web.security.NodeAccessActionEnum;
@@ -69,7 +70,8 @@ public class AffinityFamilyController extends BaseController {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
         String username = (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME);
-        affinityFamilyService.unlinkNode(familyId, nodeId, linkId, userId, username, getClientIp(request));
+        affinityFamilyService.unlinkNode(familyId, nodeId, linkId,
+                new OperatorContextDTO(userId, username, getClientIp(request)));
         return Result.success();
     }
 

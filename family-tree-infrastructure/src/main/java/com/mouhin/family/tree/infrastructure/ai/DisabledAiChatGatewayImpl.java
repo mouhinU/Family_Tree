@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnProperty(name = "ai.llm.enabled", havingValue = "false", matchIfMissing = true)
-public class DisabledAiChatGateway implements AiChatGateway {
+public class DisabledAiChatGatewayImpl implements AiChatGateway {
 
     @Override
     public String chat(String systemPrompt, String userPrompt) {

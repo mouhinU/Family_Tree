@@ -1,18 +1,15 @@
 package com.mouhin.family.tree.web.controller.user;
 
+import com.mouhin.family.tree.application.service.NotificationApplicationService;
 import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.common.dto.NotificationVO;
 import com.mouhin.family.tree.common.dto.PageResult;
 import com.mouhin.family.tree.common.result.Result;
-import com.mouhin.family.tree.domain.entity.Notification;
-import com.mouhin.family.tree.domain.repository.NotificationRepository;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.stream.Collectors;
 
 /**
  * 通知管理控制器
@@ -24,10 +21,10 @@ import java.util.stream.Collectors;
 @RequestMapping("/api/notification")
 public class NotificationController extends BaseController {
 
-    private final NotificationRepository notificationRepository;
+    private final NotificationApplicationService notificationApplicationService;
 
-    public NotificationController(NotificationRepository notificationRepository) {
-        this.notificationRepository = notificationRepository;
+    public NotificationController(NotificationApplicationService notificationApplicationService) {
+        this.notificationApplicationService = notificationApplicationService;
     }
 
     /**
@@ -39,13 +36,9 @@ public class NotificationController extends BaseController {
             @RequestParam(defaultValue = "20") int size,
             HttpSession session) {
         Long userId = getCurrentUserId(session);
-        int offset = (page - 1) * size;
-        List<Notification> notifications = notificationRepository.findByUserId(userId, offset, size);
-        List<NotificationVO> voList = notifications.stream()
-                .map(this::toVO)
-                .collect(Collectors.toList());
-        long total = notificationRepository.countByUserId(userId);
-        return Result.success(new PageResult<>(voList, total, page, size));
+        PageResult<NotificationVO> pageResult = notificationApplicationService.listNotifications(userId, page, size);
+        pageResult.getRecords().forEach(vo -> vo.setTimeAgo(formatTimeAgo(vo.getCreateTime())));
+        return Result.success(pageResult);
     }
 
     /**
@@ -54,7 +47,7 @@ public class NotificationController extends BaseController {
     @GetMapping("/unread-count")
     public Result<Long> unreadCount(HttpSession session) {
         Long userId = getCurrentUserId(session);
-        long count = notificationRepository.countUnreadByUserId(userId);
+        long count = notificationApplicationService.countUnread(userId);
         return Result.success(count);
     }
 
@@ -63,7 +56,7 @@ public class NotificationController extends BaseController {
      */
     @PostMapping("/{id}/read")
     public Result<Void> markAsRead(@PathVariable Long id, HttpSession session) {
-        notificationRepository.markAsRead(id, getCurrentUserId(session));
+        notificationApplicationService.markAsRead(id, getCurrentUserId(session));
         return Result.success(null);
     }
 
@@ -73,23 +66,8 @@ public class NotificationController extends BaseController {
     @PostMapping("/read-all")
     public Result<Void> markAllAsRead(HttpSession session) {
         Long userId = getCurrentUserId(session);
-        notificationRepository.markAllAsRead(userId);
+        notificationApplicationService.markAllAsRead(userId);
         return Result.success(null);
-    }
-
-    private NotificationVO toVO(Notification n) {
-        NotificationVO vo = new NotificationVO();
-        vo.setId(n.getId());
-        vo.setFamilyId(n.getFamilyId());
-        vo.setUserId(n.getUserId());
-        vo.setTitle(n.getTitle());
-        vo.setContent(n.getContent());
-        vo.setNotificationType(n.getNotificationType());
-        vo.setRelatedId(n.getRelatedId());
-        vo.setRead(n.getRead());
-        vo.setCreateTime(n.getCreateTime());
-        vo.setTimeAgo(formatTimeAgo(n.getCreateTime()));
-        return vo;
     }
 
     private String formatTimeAgo(LocalDateTime time) {

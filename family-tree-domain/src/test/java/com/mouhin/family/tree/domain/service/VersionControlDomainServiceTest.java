@@ -14,6 +14,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -94,7 +95,8 @@ class VersionControlDomainServiceTest {
         beforeNode.setGeneration(3);
         FamilyNode restoredNode = fullNode();
 
-        service.recordNodeRollback(beforeNode, restoredNode, 2, USER_ID, USERNAME, IP);
+        service.recordNodeRollback(beforeNode, restoredNode,
+                new VersionControlDomainService.NodeRollbackCmd(2, USER_ID, USERNAME, IP));
 
         ArgumentCaptor<NodeHistory> saved = ArgumentCaptor.forClass(NodeHistory.class);
         verify(historyRepository).saveNodeHistory(saved.capture());
@@ -141,6 +143,26 @@ class VersionControlDomainServiceTest {
         assertEquals(NODE_ID, current.getId());
         assertEquals(FAMILY_ID, current.getFamilyId());
         assertEquals(USER_ID, current.getUserId());
+    }
+
+    @Test
+    void compareVersionsReturnsFieldDiffsSortedByName() {
+        List<VersionControlDomainService.VersionDiff> diffs = service.compareVersions(
+                "{\"name\":\"蒙一\",\"generation\":1}",
+                "{\"name\":\"蒙二\",\"generation\":1,\"birthDate\":\"1930-01-01\"}");
+
+        assertEquals(2, diffs.size(), "相同字段不应进入差异列表");
+        assertEquals("birthDate", diffs.get(0).field(), "差异按字段名字典序输出");
+        assertNull(diffs.get(0).before(), "版本1缺失的字段旧值为 null");
+        assertEquals("1930-01-01", diffs.get(0).after());
+        assertEquals("name", diffs.get(1).field());
+        assertEquals("蒙一", diffs.get(1).before());
+        assertEquals("蒙二", diffs.get(1).after());
+    }
+
+    @Test
+    void compareVersionsRejectsUnreadableJson() {
+        assertThrows(BusinessException.class, () -> service.compareVersions("{", "{\"name\":\"蒙一\"}"));
     }
 
     private FamilyNode fullNode() {

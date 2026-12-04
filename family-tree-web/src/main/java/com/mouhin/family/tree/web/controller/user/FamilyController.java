@@ -4,11 +4,14 @@ import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.application.service.FamilyApplicationService;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.FamilyCreateDTO;
+import com.mouhin.family.tree.common.dto.FamilyCreateVO;
 import com.mouhin.family.tree.common.dto.FamilyDTO;
 import com.mouhin.family.tree.common.dto.FamilyInfoUpdateDTO;
 import com.mouhin.family.tree.common.dto.FamilyJoinDTO;
 import com.mouhin.family.tree.common.dto.FamilyMemberDTO;
+import com.mouhin.family.tree.common.dto.InviteCodeVO;
 import com.mouhin.family.tree.common.dto.MemberRoleUpdateDTO;
+import com.mouhin.family.tree.common.dto.OperatorContextDTO;
 import com.mouhin.family.tree.common.dto.PageResult;
 import com.mouhin.family.tree.common.result.Result;
 import jakarta.servlet.http.HttpServletRequest;
@@ -16,9 +19,7 @@ import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 import static com.mouhin.family.tree.common.constant.FamilyTreeConsts.SESSION_FAMILY_ID;
 
@@ -42,23 +43,21 @@ public class FamilyController extends BaseController {
      * 创建家族
      */
     @PostMapping
-    public Result<Map<String, Object>> create(@Valid @RequestBody FamilyCreateDTO dto, HttpSession session,
+    public Result<FamilyCreateVO> create(@Valid @RequestBody FamilyCreateDTO dto, HttpSession session,
                                                HttpServletRequest request) {
         Long userId = getCurrentUserId(session);
         String username = (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME);
         Long familyId = familyService.createFamily(userId, dto, username, getClientIp(request));
         // 将家族ID写入会话
         session.setAttribute(SESSION_FAMILY_ID, familyId);
-        Map<String, Object> data = new HashMap<>(4);
-        data.put("familyId", familyId);
-        return Result.success(data);
+        return Result.success(new FamilyCreateVO(familyId));
     }
 
     /**
      * 通过邀请码加入家族
      */
     @PostMapping("/join")
-    public Result<Void> join(@RequestBody FamilyJoinDTO dto, HttpSession session) {
+    public Result<Void> join(@Valid @RequestBody FamilyJoinDTO dto, HttpSession session) {
         Long userId = getCurrentUserId(session);
         familyService.joinFamily(userId, dto);
         // 查询家族信息并写入会话
@@ -115,15 +114,13 @@ public class FamilyController extends BaseController {
      * 刷新邀请码（族长/管理员）
      */
     @PutMapping("/invite-code")
-    public Result<Map<String, Object>> refreshInviteCode(HttpSession session, HttpServletRequest request) {
+    public Result<InviteCodeVO> refreshInviteCode(HttpSession session, HttpServletRequest request) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
         String newCode = familyService.refreshInviteCode(familyId, userId,
                 (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME), getClientIp(request));
 
-        Map<String, Object> data = new HashMap<>(4);
-        data.put("inviteCode", newCode);
-        return Result.success(data);
+        return Result.success(new InviteCodeVO(newCode));
     }
 
     /**
@@ -168,8 +165,9 @@ public class FamilyController extends BaseController {
                                    HttpServletRequest request) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
-        familyService.updateFamilyInfo(familyId, userId, dto.getHallName(), dto.getAncestralHome(),
-                (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME), getClientIp(request));
+        familyService.updateFamilyInfo(familyId, dto,
+                new OperatorContextDTO(userId, (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME),
+                        getClientIp(request)));
         return Result.success();
     }
 }

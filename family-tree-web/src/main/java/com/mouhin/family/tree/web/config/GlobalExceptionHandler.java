@@ -10,6 +10,7 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.stream.Collectors;
@@ -67,6 +68,25 @@ public class GlobalExceptionHandler {
                 .map(fe -> fe.getField() + ": " + fe.getDefaultMessage())
                 .collect(Collectors.joining("; "));
         logger.warn("Validation failed: {}", message);
+        return ResponseEntity.badRequest().body(Result.fail(400, message));
+    }
+
+    /**
+     * 处理器方法级校验失败时返回 400：{@code @Valid} 标注的集合请求体（如
+     * {@code List<XxxDTO>}）由 Spring 的 {@code HandlerMethodValidator} 抛出本异常，
+     * 若不单独处理会落入兜底分支被记成 500 系统内部错误。
+     *
+     * @param e 方法校验异常
+     * @return 400 响应
+     */
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<Result<Void>> handleMethodValidation(HandlerMethodValidationException e) {
+        String message = e.getParameterValidationResults().stream()
+                .flatMap(result -> result.getResolvableErrors().stream())
+                .map(error -> error.getDefaultMessage() != null
+                        ? error.getDefaultMessage() : error.toString())
+                .collect(Collectors.joining("; "));
+        logger.warn("Handler method validation failed: {}", message);
         return ResponseEntity.badRequest().body(Result.fail(400, message));
     }
 

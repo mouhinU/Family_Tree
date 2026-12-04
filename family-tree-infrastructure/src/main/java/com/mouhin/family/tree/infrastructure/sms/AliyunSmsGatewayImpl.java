@@ -31,9 +31,9 @@ import java.util.Map;
  */
 @Component
 @ConditionalOnProperty(name = "aliyun.sms.enabled", havingValue = "true")
-public class AliyunSmsGateway implements SmsGateway {
+public class AliyunSmsGatewayImpl implements SmsGateway {
 
-    private static final Logger logger = LoggerFactory.getLogger(AliyunSmsGateway.class);
+    private static final Logger logger = LoggerFactory.getLogger(AliyunSmsGatewayImpl.class);
 
     /**
      * 短信认证服务发送成功返回码
@@ -63,7 +63,7 @@ public class AliyunSmsGateway implements SmsGateway {
 
     private volatile Client client;
 
-    public AliyunSmsGateway(@Value("${aliyun.sms.access-key-id:}") String accessKeyId,
+    public AliyunSmsGatewayImpl(@Value("${aliyun.sms.access-key-id:}") String accessKeyId,
                             @Value("${aliyun.sms.access-key-secret:}") String accessKeySecret,
                             @Value("${aliyun.sms.sign-name:}") String signName,
                             @Value("${aliyun.sms.template-code:}") String templateCode,

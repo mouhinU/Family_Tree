@@ -1,7 +1,9 @@
 package com.mouhin.family.tree.application.service;
 
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
+import com.mouhin.family.tree.common.dto.ColorUpdateDTO;
 import com.mouhin.family.tree.common.dto.FamilyNodeDTO;
+import com.mouhin.family.tree.common.dto.OperatorContextDTO;
 import com.mouhin.family.tree.common.dto.NodeCreateDTO;
 import com.mouhin.family.tree.common.enums.BirthCalendarEnum;
 import com.mouhin.family.tree.common.enums.ColorLabelEnum;
@@ -495,16 +497,14 @@ public class FamilyNodeApplicationService {
     /**
      * 批量更新节点颜色
      *
-     * @param familyId   家族ID
-     * @param nodeIds    节点ID列表
-     * @param colorLabel 颜色标签
-     * @param userId     操作者用户ID
-     * @param username   操作者姓名
-     * @param ipAddress  IP地址
+     * @param familyId 家族ID
+     * @param dto      标色请求：节点ID列表与颜色标签
+     * @param operator 操作人上下文（用户ID、姓名、来源IP）
      */
     @Transactional(rollbackFor = Exception.class)
-    public void updateColor(Long familyId, List<Long> nodeIds, String colorLabel,
-                            Long userId, String username, String ipAddress) {
+    public void updateColor(Long familyId, ColorUpdateDTO dto, OperatorContextDTO operator) {
+        List<Long> nodeIds = dto.getNodeIds();
+        String colorLabel = dto.getColorLabel();
         if (nodeIds == null || nodeIds.isEmpty()) {
             throw new BusinessException("节点ID列表不能为空");
         }
@@ -525,7 +525,7 @@ public class FamilyNodeApplicationService {
 
         eventPublisher.publishEvent(FamilyTreeUpdatedEvent.of(familyId));
         eventPublisher.publishEvent(NodeColorUpdatedEvent.of(familyId, nodeIds.size(),
-                colorLabel, userId, username, ipAddress));
+                colorLabel, operator.getUserId(), operator.getUsername(), operator.getIpAddress()));
     }
 
     /**

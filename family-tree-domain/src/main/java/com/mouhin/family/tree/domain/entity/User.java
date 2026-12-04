@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 import java.util.Objects;
 
 /**
- * 用户聚合根实体
+ * 用户聚合根实体（账号维度的家族成员关系由 `FamilyMember` / `FamilyUserNode` 独立端口承载）
  *
  * @author Family-Tree
  * @date 2026-08-25

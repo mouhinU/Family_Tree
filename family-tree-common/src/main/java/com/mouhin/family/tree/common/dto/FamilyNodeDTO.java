@@ -1,12 +1,15 @@
 package com.mouhin.family.tree.common.dto;
 
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 
 /**
  * 族谱节点数据传输对象
+ *
+ * <p>同时承担「节点详情响应」与「更新请求体」两个角色。作为更新请求时按**部分更新**口径使用
+ * （排次、逝世日期等入口只提交变动字段），因此姓名不强制非空——空白姓名由应用层忽略、保留原值；
+ * 创建请求的姓名必填校验由 {@link NodeCreateDTO} 承担。</p>
  *
  * @author Family-Tree
  * @date 2026-07-30
@@ -19,7 +22,6 @@ public class FamilyNodeDTO {
 
     private Integer version;
 
-    @NotBlank(message = "姓名不能为空")
     @Size(max = 50, message = "姓名长度不能超过50个字符")
     private String name;
     private Integer gender;

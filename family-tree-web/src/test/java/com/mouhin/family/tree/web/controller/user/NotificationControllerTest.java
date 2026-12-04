@@ -1,7 +1,7 @@
 package com.mouhin.family.tree.web.controller.user;
 
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
-import com.mouhin.family.tree.domain.repository.NotificationRepository;
+import com.mouhin.family.tree.application.service.NotificationApplicationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,17 +29,17 @@ class NotificationControllerTest {
     private static final Long NOTIFICATION_ID = 42L;
 
     @Mock
-    private NotificationRepository notificationRepository;
+    private NotificationApplicationService notificationApplicationService;
 
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(new NotificationController(notificationRepository)).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(new NotificationController(notificationApplicationService)).build();
     }
 
     @Test
-    void markAsReadPassesSessionUserIdToRepository() throws Exception {
+    void markAsReadPassesSessionUserIdToApplicationService() throws Exception {
         MockHttpSession session = new MockHttpSession();
         session.setAttribute(FamilyTreeConsts.SESSION_USER_ID, USER_ID);
 
@@ -47,6 +47,6 @@ class NotificationControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200));
 
-        verify(notificationRepository).markAsRead(NOTIFICATION_ID, USER_ID);
+        verify(notificationApplicationService).markAsRead(NOTIFICATION_ID, USER_ID);
     }
 }

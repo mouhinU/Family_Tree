@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 import java.util.Objects;
 
 /**
- * 跨族链接提案聚合根
+ * 跨族链接提案聚合根（投票与审计事件只能按提案 ID 或提案 + 节点定位，端口未提供按自身 ID 的读路径）
  *
  * @author Family-Tree
  * @date 2026-11-28

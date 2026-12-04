@@ -3,15 +3,14 @@ package com.mouhin.family.tree.web.controller.user;
 import com.mouhin.family.tree.application.service.BiographyApplicationService;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.BiographyUpdateDTO;
+import com.mouhin.family.tree.common.dto.BiographyVO;
 import com.mouhin.family.tree.common.result.Result;
 import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.web.security.NodeAccessActionEnum;
 import com.mouhin.family.tree.web.security.RequireNodeAccess;
 import jakarta.servlet.http.HttpSession;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * 人物传记控制器
@@ -34,14 +33,11 @@ public class BiographyController extends BaseController {
      */
     @GetMapping("/{nodeId}")
     @RequireNodeAccess(node = "#nodeId", action = NodeAccessActionEnum.VIEW)
-    public Result<Map<String, Object>> getBiography(@PathVariable Long nodeId, HttpSession session) {
+    public Result<BiographyVO> getBiography(@PathVariable Long nodeId, HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
         String biography = biographyApplicationService.getBiography(familyId, nodeId);
-        Map<String, Object> data = new HashMap<>(4);
-        data.put("nodeId", nodeId);
-        data.put("biography", biography);
-        data.put("version", biographyApplicationService.getNodeVersion(familyId, nodeId));
-        return Result.success(data);
+        Integer version = biographyApplicationService.getNodeVersion(familyId, nodeId);
+        return Result.success(new BiographyVO(nodeId, biography, version));
     }
 
     /**
@@ -50,7 +46,7 @@ public class BiographyController extends BaseController {
     @PutMapping("/{nodeId}")
     @RequireNodeAccess(node = "#nodeId", action = NodeAccessActionEnum.OPERATE)
     public Result<Void> updateBiography(@PathVariable Long nodeId,
-                                        @RequestBody BiographyUpdateDTO dto,
+                                        @Valid @RequestBody BiographyUpdateDTO dto,
                                         HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);

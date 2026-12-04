@@ -31,7 +31,10 @@ public class TimelineEvent {
     private String description;
     private Long nodeId;
     private Long relationId;
-    private Boolean isNew;
+    /**
+     * 是否新增数据（红线 #7：POJO 布尔属性不带 `is` 前缀，库列为 `is_new`）
+     */
+    private Boolean newlyAdded;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 
@@ -89,7 +92,7 @@ public class TimelineEvent {
                 + ", sourceType='" + sourceType + '\''
                 + ", eventType='" + eventType + '\''
                 + ", eventDate=" + eventDate
-                + ", isNew=" + isNew
+                + ", newlyAdded=" + newlyAdded
                 + '}';
     }
 }

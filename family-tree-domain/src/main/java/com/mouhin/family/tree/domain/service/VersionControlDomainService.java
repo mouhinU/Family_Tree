@@ -65,17 +65,9 @@ public class VersionControlDomainService {
      * @param ipAddress   IP地址
      */
     public void recordNodeCreate(FamilyNode node, Long operatorId, String operatorName, String ipAddress) {
-        NodeHistory history = buildNodeHistory(
-                node.getId(),
-                node.getFamilyId(),
-                OP_CREATE,
-                operatorId,
-                operatorName,
-                null,
-                toJson(node),
-                "创建节点: " + node.getName(),
-                ipAddress
-        );
+        NodeHistory history = buildNodeHistory(node,
+                new VersionChange(OP_CREATE, null, toJson(node), "创建节点: " + node.getName()),
+                operatorId, operatorName, ipAddress);
         historyRepository.saveNodeHistory(history);
     }
 
@@ -91,17 +83,9 @@ public class VersionControlDomainService {
     public void recordNodeUpdate(FamilyNode oldNode, FamilyNode newNode,
                                   Long operatorId, String operatorName, String ipAddress) {
         String changeSummary = generateNodeChangeSummary(oldNode, newNode);
-        NodeHistory history = buildNodeHistory(
-                oldNode.getId(),
-                oldNode.getFamilyId(),
-                OP_UPDATE,
-                operatorId,
-                operatorName,
-                toJson(oldNode),
-                toJson(newNode),
-                changeSummary,
-                ipAddress
-        );
+        NodeHistory history = buildNodeHistory(oldNode,
+                new VersionChange(OP_UPDATE, toJson(oldNode), toJson(newNode), changeSummary),
+                operatorId, operatorName, ipAddress);
         historyRepository.saveNodeHistory(history);
     }
 
@@ -114,17 +98,9 @@ public class VersionControlDomainService {
      * @param ipAddress   IP地址
      */
     public void recordNodeDelete(FamilyNode node, Long operatorId, String operatorName, String ipAddress) {
-        NodeHistory history = buildNodeHistory(
-                node.getId(),
-                node.getFamilyId(),
-                OP_DELETE,
-                operatorId,
-                operatorName,
-                toJson(node),
-                null,
-                "删除节点: " + node.getName(),
-                ipAddress
-        );
+        NodeHistory history = buildNodeHistory(node,
+                new VersionChange(OP_DELETE, toJson(node), null, "删除节点: " + node.getName()),
+                operatorId, operatorName, ipAddress);
         historyRepository.saveNodeHistory(history);
     }
 
@@ -133,26 +109,16 @@ public class VersionControlDomainService {
      * <p>
      * 回滚后的状态按新版本入历史，因此历史时间线上回滚本身也可再次被回滚。
      *
-     * @param beforeNode    回滚前的节点
-     * @param restoredNode  回滚后的节点
-     * @param targetVersion 回滚来源的版本号
-     * @param operatorId    操作人ID
-     * @param operatorName  操作人姓名
-     * @param ipAddress     IP地址
+     * @param beforeNode   回滚前的节点
+     * @param restoredNode 回滚后的节点
+     * @param cmd          回滚命令：目标版本号与操作人上下文
      */
-    public void recordNodeRollback(FamilyNode beforeNode, FamilyNode restoredNode, int targetVersion,
-                                   Long operatorId, String operatorName, String ipAddress) {
-        NodeHistory history = buildNodeHistory(
-                restoredNode.getId(),
-                restoredNode.getFamilyId(),
-                OP_ROLLBACK,
-                operatorId,
-                operatorName,
-                toJson(beforeNode),
-                toJson(restoredNode),
-                "回滚到版本" + targetVersion + "：" + generateNodeChangeSummary(beforeNode, restoredNode),
-                ipAddress
-        );
+    public void recordNodeRollback(FamilyNode beforeNode, FamilyNode restoredNode, NodeRollbackCmd cmd) {
+        NodeHistory history = buildNodeHistory(restoredNode,
+                new VersionChange(OP_ROLLBACK, toJson(beforeNode), toJson(restoredNode),
+                        "回滚到版本" + cmd.targetVersion() + "："
+                                + generateNodeChangeSummary(beforeNode, restoredNode)),
+                cmd.operatorId(), cmd.operatorName(), cmd.ipAddress());
         historyRepository.saveNodeHistory(history);
     }
 
@@ -183,17 +149,9 @@ public class VersionControlDomainService {
      * @param ipAddress   IP地址
      */
     public void recordRelationCreate(FamilyRelation relation, Long operatorId, String operatorName, String ipAddress) {
-        RelationHistory history = buildRelationHistory(
-                relation.getId(),
-                relation.getFamilyId(),
-                OP_CREATE,
-                operatorId,
-                operatorName,
-                null,
-                toJson(relation),
-                "创建关系",
-                ipAddress
-        );
+        RelationHistory history = buildRelationHistory(relation,
+                new VersionChange(OP_CREATE, null, toJson(relation), "创建关系"),
+                operatorId, operatorName, ipAddress);
         historyRepository.saveRelationHistory(history);
     }
 
@@ -209,17 +167,9 @@ public class VersionControlDomainService {
     public void recordRelationUpdate(FamilyRelation oldRelation, FamilyRelation newRelation,
                                       Long operatorId, String operatorName, String ipAddress) {
         String changeSummary = generateRelationChangeSummary(oldRelation, newRelation);
-        RelationHistory history = buildRelationHistory(
-                oldRelation.getId(),
-                oldRelation.getFamilyId(),
-                OP_UPDATE,
-                operatorId,
-                operatorName,
-                toJson(oldRelation),
-                toJson(newRelation),
-                changeSummary,
-                ipAddress
-        );
+        RelationHistory history = buildRelationHistory(oldRelation,
+                new VersionChange(OP_UPDATE, toJson(oldRelation), toJson(newRelation), changeSummary),
+                operatorId, operatorName, ipAddress);
         historyRepository.saveRelationHistory(history);
     }
 
@@ -232,17 +182,9 @@ public class VersionControlDomainService {
      * @param ipAddress   IP地址
      */
     public void recordRelationDelete(FamilyRelation relation, Long operatorId, String operatorName, String ipAddress) {
-        RelationHistory history = buildRelationHistory(
-                relation.getId(),
-                relation.getFamilyId(),
-                OP_DELETE,
-                operatorId,
-                operatorName,
-                toJson(relation),
-                null,
-                "删除关系",
-                ipAddress
-        );
+        RelationHistory history = buildRelationHistory(relation,
+                new VersionChange(OP_DELETE, toJson(relation), null, "删除关系"),
+                operatorId, operatorName, ipAddress);
         historyRepository.saveRelationHistory(history);
     }
 
@@ -297,45 +239,64 @@ public class VersionControlDomainService {
     }
 
     /**
-     * 构建节点历史对象
+     * 构建节点历史对象：归属取自节点本身，版本号按节点当前最大版本递增
      */
-    private NodeHistory buildNodeHistory(Long nodeId, Long familyId, String operationType,
-                                          Long operatorId, String operatorName,
-                                          String beforeData, String afterData,
-                                          String changeSummary, String ipAddress) {
+    private NodeHistory buildNodeHistory(FamilyNode target, VersionChange change,
+                                          Long operatorId, String operatorName, String ipAddress) {
         NodeHistory history = new NodeHistory();
-        history.setNodeId(nodeId);
-        history.setFamilyId(familyId);
-        history.setOperationType(operationType);
+        history.setNodeId(target.getId());
+        history.setFamilyId(target.getFamilyId());
+        history.setOperationType(change.operationType());
         history.setOperatorId(operatorId);
         history.setOperatorName(operatorName);
-        history.setBeforeData(beforeData);
-        history.setAfterData(afterData);
-        history.setChangeSummary(changeSummary);
+        history.setBeforeData(change.beforeData());
+        history.setAfterData(change.afterData());
+        history.setChangeSummary(change.changeSummary());
         history.setIpAddress(ipAddress);
-        history.setVersionNumber(historyRepository.getNextNodeVersion(nodeId));
+        history.setVersionNumber(historyRepository.getNextNodeVersion(target.getId()));
         return history;
     }
 
     /**
-     * 构建关系历史对象
+     * 构建关系历史对象：归属取自关系本身，版本号按关系当前最大版本递增
      */
-    private RelationHistory buildRelationHistory(Long relationId, Long familyId, String operationType,
-                                                  Long operatorId, String operatorName,
-                                                  String beforeData, String afterData,
-                                                  String changeSummary, String ipAddress) {
+    private RelationHistory buildRelationHistory(FamilyRelation target, VersionChange change,
+                                                  Long operatorId, String operatorName, String ipAddress) {
         RelationHistory history = new RelationHistory();
-        history.setRelationId(relationId);
-        history.setFamilyId(familyId);
-        history.setOperationType(operationType);
+        history.setRelationId(target.getId());
+        history.setFamilyId(target.getFamilyId());
+        history.setOperationType(change.operationType());
         history.setOperatorId(operatorId);
         history.setOperatorName(operatorName);
-        history.setBeforeData(beforeData);
-        history.setAfterData(afterData);
-        history.setChangeSummary(changeSummary);
+        history.setBeforeData(change.beforeData());
+        history.setAfterData(change.afterData());
+        history.setChangeSummary(change.changeSummary());
         history.setIpAddress(ipAddress);
-        history.setVersionNumber(historyRepository.getNextRelationVersion(relationId));
+        history.setVersionNumber(historyRepository.getNextRelationVersion(target.getId()));
         return history;
+    }
+
+    /**
+     * 一次历史记录的变化内容（值对象：无标识、按值比较、不可变）
+     *
+     * @param operationType 历史操作类型
+     * @param beforeData    变更前镜像JSON，创建时为 null
+     * @param afterData     变更后镜像JSON，删除时为 null
+     * @param changeSummary 变更摘要
+     */
+    private record VersionChange(String operationType, String beforeData,
+                                 String afterData, String changeSummary) {
+    }
+
+    /**
+     * 节点版本回滚命令（值对象）：目标版本与操作人上下文
+     *
+     * @param targetVersion 回滚来源的版本号
+     * @param operatorId    操作人ID
+     * @param operatorName  操作人姓名
+     * @param ipAddress     IP地址
+     */
+    public record NodeRollbackCmd(int targetVersion, Long operatorId, String operatorName, String ipAddress) {
     }
 
     /**
@@ -343,17 +304,17 @@ public class VersionControlDomainService {
      *
      * @param version1 版本1的JSON数据
      * @param version2 版本2的JSON数据
-     * @return 差异描述Map（字段名 -> [旧值, 新值]）
+     * @return 字段差异列表，按字段名升序，每项含变更前后取值
      */
-    public Map<String, Object[]> compareVersions(String version1, String version2) {
-        Map<String, Object[]> differences = new HashMap<>();
+    public List<VersionDiff> compareVersions(String version1, String version2) {
+        List<VersionDiff> differences = new ArrayList<>();
 
         try {
             JsonNode node1 = objectMapper.readTree(version1);
             JsonNode node2 = objectMapper.readTree(version2);
 
-            // 遍历所有字段（Jackson 3 使用 properties() 替代 fieldNames()）
-            Set<String> allFields = new HashSet<>();
+            // 遍历所有字段（Jackson 3 使用 properties() 替代 fieldNames()），排序保证结果稳定
+            Set<String> allFields = new TreeSet<>();
             node1.properties().forEach(entry -> allFields.add(entry.getKey()));
             node2.properties().forEach(entry -> allFields.add(entry.getKey()));
 
@@ -362,10 +323,9 @@ public class VersionControlDomainService {
                 JsonNode value2 = node2.get(field);
 
                 if (!Objects.equals(value1, value2)) {
-                    differences.put(field, new Object[]{
+                    differences.add(new VersionDiff(field,
                             value1 == null ? null : value1.asText(),
-                            value2 == null ? null : value2.asText()
-                    });
+                            value2 == null ? null : value2.asText()));
                 }
             }
         } catch (Exception e) {
@@ -377,26 +337,31 @@ public class VersionControlDomainService {
     }
 
     /**
+     * 单个字段的版本差异（值对象：无标识、按值比较、不可变）
+     *
+     * @param field  字段名
+     * @param before 变更前的文本值，字段缺失时为 null
+     * @param after  变更后的文本值，字段缺失时为 null
+     */
+    public record VersionDiff(String field, String before, String after) {
+    }
+
+    /**
      * 创建家族快照
      *
-     * @param familyId    家族ID
-     * @param snapshotName 快照名称
-     * @param description  快照描述
-     * @param creatorId    创建人ID
-     * @param creatorName  创建人姓名
-     * @param nodes        所有节点列表
-     * @param relations    所有关系列表
+     * @param meta      快照元信息（家族、名称、描述与创建人）
+     * @param nodes     所有节点列表
+     * @param relations 所有关系列表
      * @return 创建的快照
      */
-    public FamilySnapshot createSnapshot(Long familyId, String snapshotName, String description,
-                                          Long creatorId, String creatorName,
+    public FamilySnapshot createSnapshot(SnapshotMeta meta,
                                           List<FamilyNode> nodes, List<FamilyRelation> relations) {
         FamilySnapshot snapshot = new FamilySnapshot();
-        snapshot.setFamilyId(familyId);
-        snapshot.setSnapshotName(snapshotName);
-        snapshot.setDescription(description);
-        snapshot.setCreatorId(creatorId);
-        snapshot.setCreatorName(creatorName);
+        snapshot.setFamilyId(meta.familyId());
+        snapshot.setSnapshotName(meta.snapshotName());
+        snapshot.setDescription(meta.description());
+        snapshot.setCreatorId(meta.creatorId());
+        snapshot.setCreatorName(meta.creatorName());
         snapshot.setNodeCount(nodes.size());
         snapshot.setRelationCount(relations.size());
 
@@ -415,28 +380,16 @@ public class VersionControlDomainService {
     }
 
     /**
-     * 从快照恢复数据
+     * 快照元信息（值对象）：创建一条快照所需的标识性描述，不含被快照的数据本身
      *
-     * @param snapshotId 快照ID
-     * @return 快照中的节点和关系数据
+     * @param familyId     家族ID
+     * @param snapshotName 快照名称
+     * @param description  快照描述
+     * @param creatorId    创建人ID
+     * @param creatorName  创建人姓名
      */
-    public Map<String, Object> restoreFromSnapshot(Long snapshotId) {
-        FamilySnapshot snapshot = snapshotRepository.findById(snapshotId);
-        if (snapshot == null) {
-            throw new BusinessException("快照不存在");
-        }
-
-        try {
-            @SuppressWarnings("unchecked")
-            Map<String, Object> data = objectMapper.readValue(
-                    snapshot.getSnapshotData(),
-                    Map.class
-            );
-            return data;
-        } catch (Exception e) {
-            logger.error("反序列化快照数据失败", e);
-            throw new BusinessException("恢复快照失败: " + e.getMessage());
-        }
+    public record SnapshotMeta(Long familyId, String snapshotName, String description,
+                               Long creatorId, String creatorName) {
     }
 
     /**

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mouhin.family.tree.domain.entity.OperationLog;
+import com.mouhin.family.tree.domain.entity.OperationLogFilter;
 import com.mouhin.family.tree.infrastructure.persistence.entity.OperationLogDO;
 import com.mouhin.family.tree.infrastructure.persistence.mapper.OperationLogMapper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -63,7 +64,7 @@ class OperationLogRepositoryImplTest {
         when(mapper.selectList(any())).thenReturn(List.of(row(1L, FAMILY_ID, OPERATION_TYPE)));
 
         List<OperationLog> logs = repository.listByFilter(
-                FAMILY_ID, OPERATION_TYPE, KEYWORD, START_TIME, END_TIME, 40, 20);
+                new OperationLogFilter(FAMILY_ID, OPERATION_TYPE, KEYWORD, START_TIME, END_TIME), 40, 20);
 
         assertEquals(1, logs.size());
         assertEquals(FAMILY_ID, logs.get(0).getFamilyId());
@@ -80,7 +81,7 @@ class OperationLogRepositoryImplTest {
     void listByFilterUsesRightFuzzySoIndexPrefixStillApplies() {
         when(mapper.selectList(any())).thenReturn(List.of());
 
-        repository.listByFilter(null, null, KEYWORD, null, null, 0, 20);
+        repository.listByFilter(new OperationLogFilter(null, null, KEYWORD, null, null), 0, 20);
 
         LambdaQueryWrapper<OperationLogDO> wrapper = captureListWrapper();
         String sql = wrapper.getTargetSql();
@@ -97,7 +98,7 @@ class OperationLogRepositoryImplTest {
     void listByFilterTreatsBlankTextAsNoFilter() {
         when(mapper.selectList(any())).thenReturn(List.of());
 
-        repository.listByFilter(FAMILY_ID, "  ", "", null, null, 0, 20);
+        repository.listByFilter(new OperationLogFilter(FAMILY_ID, "  ", "", null, null), 0, 20);
 
         String sql = capturedListSql();
         assertFalse(sql.contains("operation_type"), sql);
@@ -109,7 +110,8 @@ class OperationLogRepositoryImplTest {
     void countByFilterKeepsTheWrapperUnordered() {
         when(mapper.selectCount(any())).thenReturn(7L);
 
-        long total = repository.countByFilter(FAMILY_ID, OPERATION_TYPE, KEYWORD, START_TIME, END_TIME);
+        long total = repository.countByFilter(
+                new OperationLogFilter(FAMILY_ID, OPERATION_TYPE, KEYWORD, START_TIME, END_TIME));
 
         assertEquals(7L, total);
         ArgumentCaptor<LambdaQueryWrapper<OperationLogDO>> captor = wrapperCaptor();

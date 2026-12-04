@@ -6,7 +6,9 @@ import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.ColorUpdateDTO;
 import com.mouhin.family.tree.common.dto.FamilyNodeDTO;
 import com.mouhin.family.tree.common.dto.NodeCreateDTO;
+import com.mouhin.family.tree.common.dto.NodeCreateVO;
 import com.mouhin.family.tree.common.dto.NodeDetailVO;
+import com.mouhin.family.tree.common.dto.OperatorContextDTO;
 import com.mouhin.family.tree.common.result.Result;
 import com.mouhin.family.tree.domain.event.OperationPerformedEvent;
 import com.mouhin.family.tree.web.controller.BaseController;
@@ -18,9 +20,7 @@ import jakarta.validation.Valid;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 族谱节点控制器
@@ -48,7 +48,7 @@ public class FamilyNodeController extends BaseController {
     @RequireNodeAccess(node = "#dto.parentNodeId != null ? #dto.parentNodeId"
             + " : (#dto.childNodeId != null ? #dto.childNodeId : #dto.spouseNodeId)",
             action = NodeAccessActionEnum.OPERATE)
-    public Result<Map<String, Object>> create(@Valid @RequestBody NodeCreateDTO dto, HttpSession session,
+    public Result<NodeCreateVO> create(@Valid @RequestBody NodeCreateDTO dto, HttpSession session,
                                               HttpServletRequest request) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
@@ -57,14 +57,12 @@ public class FamilyNodeController extends BaseController {
         Long nodeId = familyNodeService.createNode(familyId, userId, username, ipAddress, dto);
 
         // 操作日志由 NodeCreatedEvent 监听器统一记录（含 GEDCOM 等其他入口）
-        Map<String, Object> data = new HashMap<>(4);
-        data.put("nodeId", nodeId);
-        return Result.success(data);
+        return Result.success(new NodeCreateVO(nodeId));
     }
 
     @PutMapping
     @RequireNodeAccess(node = "#dto.id", action = NodeAccessActionEnum.OPERATE)
-    public Result<FamilyNodeDTO> update(@RequestBody FamilyNodeDTO dto, HttpSession session,
+    public Result<FamilyNodeDTO> update(@Valid @RequestBody FamilyNodeDTO dto, HttpSession session,
                                         HttpServletRequest request) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
@@ -130,13 +128,13 @@ public class FamilyNodeController extends BaseController {
 
     @PutMapping("/color")
     @RequireNodeAccess(node = "#dto.nodeIds", action = NodeAccessActionEnum.OPERATE)
-    public Result<Void> updateColor(@RequestBody ColorUpdateDTO dto, HttpSession session,
+    public Result<Void> updateColor(@Valid @RequestBody ColorUpdateDTO dto, HttpSession session,
                                     HttpServletRequest request) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
         String username = (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME);
-        familyNodeService.updateColor(familyId, dto.getNodeIds(), dto.getColorLabel(),
-                userId, username, getClientIp(request));
+        familyNodeService.updateColor(familyId, dto,
+                new OperatorContextDTO(userId, username, getClientIp(request)));
         return Result.success();
     }
 }

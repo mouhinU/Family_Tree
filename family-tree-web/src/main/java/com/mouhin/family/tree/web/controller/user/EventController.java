@@ -3,6 +3,7 @@ package com.mouhin.family.tree.web.controller.user;
 import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.application.service.FamilyEventApplicationService;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
+import com.mouhin.family.tree.common.dto.CreatedIdVO;
 import com.mouhin.family.tree.common.dto.EventDTO;
 import com.mouhin.family.tree.common.dto.EventSignupVO;
 import com.mouhin.family.tree.common.dto.EventVO;
@@ -11,9 +12,7 @@ import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 家族活动组织控制器
@@ -45,14 +44,12 @@ public class EventController extends BaseController {
      * 发起活动
      */
     @PostMapping
-    public Result<Map<String, Object>> createEvent(@Valid @RequestBody EventDTO dto, HttpSession session) {
+    public Result<CreatedIdVO> createEvent(@Valid @RequestBody EventDTO dto, HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
         String username = (String) session.getAttribute(FamilyTreeConsts.SESSION_USERNAME);
         Long eventId = familyEventApplicationService.createEvent(familyId, userId, username, dto);
-        Map<String, Object> data = new HashMap<>(4);
-        data.put("id", eventId);
-        return Result.success(data);
+        return Result.success(new CreatedIdVO(eventId));
     }
 
     /**
@@ -80,7 +77,7 @@ public class EventController extends BaseController {
      */
     @PostMapping("/{id}/signup")
     public Result<EventSignupVO> signup(@PathVariable Long id,
-                                        @RequestBody(required = false) EventSignupVO signup,
+                                        @Valid @RequestBody(required = false) EventSignupVO signup,
                                         HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
