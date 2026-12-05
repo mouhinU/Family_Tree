@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE module PUBLIC
+    "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+    "https://checkstyle.org/dtds/configuration_1_3.dtd">
+
+<!--
+  Family Tree 红线机判门禁（台账 G17）。
+  口径与本仓库 AGENTS.md「清单校验方式」表**完全一致**：只扫 `src/main`，且只收录
+  「当前命中已归零、可稳定机判」的红线条款——门禁的取值必须与红线正文同源，
+  否则 CI 与规范会给出两套互相矛盾的判定。
+  判定形态：违规统一以 severity=warning 产出，由 pom 的 violationSeverity=warning 归入
+  Checkstyle「violations」桶（severity=error 会被 maven-checkstyle-plugin 计入 errors 桶，
+  该桶由 failsOnError 控制、无法用 failOnViolation 单独放宽，首跑量测时就没有只报告的模式）。
+  不收录的项及原因：魔法值（红线 #2，`MagicNumber` 在存量业务代码上大面积命中）、
+  跨层 import（需按模块路径作用域，仍由机判表 grep 承担）、`ThreadLocal.remove`
+  与事务时长（正则不可靠）、`UnusedImports`（2026-12-05 实测 src/main 命中 7 处，
+  按本文件"只收录已归零项"的策略须先清理再入表，台账 G17 残余）。
+  不使用 google-java-format：Spotless + GJF(AOSP) 于 2026-12-05 实测在本仓库改动集上
+  **新增**红线违规（单行 >120 字符 7 行 / 方法体 >50 行 8 个，均为 GJF 重排 Javadoc 与
+  MyBatis 长 SQL 字符串拼接所致，且 GJF 无列宽配置项），故格式化门禁由本文件的
+  `LineLength` + `FileTabCharacter` + 行尾空白承担，见台账 §5 G17。
+-->
+<module name="Checker">
+    <property name="charset" value="UTF-8"/>
+    <property name="fileExtensions" value="java"/>
+    <property name="severity" value="warning"/>
+    <!-- AGENTS.md 红线 #3：UTF-8 + LF 换行（Checkstyle 10.12 无 LineSeparator 检查，改用正则文件级判定） -->
+    <module name="NewlineAtEndOfFile">
+        <property name="lineSeparator" value="lf"/>
+    </module>
+    <!-- 红线 #3：单行 ≤120 字符（Checkstyle 按 Unicode 码点计，非字节，与 AGENTS.md 命令块 ① 同口径；LineLength 自 Checkstyle 9 起属 Checker 级） -->
+    <module name="LineLength">
+        <property name="max" value="120"/>
+        <property name="ignorePattern" value="^package.*|^import.*|https?://"/>
+    </module>
+
+    <module name="RegexpMultiline">
+        <property name="format" value="[\r]"/>
+        <property name="maximum" value="0"/>
+        <property name="message" value="AGENTS.md 红线 #3：换行符须为 Unix 格式 LF，禁止 CR / CRLF"/>
+    </module>
+
+    <!-- 红线 #3：禁止 tab 字符缩进（Checker 级，2026-12-05 实测 src/main 命中 0） -->
+    <module name="FileTabCharacter"/>
+    <!-- 红线 #3 / A3：行尾不留空白（Checker 级，2026-12-05 实测命中 0） -->
+    <module name="RegexpSingleline">
+        <property name="format" value="\s+$"/>
+        <property name="message" value="AGENTS.md 红线 #3 / A3：行尾不得留空白字符"/>
+    </module>
+
+    <!-- 豁免清单见 suppressions.xml（只收录 AGENTS.md A3 已明文承认为数据载体的形态，不得用于掩盖真违规） -->
+    <module name="SuppressionFilter">
+        <property name="file" value="${checkstyle.suppressions.file}"/>
+    </module>
+
+    <module name="TreeWalker">
+        <!-- 红线 #4 + A1.2：方法名 lowerCamelCase 且 ≤50 字符（MethodName 无 maxLength 属性，长度并入 format） -->
+        <module name="MethodName">
+            <property name="format" value="^[a-z][a-zA-Z0-9]{0,49}$"/>
+        </module>
+        <!-- 红线 #4：方法体 ≤50 行（Checkstyle 统计方法声明到收敛大括号的行数，含签名行） -->
+        <module name="MethodLength">
+            <property name="max" value="50"/>
+            <property name="countEmpty" value="false"/>
+        </module>
+        <!-- 红线 #4：业务方法参数 ≤5 -->
+        <module name="ParameterNumber">
+            <property name="max" value="5"/>
+            <!-- tokens 不含 CTOR_DEF：构造器是依赖注入形态，非「业务方法入参」，与本仓库机判表口径一致 -->
+            <property name="tokens" value="METHOD_DEF"/>
+        </module>
+        <!-- 红线 #7：POJO 布尔字段不加 is 前缀（列名侧由 @TableField 承接）。
+             ⚠ 正则须以 ; 或 = 收尾限定「字段声明」形态，否则 private boolean isXxx() 谓词方法全被误判
+             ——本仓库机判表对此有同款告警（裸写会误命中私有方法）。 -->
+        <module name="RegexpSinglelineJava">
+            <property name="id" value="BooleanFieldIsPrefix"/>
+            <property name="format" value="private +(final )?(Boolean|boolean) +is[A-Za-z0-9_]+ *(;|=)"/>
+            <property name="message" value="AGENTS.md 红线 #7：POJO 布尔属性不得加 is 前缀（DB 列名由 @TableField 映射）"/>
+        </module>
+        <!-- 红线 #1：全仓唯一注入形态为构造器注入（EX-20261202-003 已 revoked） -->
+        <module name="RegexpSinglelineJava">
+            <property name="id" value="FieldAutowired"/>
+            <property name="format" value="@Autowired"/>
+            <property name="message" value="AGENTS.md 红线 #1：禁止字段 @Autowired，用构造器注入（测试侧用 @TestConstructor）"/>
+        </module>
+        <!-- 红线 #5：日志声明形态唯一为 Lombok @Slf4j（EX-20261202-002 已 revoked） -->
+        <module name="RegexpSinglelineJava">
+            <property name="id" value="ExplicitLoggerFactory"/>
+            <property name="format" value="LoggerFactory\.getLogger"/>
+            <property name="message" value="AGENTS.md 红线 #5：日志统一 Lombok @Slf4j，禁止显式 LoggerFactory.getLogger"/>
+        </module>
+        <!-- 红线 #11：异常必须处理，不得裸打印堆栈 -->
+        <module name="RegexpSinglelineJava">
+            <property name="id" value="PrintStackTrace"/>
+            <property name="format" value="\.printStackTrace\(\)"/>
+            <property name="message" value="AGENTS.md 红线 #11：禁止 printStackTrace，异常须按层处理并落日志"/>
+        </module>
+        <!-- 红线 #8：线程池须显式 ThreadPoolExecutor 构造并命名 -->
+        <module name="RegexpSinglelineJava">
+            <property name="id" value="ExecutorsFactory"/>
+            <property name="format" value="Executors\.new[A-Za-z]*"/>
+            <property name="message" value="AGENTS.md 红线 #8：禁止 Executors 工厂方法，须用显式构造的 ThreadPoolExecutor"/>
+        </module>
+        <!-- 红线 #6：禁止 SELECT *（本仓库全为注解式 MyBatis-Plus，字面出现在 Java 常量里） -->
+        <module name="RegexpSinglelineJava">
+            <property name="id" value="SelectStar"/>
+            <property name="format" value="(?i)select +\*"/>
+            <property name="message" value="AGENTS.md 红线 #6 / C4：禁止 SELECT *，须显式列出字段"/>
+        </module>
+        <!-- §0.3 逻辑删除口径：全局 logic-delete-field 已接管，逐表 @TableLogic 属双份语义 -->
+        <module name="RegexpSinglelineJava">
+            <property name="id" value="TableLogicAnnotation"/>
+            <property name="format" value="@TableLogic"/>
+            <property name="message" value="AGENTS.md §0.3：禁止逐表加 @TableLogic，逻辑删除由全局 logic-delete-field 统一生效"/>
+        </module>
+        <!-- 红线 #17：Controller / 层间端口不得返回弱类型（含通配符形态） -->
+        <module name="RegexpSinglelineJava">
+            <property name="id" value="WeakReturnType"/>
+            <property name="format" value="^\s*(public|protected) +(Result|ResponseEntity)&lt;(Map|Object|\?)|^\s*(public|protected) +List&lt;Map&lt;"/>
+            <property name="message" value="AGENTS.md 红线 #17：返回值必须是显式定义的 DTO / VO / 领域对象，禁止 Map / Object / 通配符"/>
+        </module>
+        <!-- 台账 G23 A2：分页上限与默认值只有 FamilyTreeConsts 一个定义点 -->
+        <module name="RegexpSinglelineJava">
+            <property name="id" value="PageConstantRedefinition"/>
+            <property name="format" value="private +static +final +int +(MAX_PAGE_SIZE|DEFAULT_PAGE_SIZE) *="/>
+            <property name="message" value="AGENTS.md C4 / 台账 G23：分页常量统一取自 FamilyTreeConsts，不得再新增类内声明"/>
+        </module>
+    </module>
+</module>

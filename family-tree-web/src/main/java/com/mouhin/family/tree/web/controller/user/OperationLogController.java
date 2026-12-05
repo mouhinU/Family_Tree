@@ -25,9 +25,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/operation-log")
 public class OperationLogController extends BaseController {
 
-    /** 单页上限，防止请求原文直接决定 LIMIT 规模 */
-    private static final int MAX_PAGE_SIZE = 100;
-
     private final OperationLogApplicationService operationLogService;
     private final FamilyApplicationService familyService;
 
@@ -67,7 +64,7 @@ public class OperationLogController extends BaseController {
         if (page < FamilyTreeConsts.DEFAULT_PAGE) {
             page = FamilyTreeConsts.DEFAULT_PAGE;
         }
-        if (size < 1 || size > MAX_PAGE_SIZE) {
+        if (size < 1 || size > FamilyTreeConsts.MAX_PAGE_SIZE) {
             size = FamilyTreeConsts.DEFAULT_PAGE_SIZE;
         }
 

@@ -33,9 +33,6 @@ import static com.mouhin.family.tree.common.constant.FamilyTreeConsts.SESSION_FA
 @RequestMapping("/api/family")
 public class FamilyController extends BaseController {
 
-    /** 成员列表单页上限，防止请求原文直接决定 LIMIT 规模 */
-    private static final int MAX_PAGE_SIZE = 100;
-
     private final FamilyApplicationService familyService;
 
     public FamilyController(FamilyApplicationService familyService) {
@@ -85,7 +82,7 @@ public class FamilyController extends BaseController {
      * 分页获取家族成员列表
      *
      * @param page 页码（从1开始，非法值回退为1）
-     * @param size 每页大小（1..{@value #MAX_PAGE_SIZE}，非法值回退为{@value FamilyTreeConsts#DEFAULT_PAGE_SIZE}）
+     * @param size 每页大小（1..{@value FamilyTreeConsts#MAX_PAGE_SIZE}，非法值回退为{@value FamilyTreeConsts#DEFAULT_PAGE_SIZE}）
      */
     @GetMapping("/members")
     public Result<PageResult<FamilyMemberDTO>> members(
@@ -96,7 +93,7 @@ public class FamilyController extends BaseController {
         if (page < FamilyTreeConsts.DEFAULT_PAGE) {
             page = FamilyTreeConsts.DEFAULT_PAGE;
         }
-        if (size < 1 || size > MAX_PAGE_SIZE) {
+        if (size < 1 || size > FamilyTreeConsts.MAX_PAGE_SIZE) {
             size = FamilyTreeConsts.DEFAULT_PAGE_SIZE;
         }
         return Result.success(familyService.listMembersPaged(familyId, page, size));

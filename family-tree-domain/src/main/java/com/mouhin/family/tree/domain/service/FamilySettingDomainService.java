@@ -150,8 +150,7 @@ public class FamilySettingDomainService {
      * @return 规范化后的取值
      */
     private String normalize(FamilySettingKeyEnum keyEnum, String raw) {
-        return SettingValueNormalizer.normalize(keyEnum.getLabel(), keyEnum.getValueType(),
-                keyEnum.getMinValue(), keyEnum.getMaxValue(), keyEnum.getMaxLength(), raw);
+        return SettingValueNormalizer.normalize(keyEnum, raw);
     }
 
     /**

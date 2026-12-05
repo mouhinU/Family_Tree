@@ -1,5 +1,6 @@
 package com.mouhin.family.tree.application.service;
 
+import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.OperationLogDTO;
 import com.mouhin.family.tree.common.dto.PageResult;
 import com.mouhin.family.tree.domain.entity.OperationLog;
@@ -21,10 +22,6 @@ import java.util.stream.Collectors;
 @Service
 public class OperationLogApplicationService {
 
-    /**
-     * 分页单页条数上限（C4：拼接进 LIMIT 的 size 必须受上限常量约束）
-     */
-    private static final int MAX_PAGE_SIZE = 100;
 
     private final OperationLogRepository operationLogRepository;
 
@@ -80,13 +77,13 @@ public class OperationLogApplicationService {
      * @param familyId      家族ID
      * @param operationType 操作类型过滤（可选）
      * @param page          页码（从1开始，小于1按1处理）
-     * @param size          每页大小（夹到 1~{@value #MAX_PAGE_SIZE}）
+     * @param size          每页大小（夹到 1~{@value FamilyTreeConsts#MAX_PAGE_SIZE}）
      * @return 分页结果
      */
     public PageResult<OperationLogDTO> listLogs(Long familyId, String operationType,
                                                 int page, int size) {
         int safePage = Math.max(page, 1);
-        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+        int safeSize = Math.min(Math.max(size, 1), FamilyTreeConsts.MAX_PAGE_SIZE);
         String trimmedType = (operationType != null && !operationType.isBlank())
                 ? operationType.trim() : null;
 

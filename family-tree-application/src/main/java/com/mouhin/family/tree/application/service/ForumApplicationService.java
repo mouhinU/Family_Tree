@@ -1,5 +1,6 @@
 package com.mouhin.family.tree.application.service;
 
+import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.ForumReplyVO;
 import com.mouhin.family.tree.common.dto.ForumTopicDTO;
 import com.mouhin.family.tree.common.dto.ForumTopicVO;
@@ -35,10 +36,6 @@ public class ForumApplicationService {
      */
     private static final int SUMMARY_MAX_LENGTH = 120;
 
-    /**
-     * 分页单页条数上限（C4：拼接进 LIMIT 的 size 必须受上限常量约束）
-     */
-    private static final int MAX_PAGE_SIZE = 100;
 
     private final ForumRepository forumRepository;
     private final ApplicationEventPublisher eventPublisher;
@@ -92,12 +89,12 @@ public class ForumApplicationService {
      * @param familyId      家族ID
      * @param currentUserId 当前用户ID
      * @param page          页码（从1开始，小于1按1处理）
-     * @param size          每页大小（夹到 1~{@value #MAX_PAGE_SIZE}）
+     * @param size          每页大小（夹到 1~{@value FamilyTreeConsts#MAX_PAGE_SIZE}）
      * @return 分页结果
      */
     public PageResult<ForumTopicVO> listTopics(Long familyId, Long currentUserId, int page, int size) {
         int safePage = Math.max(page, 1);
-        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+        int safeSize = Math.min(Math.max(size, 1), FamilyTreeConsts.MAX_PAGE_SIZE);
         long total = forumRepository.countTopicsByFamilyId(familyId);
         if (total == 0) {
             return new PageResult<>(List.of(), 0L, safePage, safeSize);

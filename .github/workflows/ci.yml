@@ -49,6 +49,17 @@ jobs:
           path: '**/target/site/jacoco/'
           retention-days: 7
 
+      # 失败时可凭该产物定位用例栈与门禁命中，无需认证读取 Actions 日志
+      - name: 上传失败运行的测试与红线门禁报告
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-reports
+          path: |
+            **/target/surefire-reports/
+            **/target/checkstyle-result.xml
+          retention-days: 7
+
   mysql-integration:
     name: MySQL 8 集成测试
     needs: build-and-test

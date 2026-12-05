@@ -33,6 +33,7 @@ import static org.mockito.Mockito.when;
 class NotificationApplicationServiceTest {
 
     private static final Long USER_ID = 7L;
+    // 夹具刻意保留类内常量（不引 FamilyTreeConsts）：断言的是「越界夹取」这一行为值，与生产常量解耦
     private static final int MAX_PAGE_SIZE = 100;
 
     @Mock

@@ -87,6 +87,7 @@ class PlatformAdminApplicationServiceTest {
     private static final Long NODE_ID = 55L;
     private static final String RAW_EMAIL = "meng@example.com";
     private static final String MASKED_EMAIL = "m****@example.com";
+    // 夹具刻意保留类内常量（不引 FamilyTreeConsts）：断言的是「越界夹取」这一行为值，与生产常量解耦
     private static final int MAX_PAGE_SIZE = 100;
     private static final String RAW_PHONE = "15926330615";
     private static final String MASKED_PHONE = "159****0615";

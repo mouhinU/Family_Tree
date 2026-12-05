@@ -9,6 +9,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends unzip && rm -rf
 # 先复制 Maven Wrapper 和 POM，利用 Docker 缓存加速依赖下载
 COPY mvnw pom.xml ./
 COPY .mvn .mvn
+# 红线门禁（checkstyle）在 validate 阶段执行，构建上下文必须带上规则集，否则镜像构建即失败
+COPY config config
 COPY family-tree-common/pom.xml family-tree-common/
 COPY family-tree-domain/pom.xml family-tree-domain/
 COPY family-tree-infrastructure/pom.xml family-tree-infrastructure/

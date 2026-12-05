@@ -1,5 +1,6 @@
 package com.mouhin.family.tree.application.service;
 
+import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.FamilyAdminDetailVO;
 import com.mouhin.family.tree.common.dto.FamilyAdminRowVO;
 import com.mouhin.family.tree.common.dto.FamilySettingSaveDTO;
@@ -75,20 +76,12 @@ import java.util.Set;
 @Service
 public class PlatformAdminApplicationService {
 
-    /**
-     * 家族列表默认每页大小
-     */
-    private static final int DEFAULT_PAGE_SIZE = 20;
 
     /**
      * 检索截止日的收尾时刻：留痕时间列以秒存储，取 23:59:59 即可覆盖整天
      */
     private static final LocalTime END_OF_DAY = LocalTime.of(23, 59, 59);
 
-    /**
-     * 家族列表最大每页大小，同时约束分组统计 IN 条件的元素数量
-     */
-    private static final int MAX_PAGE_SIZE = 100;
 
     /**
      * 家族详情中携带的最近操作条数
@@ -987,9 +980,9 @@ public class PlatformAdminApplicationService {
 
     private int normalizePageSize(int size) {
         if (size <= 0) {
-            return DEFAULT_PAGE_SIZE;
+            return FamilyTreeConsts.DEFAULT_PAGE_SIZE;
         }
-        return Math.min(size, MAX_PAGE_SIZE);
+        return Math.min(size, FamilyTreeConsts.MAX_PAGE_SIZE);
     }
 
     private Integer toInt(Long value) {

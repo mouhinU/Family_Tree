@@ -2,7 +2,7 @@
 
 > 本分册由根目录 [AGENTS.md](../AGENTS.md) §0.1 分册索引挂载，回答"本仓库到底用了什么、版本从哪来、哪些东西没引入"。
 > **真源优先级（AGENTS.md §0.1）**：`pom.xml` > 磁盘目录 > 本文件。本文与 pom 或目录冲突时**本文为错**，按 AGENTS.md §2 路由表回报修订，不得让代码迁就文档。
-> **修订**：2026-12-02 整体重写。原文件（含 Spring Boot 3.4.x、LangChain4j、Milvus、PDFBox / Tika / POI、MapStruct 1.6.3、Resilience4j、MinIO、Testcontainers、`knowledge-*` 模块名与 `docker-compose.infra.yml` 启动命令）整体拷自另一个 knowledge-* 项目，与本仓库无任何交集，已按实测 pom / 目录全量替换。
+> **修订**：2026-12-02 整体重写。原文件（含 Spring Boot 3.4.x、LangChain4j、Milvus、PDFBox / Tika / POI、MapStruct 1.6.3、Resilience4j、MinIO、Testcontainers、`knowledge-*` 模块名与 `docker-compose.infra.yml` 启动命令）整体拷自另一个 knowledge-* 项目，与本仓库无任何交集，已按实测 pom / 目录全量替换。**2026-12-05 补**：Checkstyle 红线机判门禁上线（台账 G17），本文件的静态检查一节随之改写。
 > **版本纪律**：AGENTS.md Part F——不得擅改框架 / JDK 版本；引入新依赖须走 Part F 提案；子模块 POM 不写版本号。
 
 ---
@@ -91,7 +91,9 @@ family-tree-web             可执行 jar：controller / interceptor / filter / 
 - **Redisson**：Redis 走 Lettuce（Boot 默认）+ `StringRedisTemplate` / 原生 Lua。
 - **LangChain4j / Spring AI 之外的 LLM 框架**：AI 只经 `spring-ai-starter-model-openai` 的 OpenAI 兼容协议接 DeepSeek。
 - **MinIO / Milvus / PDFBox / Tika / POI / Resilience4j / springdoc-Swagger**：均不存在。文件存储是本地磁盘目录（`family-tree.photo.dir`），无对象存储；无向量检索；无文档解析；无熔断库（外部调用的韧性靠超时与开关）；无在线 API 文档。
-- **Checkstyle / Spotless / PMD**：根 pom 无这些插件，因此 AGENTS.md §1 的格式类红线（#3 / #4 / #10）**目前靠评审与人肉自检**，不得在 PR 描述里声称"CI 已拦截"（见 G2）。
+- **Checkstyle（2026-12-05 起为构建期硬门禁）**：根 [pom.xml](../pom.xml) 的 `maven-checkstyle-plugin 3.2.2` + `checkstyle 10.12.0`，执行 `red-line-check` 绑 `validate`，规则集 [config/checkstyle/checkstyle.xml](../config/checkstyle/checkstyle.xml)（17 个检查，与 AGENTS.md「清单校验方式」表同口径、只扫 `src/main`）+ [suppressions.xml](../config/checkstyle/suppressions.xml)（唯一豁免 `domain.event` 的 9 个 `of(...)` 工厂）。故红线 #1 / #3 / #4 / #5 / #6（`SELECT *`）/ #7 / #8 / #11 / #17 与 §0.3 的 `@TableLogic`、分页常量单点**确由 CI 拦截**，PR 描述可就这些项声称"CI 已拦截"。
+- **Spotless / google-java-format：曾完整评估后否决**（台账 G17）——GJF(AOSP) 实测在本仓库改动集上**新增**红线违规（7 行 >120 字符、8 个方法体 >50 行）且无列宽配置项，全仓收敛需 churn 623 文件，故未引入；格式化类要求改由 Checkstyle 的 `LineLength` / `FileTabCharacter` / 行尾空白三项承担。
+- **PMD：仍未配置**；#2 魔法值、#3 的 4 空格缩进形态、#10 控制语句与大括号、#13 跨层 import、#14 事务时长、#16 安全底线**无门禁**，靠评审与 CodeRabbit，不得声称 CI 已拦截（见 G2）。
 
 静态分析的实际形态是另外两个（都不是构建期硬门禁）：[qodana.yaml](../qodana.yaml) + `.github/workflows/qodana_code_quality.yml`（JetBrains Qodana，需 `QODANA_TOKEN`），以及 [coderabbit.yaml](../coderabbit.yaml)（CodeRabbit 评审，`path_filters` 已排除 `docs/**`，其 `path_instructions` 显式要求按 AGENTS.md 评审 Java）。
 
@@ -163,4 +165,4 @@ docker compose up -d                             # 本机数据栈（ft-mysql / 
 2. 版本只在根 pom 的 `<properties>` / `<dependencyManagement>` 出现，子模块不写死（内部模块用 `${family-tree.version}`）。
 3. 同 `GroupId`+`ArtifactId` 禁止两个版本；不得依赖**外部** `SNAPSHOT`（仓库自身 `1.0.0-SNAPSHOT` 属开发期常态，见 Part F）。
 4. `H2 2.3.232` 与 `lunar 1.7.8`（前后端）是**被事实钉死**的版本，升级前须核对迁移脚本与换算表。
-5. 引入 Checkstyle / Spotless / MapStruct 属构建配置变更：单独提交、走 Part F，不得夹在功能 PR 里。
+5. ~~引入 Checkstyle / Spotless / MapStruct 属构建配置变更~~ —— Checkstyle 已于 **2026-12-05** 按该规矩单独提交（台账 G17）；Spotless 经同批实测否决、不再待办；**MapStruct 仍未引入**（`infrastructure.converter` 是手写 `final` 转换器，EX-20261202-001），引入须再走一次 Part F。本条约束本身不变：三者均属构建配置变更，单独提交、不得夹在功能 PR 里。

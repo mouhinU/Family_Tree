@@ -1,6 +1,6 @@
 package com.mouhin.family.tree.domain.service;
 
-import com.mouhin.family.tree.common.enums.SettingValueTypeEnum;
+import com.mouhin.family.tree.common.enums.SettingKeyDescriptor;
 import com.mouhin.family.tree.common.exception.BusinessException;
 import com.mouhin.family.tree.domain.entity.FamilySetting;
 
@@ -31,24 +31,23 @@ final class SettingValueNormalizer {
     /**
      * 按配置键声明的值类型规范化并校验取值。
      *
-     * @param label     配置项中文名，用于错误提示
-     * @param type      值类型
-     * @param minValue  数值型最小值（含），不适用时为 null
-     * @param maxValue  数值型最大值（含），不适用时为 null
-     * @param maxLength 文本型最大长度，不适用时为 null
-     * @param raw       原始取值
+     * <p>入参取 {@link SettingKeyDescriptor} 而非五个平铺值域参数：两级配置必须同源规范化，
+     * 平铺入参在新增配置枚举时可能把顺序写错且无人拦截（红线 #4 亦判 6 参违规）。
+     *
+     * @param key 配置键的值域契约（家族级 / 平台级枚举均实现）
+     * @param raw 原始取值
      * @return 规范化后的取值
      */
-    static String normalize(String label, SettingValueTypeEnum type, Integer minValue,
-                            Integer maxValue, Integer maxLength, String raw) {
+    static String normalize(SettingKeyDescriptor key, String raw) {
+        String label = key.getLabel();
         String value = raw == null ? "" : raw.trim();
         if (value.isEmpty()) {
             throw new BusinessException("配置项「" + label + "」不能为空");
         }
-        return switch (type) {
+        return switch (key.getValueType()) {
             case BOOLEAN -> normalizeBoolean(label, value);
-            case INTEGER -> normalizeInteger(label, minValue, maxValue, value);
-            case STRING -> normalizeString(label, maxLength, value);
+            case INTEGER -> normalizeInteger(key, value);
+            case STRING -> normalizeString(label, key.getMaxLength(), value);
         };
     }
 
@@ -60,7 +59,10 @@ final class SettingValueNormalizer {
         return lowered;
     }
 
-    private static String normalizeInteger(String label, Integer minValue, Integer maxValue, String value) {
+    private static String normalizeInteger(SettingKeyDescriptor key, String value) {
+        String label = key.getLabel();
+        Integer minValue = key.getMinValue();
+        Integer maxValue = key.getMaxValue();
         int parsed;
         try {
             parsed = Integer.parseInt(value);

@@ -18,7 +18,7 @@ import java.util.Optional;
  * @date 2026-11-16
  */
 @Getter
-public enum FamilySettingKeyEnum {
+public enum FamilySettingKeyEnum implements SettingKeyDescriptor {
 
     /**
      * AI 能力总开关：智能录入、族谱问答、人物故事、OCR 识别

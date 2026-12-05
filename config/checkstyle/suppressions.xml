@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE suppressions PUBLIC
+    "-//Checkstyle//DTD SuppressionFilter Configuration 1.2//EN"
+    "https://checkstyle.org/dtds/suppressions_1_2.dtd">
+
+<!--
+  Checkstyle 豁免清单（台账 G17，随 config/checkstyle/checkstyle.xml 生效）。
+  收录原则：**只允许豁免 AGENTS.md 正文已明文承认为「数据载体」的形态**，不得用于掩盖真违规；
+  每条须写出规范依据与本仓库计数取证，计数变化即视为超出批准范围、须重新评审。
+-->
+<suppressions>
+    <!--
+      依据：AGENTS.md 红线 #4 计数口径 + A3——「`record` 声明头与领域事件 `of(...)` 静态工厂
+      属数据载体，不计『参数 ≤5』违规」。
+      取证（2026-12-05）：`family-tree-domain` 的 `domain/event` 包 9 个 `of(...)` 工厂
+      （NodeCreated / NodeUpdated / NodeColorUpdated / NodeDeleted / RelationCreated /
+      RelationUpdated / RelationDeleted / GedcomImported / OperationPerformed），6~8 参。
+      范围限定到该包，新事件类自动覆盖；包外出现 6 参方法仍命中。
+    -->
+    <suppress checks="ParameterNumber" files="com[/]mouhin[/]family[/]tree[/]domain[/]event[/]"/>
+</suppressions>

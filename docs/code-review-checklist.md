@@ -2,7 +2,7 @@
 
 > 本分册是 [AGENTS.md](../AGENTS.md) 末章「代码生成检查清单（36 项）」的**提交前执行版**：
 > 先判风险级决定动作，再逐条自检。红线以 AGENTS.md §1 为准，本文件只列可勾选的检查点，不新增约束。
-> 维护：`@author mouhinU` · 拆分日期 2026-09-20 · **订正日期 2026-12-02（去除他项目残留：Milvus RAG、MapStruct 优先、`CmdExe`/`QryExe`、考试门禁）**
+> 维护：`@author mouhinU` · 拆分日期 2026-09-20 · **订正日期 2026-12-02（去除他项目残留：Milvus RAG、MapStruct 优先、`CmdExe`/`QryExe`、考试门禁）** · **复核日期 2026-12-05（台账 G17：Checkstyle 红线机判门禁上线，自检项部分转 CI 断言，见下文「自测」第 4 步）**
 
 ## 风险分级（先判级，再决定动作）
 
@@ -17,7 +17,7 @@
 1. **定位分册**：按 AGENTS.md §2 任务路由表找到对应维度。
 2. **定分层落点**：新增 / 移动类先过 [architecture-decisions.md](architecture-decisions.md)（§8 依赖方向 + 对应 ADR）。
 3. **编码**：遵循 [coding-guideline.md](coding-guideline.md) 与 §1 红线。
-4. **自测**：`./mvnw test` 全绿；涉库按 [testing-guideline.md](testing-guideline.md) §5 走 H2 集成 + （CI 侧）MySQL 门控用例。
+4. **自测**：`./mvnw verify` 全绿（**不要只跑 `test`**：覆盖率是 `verify` 的 `coverage-check` 硬阻断，`test` 只跑用例与 `validate` 阶段的 Checkstyle）。Checkstyle 自 2026-12-05 起已机判红线 #1 / #3 / #4 / #5 / #6 / #7 / #8 / #11 / #17 与 `@TableLogic`、分页常量单点（口径见 AGENTS.md G2「红线机判门禁」），故本清单的格式与结构自检项**多数会被 CI 当场拦下**，但仍应先本地跑以免占用一次红跑；#2 魔法值 / 缩进 / #10 控制语句 / #13 跨层 import / #16 安全底线**仍无门禁**，只在评审与下列清单里判。涉库按 [testing-guideline.md](testing-guideline.md) §5 走 H2 集成 + （CI 侧）MySQL 门控用例。
 5. **高风险先确认**：命中上表"高"级别的，在第 1 步落地前即向用户确认。
 6. **逐条自检**：过本文件 A–F 清单。
 7. **写变更说明**：套用下一节模板。
@@ -77,7 +77,7 @@
 
 ### D. 安全类
 
-25. 是否存在 SQL 拼接 / 裸 `${}` / 未走白名单的动态列名 / `SELECT *`？分页 `LIMIT` / `OFFSET` 是否由服务端 `int` 派生且受 `MAX_PAGE_SIZE` 上限？（[security-guideline.md](security-guideline.md) §9 + [data-and-migration-guideline.md](data-and-migration-guideline.md) §二）
+25. 是否存在 SQL 拼接 / 裸 `${}` / 未走白名单的动态列名 / `SELECT *`？分页 `LIMIT` / `OFFSET` 是否由服务端 `int` 派生且受 `FamilyTreeConsts.MAX_PAGE_SIZE` 上限（2026-12-05 起为唯一来源，不得再新增类内声明）？（[security-guideline.md](security-guideline.md) §9 + [data-and-migration-guideline.md](data-and-migration-guideline.md) §二）
 26. 是否在日志或响应中回显口令 / 令牌 / 密钥 / 完整手机号 / 身份证号？敏感字段是否脱敏（`maskPhone`）？（§7）
 27. 鉴权门禁是否落在服务端？鉴权豁免前缀（`/api/auth/*`）内的端点是否**实时校验成员关系**而非自行推断身份 / 家族？（§1 防线顺序 + §3 + 红线 #16）
 28. 状态变更请求是否走 CSRF 校验（豁免是否仍是精确路径 `equals`，未改成 `startsWith`）？短信 / 邀请码等平台资源是否有防重放（限流、疲劳度、有效期、一次性消费）？（§4 / §6）

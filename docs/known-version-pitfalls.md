@@ -80,4 +80,4 @@
 ## 8. 命中即停：不要在文档或代码里"顺手修"这些
 
 - 迁移文件校验和、已上线表结构、`is_deleted` / 逻辑删除启用属破坏性变更，需点名授权（AGENTS.md §0.3、C1；本文第 2 节）。
-- 覆盖率阈值、Checkstyle / Spotless 引入属构建配置变更，须单独提交（AGENTS.md G2 / A11）。
+- 覆盖率阈值、Checkstyle / Spotless 引入属构建配置变更，须单独提交（AGENTS.md G2 / A11）。**2026-12-05 实测补充**：Checkstyle 已按该规矩单独落地（`maven-checkstyle-plugin 3.2.2` + checkstyle 10.12.0，绑 `validate`），两处插件级踩坑记录在案——① 判定桶：规则集 `severity=error` 时命中落入插件的 errors 桶、由 `failsOnError` 而非 `failOnViolation` 控制，于是"只报告"模式失效；须 `severity=warning` + pom `violationSeverity=warning`，让 `checkstyle.failOnViolation` 成为唯一开关。② 容器归属：`FileTabCharacter` 只能挂 Checker（挂 TreeWalker 报 `TreeWalker is not allowed as a parent of FileTabCharacter`）且**没有** `message` 属性；写错时该检查不产出命中，首轮"0 命中"属假阴性，须用故意违规的探针复测。另 checkstyle 10.x 已移除 `LineSeparator` 模块（LF 判定改用 Checker 级 `NewlineAtEndOfFile(lineSeparator=lf)` + `RegexpMultiline` 匹配 `\r`）且 `LineLength` 上移 Checker 级、`MethodName` 的长度上限并入 `format` 正则表达。Spotless + google-java-format 同批**否决**（GJF 无列宽配置项、重排 Javadoc 与长 SQL 拼接会新增 >120 行与 >50 行方法），见台账 G17。

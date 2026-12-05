@@ -22,7 +22,7 @@ import java.util.Optional;
  * @date 2026-11-16
  */
 @Getter
-public enum PlatformSettingKeyEnum {
+public enum PlatformSettingKeyEnum implements SettingKeyDescriptor {
 
     /**
      * AI 能力总开关的平台默认值

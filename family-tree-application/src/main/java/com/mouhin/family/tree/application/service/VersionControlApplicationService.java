@@ -50,10 +50,6 @@ public class VersionControlApplicationService {
      * 关系历史两端可见性校验时单次扫描的历史记录条数上限
      */
     private static final int HISTORY_SCAN_LIMIT = 100;
-    /**
-     * 历史分页的默认每页大小（请求越界时收敛到该值）
-     */
-    private static final int DEFAULT_PAGE_SIZE = 20;
 
     /**
      * 操作日志类型：节点版本回滚
@@ -138,7 +134,7 @@ public class VersionControlApplicationService {
     }
 
     private static int normalizePageSize(int size) {
-        return (size < 1 || size > HISTORY_SCAN_LIMIT) ? DEFAULT_PAGE_SIZE : size;
+        return (size < 1 || size > HISTORY_SCAN_LIMIT) ? FamilyTreeConsts.DEFAULT_PAGE_SIZE : size;
     }
 
     private static VersionHistoryVO toHistoryVO(NodeHistory history) {

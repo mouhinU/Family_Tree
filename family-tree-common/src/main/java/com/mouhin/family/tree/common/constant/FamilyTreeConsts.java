@@ -61,6 +61,14 @@ public final class FamilyTreeConsts {
      */
     public static final int DEFAULT_PAGE_SIZE = 20;
     /**
+     * 分页单页条数上限（C4：拼接进 {@code LIMIT} 的 size 必须受上限常量约束）。
+     *
+     * <p>与 {@link #DEFAULT_PAGE_SIZE} 是两个概念，不得合并：上限是"请求最多允许多少"，
+     * 默认值是"未传或越界时给多少"。上限低于 50 会让按 {@code size=50} 请求的前端
+     * （通知列表与版本历史）被静默截断。</p>
+     */
+    public static final int MAX_PAGE_SIZE = 100;
+    /**
      * 时间线接口的默认每页大小：事件按年铺陈，取 20 会截断单年记录
      */
     public static final int TIMELINE_DEFAULT_PAGE_SIZE = 50;

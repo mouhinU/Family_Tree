@@ -1,5 +1,6 @@
 package com.mouhin.family.tree.application.service;
 
+import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.MessageCreateDTO;
 import com.mouhin.family.tree.common.dto.MessageVO;
 import com.mouhin.family.tree.common.dto.PageResult;
@@ -30,10 +31,6 @@ import java.util.stream.Collectors;
 @Service
 public class FamilyMessageApplicationService {
 
-    /**
-     * 分页单页条数上限（C4：拼接进 LIMIT 的 size 必须受上限常量约束）
-     */
-    private static final int MAX_PAGE_SIZE = 100;
 
     private final FamilyMessageRepository familyMessageRepository;
     private final ApplicationEventPublisher eventPublisher;
@@ -131,12 +128,12 @@ public class FamilyMessageApplicationService {
      * @param currentUserId 当前用户ID
      * @param category      留言分类（null 表示全部分类）
      * @param page          页码（从1开始，小于1按1处理）
-     * @param size          每页大小（夹到 1~{@value #MAX_PAGE_SIZE}）
+     * @param size          每页大小（夹到 1~{@value FamilyTreeConsts#MAX_PAGE_SIZE}）
      * @return 分页结果
      */
     public PageResult<MessageVO> listMessages(Long familyId, Long currentUserId, String category, int page, int size) {
         int safePage = Math.max(page, 1);
-        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+        int safeSize = Math.min(Math.max(size, 1), FamilyTreeConsts.MAX_PAGE_SIZE);
         long total = familyMessageRepository.countByFamilyId(familyId, category);
 
         if (total == 0) {

@@ -87,8 +87,7 @@ public class PlatformSettingDomainService {
             PlatformSettingKeyEnum keyEnum = resolveKey(entry.getKey());
             PlatformSetting setting = new PlatformSetting();
             setting.setSettingKey(keyEnum.getCode());
-            setting.setSettingValue(SettingValueNormalizer.normalize(keyEnum.getLabel(), keyEnum.getValueType(),
-                    keyEnum.getMinValue(), keyEnum.getMaxValue(), keyEnum.getMaxLength(), entry.getValue()));
+            setting.setSettingValue(SettingValueNormalizer.normalize(keyEnum, entry.getValue()));
             setting.validate();
             byKey.put(keyEnum, setting);
         }

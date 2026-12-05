@@ -174,7 +174,7 @@ Controller 方法体之前完成，位置在切面之后、业务代码之前。
 
 - 一律 `#{}` 绑定，禁止把请求入参拼进 SQL；动态列名 / 排序先过白名单再拼。
 - **唯一允许的拼接**是 `.last("LIMIT " + size + " OFFSET " + offset)`，且 `size` / `offset` 必须是服务端 `int`
-  计算值并夹到上限（现网 `MAX_PAGE_SIZE = 100`），请求原文不得直接进入。
+  计算值并夹到上限（现网 `FamilyTreeConsts.MAX_PAGE_SIZE = 100`，2026-12-05 起 8 处类内声明已上收该常量），请求原文不得直接进入。
 - 禁止 `SELECT *`；分页先 `selectCount`（不带 `ORDER BY`）再 `selectList`（H2 严格模式约束，见
   [known-version-pitfalls.md §3](known-version-pitfalls.md)）。
 - 复核：`grep -rn --include='*.java' '\${' family-tree-*/src/main | grep -v '@Value'`（2026-12-02 命中 0）。

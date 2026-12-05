@@ -1,5 +1,6 @@
 package com.mouhin.family.tree.application.service;
 
+import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.constant.OperationLogConsts;
 import com.mouhin.family.tree.common.dto.AffinityLinkDTO;
 import com.mouhin.family.tree.common.dto.CrossFamilyLinkProposalCommentDTO;
@@ -67,7 +68,6 @@ import java.util.stream.Collectors;
 @Service
 public class CrossFamilyLinkProposalApplicationService {
 
-    private static final int MAX_PAGE_SIZE = 100;
     private static final int MAINTENANCE_BATCH_SIZE = 200;
     private static final long MAINTENANCE_INTERVAL_MS = 60_000L;
 
@@ -991,8 +991,8 @@ public class CrossFamilyLinkProposalApplicationService {
     }
 
     private void validatePage(int page, int size) {
-        if (page < 1 || size < 1 || size > MAX_PAGE_SIZE) {
-            throw new BusinessException("分页参数无效，每页最多" + MAX_PAGE_SIZE + "条");
+        if (page < 1 || size < 1 || size > FamilyTreeConsts.MAX_PAGE_SIZE) {
+            throw new BusinessException("分页参数无效，每页最多" + FamilyTreeConsts.MAX_PAGE_SIZE + "条");
         }
     }
 

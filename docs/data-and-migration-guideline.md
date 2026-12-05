@@ -79,7 +79,7 @@
 - SQL 参数使用 `#{}`，禁止把请求入参直接拼进 SQL；动态列名 / 排序须白名单校验后再拼，禁止裸 `${}`
   （见 [security-guideline.md](security-guideline.md) §9）。
 - **唯一允许的拼接例外**是 `QueryWrapper.last("LIMIT " + size + " OFFSET " + offset)`，且 `size` / `offset` 必须是服务端
-  `int` 计算值、`size` 受上限常量约束（现网 `MAX_PAGE_SIZE = 100`）。
+  `int` 计算值、`size` 受上限常量约束（现网 `FamilyTreeConsts.MAX_PAGE_SIZE = 100`，2026-12-05 起原 8 处类内声明已上收该常量，见 [agents-md-gap-remediation.md](agents-md-gap-remediation.md) §5 G23）。
 - 本仓库**无 XML mapper**：持久化统一为 MyBatis-Plus `BaseMapper` + `@TableName` / `@TableField` 注解 DO，查询结果必须落到
   DO（不得用 `Map` 接结果，红线 #17 / C4）。若日后新增 XML mapper，须显式定义 `resultMap`。
 - 分页两步式：先不带 `ORDER BY` 的 `selectCount`，为 0 直接返回；再 `selectList` + `LIMIT` / `OFFSET`。
