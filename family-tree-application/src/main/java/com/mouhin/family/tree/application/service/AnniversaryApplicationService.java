@@ -8,8 +8,7 @@ import com.mouhin.family.tree.domain.entity.FamilyAnniversary;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.repository.AnniversaryRepository;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,10 +30,9 @@ import java.util.stream.Collectors;
  * @author Family-Tree
  * @date 2026-08-30
  */
+@Slf4j
 @Service
 public class AnniversaryApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(AnniversaryApplicationService.class);
 
     private final AnniversaryRepository anniversaryRepository;
     private final FamilyNodeRepository familyNodeRepository;
@@ -70,7 +68,7 @@ public class AnniversaryApplicationService {
         anniversary.setUpdateTime(LocalDateTime.now());
         anniversary.validateForCreate();
         anniversaryRepository.save(anniversary);
-        logger.info("用户 {} 在家族 {} 新增纪念日: id={}", userId, familyId, anniversary.getId());
+        log.info("用户 {} 在家族 {} 新增纪念日: id={}", userId, familyId, anniversary.getId());
         return anniversary.getId();
     }
 
@@ -136,7 +134,7 @@ public class AnniversaryApplicationService {
         anniversary.setUpdateTime(LocalDateTime.now());
         anniversary.validateForCreate();
         anniversaryRepository.update(anniversary);
-        logger.info("用户 {} 更新纪念日: id={}", userId, id);
+        log.info("用户 {} 更新纪念日: id={}", userId, id);
     }
 
     /**
@@ -153,7 +151,7 @@ public class AnniversaryApplicationService {
             throw new BusinessException("只能删除自己创建的纪念日");
         }
         anniversaryRepository.removeById(id);
-        logger.info("用户 {} 删除纪念日: id={}", userId, id);
+        log.info("用户 {} 删除纪念日: id={}", userId, id);
     }
 
     private FamilyAnniversary getAnniversaryChecked(Long familyId, Long id) {

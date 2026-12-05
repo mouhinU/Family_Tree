@@ -9,8 +9,7 @@ import com.mouhin.family.tree.domain.repository.FamilyGenerationRepository;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
 import com.mouhin.family.tree.domain.repository.FamilyRelationRepository;
 import com.mouhin.family.tree.domain.service.GenerationRepairDomainService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,10 +27,9 @@ import java.util.List;
  * @author Family-Tree
  * @date 2026-11-19
  */
+@Slf4j
 @Service
 public class GenerationRepairApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(GenerationRepairApplicationService.class);
 
     private final FamilyNodeRepository familyNodeRepository;
     private final FamilyRelationRepository familyRelationRepository;
@@ -91,7 +89,7 @@ public class GenerationRepairApplicationService {
         if (updated != changed.size()) {
             throw new ConflictException(FamilyTreeConsts.OPTIMISTIC_LOCK_CONFLICT_MESSAGE);
         }
-        logger.info("Repaired generations for {} node(s) in family={}", updated, familyId);
+        log.info("Repaired generations for {} node(s) in family={}", updated, familyId);
         eventPublisher.publishEvent(FamilyTreeUpdatedEvent.of(familyId));
         return updated;
     }

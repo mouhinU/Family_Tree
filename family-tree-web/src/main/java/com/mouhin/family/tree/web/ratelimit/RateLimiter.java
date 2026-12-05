@@ -2,8 +2,7 @@ package com.mouhin.family.tree.web.ratelimit;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
@@ -29,10 +28,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * @author Family-Tree
  * @date 2026-11-25
  */
+@Slf4j
 @Component
 public class RateLimiter {
-
-    private static final Logger logger = LoggerFactory.getLogger(RateLimiter.class);
 
     /**
      * Redis 计数 key 前缀：{@code rate:limit:{name}:{维度值}:{窗口序号}}
@@ -101,7 +99,7 @@ public class RateLimiter {
             }
             return value == null ? 0L : value;
         } catch (RuntimeException e) {
-            logger.warn("限流计数写 Redis 失败，本次仅按本地窗口判定: key={}, cause={}", key, e.getMessage());
+            log.warn("限流计数写 Redis 失败，本次仅按本地窗口判定: key={}, cause={}", key, e.getMessage());
             return -1L;
         }
     }

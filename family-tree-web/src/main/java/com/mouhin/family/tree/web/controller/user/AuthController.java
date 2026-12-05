@@ -23,8 +23,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.web.bind.annotation.*;
 
@@ -39,8 +37,6 @@ import java.util.Objects;
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController extends BaseController {
-
-    private static final Logger logger = LoggerFactory.getLogger(AuthController.class);
 
     private final UserAuthApplicationService userService;
     private final FamilyApplicationService familyService;
@@ -340,7 +336,7 @@ public class AuthController extends BaseController {
      * 标记当前用户在族谱中的位置（关联节点ID）
      */
     @PutMapping("/my-node")
-    public Result<Void> updateMyNodeId(@RequestBody MyNodeBindDTO body, HttpSession session,
+    public Result<Void> updateMyNodeId(@Valid @RequestBody MyNodeBindDTO body, HttpSession session,
                                        HttpServletRequest request) {
         Long userId = (Long) session.getAttribute(FamilyTreeConsts.SESSION_USER_ID);
         if (userId == null) {

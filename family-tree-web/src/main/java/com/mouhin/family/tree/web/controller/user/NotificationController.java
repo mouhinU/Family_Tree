@@ -2,6 +2,7 @@ package com.mouhin.family.tree.web.controller.user;
 
 import com.mouhin.family.tree.application.service.NotificationApplicationService;
 import com.mouhin.family.tree.web.controller.BaseController;
+import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.NotificationVO;
 import com.mouhin.family.tree.common.dto.PageResult;
 import com.mouhin.family.tree.common.result.Result;
@@ -32,8 +33,8 @@ public class NotificationController extends BaseController {
      */
     @GetMapping("/list")
     public Result<PageResult<NotificationVO>> list(
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE) int page,
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE_SIZE) int size,
             HttpSession session) {
         Long userId = getCurrentUserId(session);
         PageResult<NotificationVO> pageResult = notificationApplicationService.listNotifications(userId, page, size);

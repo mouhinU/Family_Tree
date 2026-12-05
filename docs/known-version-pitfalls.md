@@ -20,8 +20,8 @@
 | 现状 | [application.yml:56-61](../family-tree-web/src/main/resources/application.yml#L56) 配置了 `mybatis-plus.global-config.db-config.logic-delete-field: deleted`（+ `logic-delete-value: 1` / `logic-not-delete-value: 0`） |
 | 现象 | 该配置**当前无行为**：全部 47 个迁移脚本与所有 DO 里都没有 `deleted` 列 / 字段（2026-12-02 实测 `deleted` 与 `@TableLogic` 命中均为 0），所以删除仍是物理删除。一旦有人给某个 DO 加名为 `deleted` 的字段，MyBatis-Plus 会**无需 `@TableLogic` 注解**就把该表判定为逻辑删除表：`deleteById` 变成 `UPDATE`，所有查询自动追加 `deleted = 0` |
 | 风险 | 静默改变语义——迁移脚本若同时加了列但默认值与 `logic-not-delete-value` 不一致（例如 `DEFAULT NULL`），历史行会被过滤成"查不到"；分库两侧（h2 / mysql）任一漏加列即出现方言级差异 |
-| 处理 | ① 本仓库**未启用**逻辑删除，§0.3 已登记；启用属全局破坏性变更，须走"全局六字段 + 存量回填 + 两侧迁移"的显式提案与点名授权（见 [architecture-decisions.md ADR-006](architecture-decisions.md)）。② 新表**不得**为单表便利而单独加 `deleted` 列蹭这个惰性配置。③ 需要"归档 / 停用"语义时用显式业务状态枚举（如 `status`），而非逻辑删除标记 |
-| 判定命令 | `grep -rn --include='*.java' 'private .*deleted' family-tree-*/src/main`（须为 0）；`grep -rn '@TableLogic' family-tree-*/src/main`（须为 0）；命中非 0 即说明某表已被静默切换，须立即评审 |
+| 处理 | ① **存量表**未启用逻辑删除，§0.3 已登记；给存量表补 `deleted` 列 / 字段属全局破坏性变更，须走"全局六字段 + 存量回填 + 两侧迁移"的显式提案与点名授权（见 [architecture-decisions.md ADR-006](architecture-decisions.md)）。② **新表**按 AGENTS.md C1 必带 `is_deleted`，其 DO 字段名 `deleted` 会经本配置**预期地**启用该表逻辑删除——这不是事故，但有三项强制配套：列 `NOT NULL DEFAULT 0`、DO 侧 `@TableField("is_deleted")`（红线 #7 去 `is` 前缀）、同支迁移头注释写明"本表启用逻辑删除"。**只加列不加 DO 字段**才是缺陷（列在而 MP 不识别，同表物理删除与逻辑删除并存）。③ 需要"归档 / 停用"而非"删除"的语义时用显式业务状态枚举（如 `status`），不要借审计列表达 |
+| 判定命令 | `grep -rn --include='*.java' 'private .*deleted' family-tree-*/src/main`（2026-12-05 实测 **0**）——原口径"须为 0"已按 C1 修正为：**V47 及以前存量表的 DO 出现 `deleted` 即须评审**，新表出现属预期但须核对上述三项配套；`grep -rn '@TableLogic' family-tree-*/src/main` 仍须为 0（全局配置已接管，逐表再加属双份语义）。新表六列齐备由 [MigrationConventionTest](../family-tree-web/src/test/java/com/mouhin/family/tree/web/integration/MigrationConventionTest.java) 随 `./mvnw verify` 拦截 |
 | 关联红线 | AGENTS.md §0.3"逻辑删除"行、红线 #7（POJO 布尔属性不加 `is` 前缀 → DB `is_deleted` 映射为 `deleted`，而 `deleted` 正是本配置的触发名，命名时须一并考虑） |
 
 ## 3. H2 2.3.232 严格模式：`selectCount` 不得携带 `ORDER BY`

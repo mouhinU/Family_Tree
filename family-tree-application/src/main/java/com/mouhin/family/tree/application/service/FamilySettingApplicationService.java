@@ -48,13 +48,14 @@ public class FamilySettingApplicationService {
      * 读取指定家族的生效配置（家族覆盖 → 平台覆盖 → 代码默认）
      *
      * @param familyId 家族ID
-     * @return 配置键编码 → 生效值
+     * @return 配置键 → 生效值
      */
-    public Map<String, String> effectiveSettings(Long familyId) {
+    public Map<FamilySettingKeyEnum, String> effectiveSettings(Long familyId) {
         List<FamilySetting> overrides = familySettingRepository.findByFamilyId(familyId);
-        Map<String, String> overrideMap = new LinkedHashMap<>(overrides.size() * 2);
+        Map<FamilySettingKeyEnum, String> overrideMap = new LinkedHashMap<>(overrides.size() * 2);
         for (FamilySetting setting : overrides) {
-            overrideMap.put(setting.getSettingKey(), setting.getSettingValue());
+            FamilySettingKeyEnum.findByCode(setting.getSettingKey())
+                    .ifPresent(key -> overrideMap.put(key, setting.getSettingValue()));
         }
         return settingDomainService.mergeWithDefaults(overrideMap, platformSettingService.familyScopedDefaults());
     }
@@ -66,7 +67,7 @@ public class FamilySettingApplicationService {
      * @param key      开关型配置键
      */
     public void assertEnabled(Long familyId, FamilySettingKeyEnum key) {
-        Map<String, String> effective = effectiveSettings(familyId);
+        Map<FamilySettingKeyEnum, String> effective = effectiveSettings(familyId);
         if (!settingDomainService.isEnabled(effective, key)) {
             throw new BusinessException(key.getLabel() + DISABLED_MESSAGE_SUFFIX);
         }

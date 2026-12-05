@@ -3,37 +3,50 @@ title: "集成测试类使用字段 @Autowired 注入，未改为构造器注入
 affected_rule: "AGENTS.md 红线 #1 / D10 / 附录 A「依赖注入」行"
 scope: >-
   family-tree-web → com.mouhin.family.tree.web.integration 下 8 个测试类
-  （2026-12-02 实测 8 个文件 / 30 处字段注解）：
-  OptimisticLockPersistenceTest、MenuMigrationAndPersistenceTest、
-  MysqlPersistenceIntegrationTest、CrossFamilyLinkProposalPersistenceTest、
-  NodeBindingMigrationTest、ForumImageReferenceIntegrationTest、
-  NodeAccountProvisionConcurrencyIntegrationTest、PrometheusEndpointIntegrationTest。
-  src/main 命中数为 0，红线 #1 对生产代码已完全生效。
+  （2026-12-02 实测 8 个文件 / 30 处字段注解；2026-12-05 复跑仍为 8 个文件 / 30 处，
+  同日全量改写后命中 0，本条例外不再有任何射程）：
+  OptimisticLockPersistenceTest（3 处）、MenuMigrationAndPersistenceTest（7 处）、
+  MysqlPersistenceIntegrationTest（5 处）、CrossFamilyLinkProposalPersistenceTest（5 处，
+  原为 `@Autowired private X x;` 内联形态）、NodeBindingMigrationTest（2 处）、
+  ForumImageReferenceIntegrationTest（2 处）、
+  NodeAccountProvisionConcurrencyIntegrationTest（3 处）、
+  PrometheusEndpointIntegrationTest（3 处，含 `@Qualifier("webMvcObservationFilter")`）。
+  src/main 命中数自 2026-12-02 起即为 0。
 reason: >-
-  红线 #1 的作用域写明"生产代码禁止字段 @Autowired"。这些类是 SpringBootTest 集成测试，
-  需要容器装配 JdbcTemplate / Repository / Flyway / WebApplicationContext 等真实 Bean，
-  部分字段还搭配 @Qualifier 指定具体 Bean 名。字段注入在此处可读性更好、
-  且不影响可测试性目标的实现（测试类本身不需要被复用或手工 new），
-  故按包级一条登记而非逐类标注。
+  登记当时的口径是"红线 #1 只约束生产代码，测试装配惯例可读性更好"，故按包级一条登记。
+  2026-12-05 该理由被推翻：例外让同一仓库长期并存字段注入与构造器注入两种形态，
+  新增测试文件无从判依、红线 #1 的机判口径只能退化为 `src/main` 半边；
+  且"部分字段搭配 @Qualifier 使字段注入更自然"并不成立——`@Qualifier` 同样可落构造参数。
+  经用户点名授权（"Autowired注解全部修复"）做一次性收敛，本条据此撤销。
 alternative: >-
-  合规性等价措施：① 红线 #1 要防的风险是"生产 Bean 隐藏依赖、无法脱离容器构造"，
-  测试类不进入产物，风险不成立；② 单元测试（非容器）仍一律构造器注入 + Mockito，
-  不引用本例外；③ 命中面受控，可用
-  grep -rln --include='*.java' '@Autowired' family-tree-*/src/main
-  验证生产侧保持 0，用
-  grep -rln --include='*.java' '@Autowired' family-tree-*/src/test | wc -l
-  跟踪测试侧是否只在该 integration 包内增长（2026-12-02 基线 8）。
+  现行形态：8 个类统一类级 `@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)`
+  + `private final` 协作者字段 + 单个显式构造器（包级可见，与类的包级可见性一致），
+  由 spring-test 7.0.9 的 `TestConstructorUtils` 按类型解析容器 Bean；
+  `PrometheusEndpointIntegrationTest` 的 `@Qualifier("webMvcObservationFilter")` 移到构造参数。
+  未用 Lombok `@RequiredArgsConstructor`：`family-tree-web/pom.xml` 未声明
+  `annotationProcessorPaths`，测试编译期不依赖注解处理器更稳。
+  现行机判：grep -rln --include='*.java' '@Autowired' family-tree-*/src = 0
+  （2026-12-05 基线；分侧 `src/main` 与 `src/test` 亦各为 0）。
+  若日后某测试确需字段注入语义（如 `@SpyBean` 组合），按 AGENTS.md G1 路径 ② 做单类
+  Javadoc 例外登记，并作为红线 #1 的新增命中被机判表发现。
 risk: >-
-  最坏情况：后续新增测试把字段 @Autowired 扩散到 integration 包之外，
-  使"例外只覆盖存量形态"的边界失效。可检测性高——上述命令按文件数即趋势，
-  且 code-review-checklist 的构造器注入项要求评审确认新增测试文件的注入方式。
+  撤销后无遗留风险；剩余风险转为"新代码重新引入字段 @Autowired"，可检测性高
+  （机判命令命中数即趋势，基线 0）。改写为纯装配形态变更，不改任何断言、用例数或
+  Spring 上下文缓存键；`MysqlPersistenceIntegrationTest` 由 `MYSQL_IT_ENABLED` 门控，
+  本地 2026-12-05 全量 `clean verify` 中该类 5 个用例均为 skipped（门控原样），
+  其构造器装配只经编译期与 CI 的 mysql-integration job 验证，另 7 个类的 32 个用例
+  全部实跑通过，可覆盖 `@Qualifier` 与 `WebApplicationContext` 两类解析路径。
 rollback: >-
-  无需依赖变更：把字段改为 final + 构造器注入（或 Lombok
-  @RequiredArgsConstructor(onConstructor_ = @Autowired) 的替代写法）即可；
-  需要 Bean 名时改用 @Qualifier 在构造参数上声明。测试侧收敛到 0 后把本记录
-  status 改为 revoked；若某测试确实依赖字段注入语义（如 @SpyBean 组合），改为单类 Javadoc 例外。
+  已完成回退（即整改本身）：30 处字段 `@Autowired` 逐处删除注解与 `import
+  org.springframework.beans.factory.annotation.Autowired`、字段改 `private final`、
+  每类补一个显式构造器并在类上添加 `@TestConstructor(...ALL)`；`MenuMigrationAndPersistenceTest`
+  与 `PrometheusEndpointIntegrationTest` 内 `setUp()` 赋值的 `private MockMvc mockMvc;`
+  保留为普通（非 final）字段并归入字段区。回归为 `./mvnw -o -B clean verify`
+  **BUILD SUCCESS**、五个模块覆盖率检查全绿、用例数与改写前完全一致
+  （common 23 / domain 145 / infrastructure 50 / application 575 / web 250，其中跳过 5 为门控用例）。
+  本记录 status 置为 revoked，保留仅作历史追溯。
 created: 2026-12-02
-expiry: 2027-06-30
-reviewer: "莫道 / 审批人 / 2026-12-04"   # 三条 EX 经规范负责人于 2026-12-04 统一签字批准
-status: approved
+expiry: 2027-06-30              # 已提前于 2026-12-05 收敛归零并撤销，无需复审
+reviewer: "莫道 / 审批人 / 2026-12-04"   # 2026-12-04 批准；2026-12-05 命中数 30 → 0 收敛归零，经用户点名授权改写后按本条 rollback 条款置为 revoked
+status: revoked
 review_issue: ""

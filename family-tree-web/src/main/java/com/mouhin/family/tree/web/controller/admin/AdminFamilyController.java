@@ -68,8 +68,8 @@ public class AdminFamilyController extends BaseController {
     @GetMapping("/families")
     @RequireSystemAdmin
     public Result<PageResult<FamilyAdminRowVO>> listFamilies(@RequestParam(required = false) String keyword,
-                                                             @RequestParam(defaultValue = "1") int page,
-                                                             @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE) int page,
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE_SIZE) int size) {
         return Result.success(platformAdminService.listFamilies(normalizeSearchKeyword(keyword), page, size));
     }
 

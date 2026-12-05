@@ -4,8 +4,7 @@ import com.mouhin.family.tree.common.dto.OperationLogDTO;
 import com.mouhin.family.tree.common.dto.PageResult;
 import com.mouhin.family.tree.domain.entity.OperationLog;
 import com.mouhin.family.tree.domain.repository.OperationLogRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -18,10 +17,9 @@ import java.util.stream.Collectors;
  * @author Family-Tree
  * @date 2026-08-25
  */
+@Slf4j
 @Service
 public class OperationLogApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(OperationLogApplicationService.class);
 
     /**
      * 分页单页条数上限（C4：拼接进 LIMIT 的 size 必须受上限常量约束）
@@ -71,7 +69,7 @@ public class OperationLogApplicationService {
             operationLogRepository.save(logEntry);
         } catch (Exception e) {
             // 日志记录失败不应影响主业务流程
-            logger.error("Failed to write operation log: type={} user={} desc={}",
+            log.error("Failed to write operation log: type={} user={} desc={}",
                     cmd.operationType(), cmd.username(), cmd.operationDesc(), e);
         }
     }

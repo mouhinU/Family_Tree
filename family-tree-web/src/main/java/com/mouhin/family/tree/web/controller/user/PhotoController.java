@@ -14,8 +14,7 @@ import com.mouhin.family.tree.web.security.NodeAccessActionEnum;
 import com.mouhin.family.tree.web.security.RequireNodeAccess;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -33,11 +32,10 @@ import java.util.Objects;
  * @author Family-Tree
  * @date 2026-08-30
  */
+@Slf4j
 @RestController
 @RequestMapping("/api/photo")
 public class PhotoController extends BaseController {
-
-    private static final Logger logger = LoggerFactory.getLogger(PhotoController.class);
 
     /**
      * 单张图片最大 5MB
@@ -105,7 +103,7 @@ public class PhotoController extends BaseController {
             PhotoVO vo = photoApplicationService.savePhoto(familyId, userId, username, photo);
             return Result.success(vo);
         } catch (IOException e) {
-            logger.error("Failed to upload photo for user={}: {}", userId, e.getMessage(), e);
+            log.error("Failed to upload photo for user={}: {}", userId, e.getMessage(), e);
             return Result.fail(500, "上传失败");
         }
     }
@@ -152,8 +150,8 @@ public class PhotoController extends BaseController {
      * @param fileName 文件名
      */
     @GetMapping("/{familyId}/{fileName:.+}")
-    public ResponseEntity<?> getPhoto(@PathVariable Long familyId, @PathVariable String fileName,
-                                      HttpSession session) {
+    public ResponseEntity<byte[]> getPhoto(@PathVariable Long familyId, @PathVariable String fileName,
+                                           HttpSession session) {
         Long currentFamilyId;
         try {
             currentFamilyId = getCurrentFamilyId(session);
@@ -161,7 +159,7 @@ public class PhotoController extends BaseController {
             currentFamilyId = null;
         }
         if (!Objects.equals(currentFamilyId, familyId)) {
-            logger.warn("Photo access denied: currentFamily={}, targetFamily={}", currentFamilyId, familyId);
+            log.warn("Photo access denied: currentFamily={}, targetFamily={}", currentFamilyId, familyId);
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
         Path filePath;
@@ -193,7 +191,7 @@ public class PhotoController extends BaseController {
                     .header("Cache-Control", "max-age=86400")
                     .body(Files.readAllBytes(filePath));
         } catch (IOException e) {
-            logger.error("Failed to read photo file={}: {}", fileName, e.getMessage(), e);
+            log.error("Failed to read photo file={}: {}", fileName, e.getMessage(), e);
             return ResponseEntity.internalServerError().build();
         }
     }

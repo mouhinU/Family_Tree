@@ -162,6 +162,146 @@ class FamilyRelationApplicationServiceTest {
         verifyNoInteractions(eventPublisher, versionControlDomainService, timelineApplicationService);
     }
 
+    @Test
+    void createRelation_parentChild_syncsChildGenerationAndCascades() {
+        FamilyNode parent = node(1L, 2);
+        FamilyNode child = node(2L, 9);
+        when(familyNodeRepository.findById(1L)).thenReturn(parent);
+        when(familyNodeRepository.findById(2L)).thenReturn(child);
+        when(familyNodeRepository.update(any(FamilyNode.class))).thenReturn(1);
+        stubSaveAssigningId(77L);
+
+        Long created = service.createRelation(FAMILY_ID, USER_ID, "testUser", "127.0.0.1",
+                createDto(RelationTypeEnum.PARENT_CHILD.getCode()));
+
+        assertEquals(77L, created);
+        assertEquals(3, child.getGeneration());
+        verify(familyNodeApplicationService).syncDescendantGenerations(FAMILY_ID, 2L, 3);
+        verify(relationValidationDomainService, never()).validateSpouseRelation(any(), any(),
+                any(), any(), any());
+        verify(generationRepairService).repairIfUnmanaged(FAMILY_ID);
+        verify(eventPublisher, times(2)).publishEvent(any(Object.class));
+        verify(versionControlDomainService).recordRelationCreate(any(FamilyRelation.class),
+                eq(USER_ID), eq("testUser"), eq("127.0.0.1"));
+        verifyNoInteractions(timelineApplicationService);
+    }
+
+    @Test
+    void createRelation_spouse_alignsGenerationAndRecordsMarriageTimeline() {
+        FamilyNode husband = node(1L, 3);
+        FamilyNode wife = node(2L, 1);
+        husband.setName("张三");
+        wife.setName("李四");
+        when(familyNodeRepository.findById(1L)).thenReturn(husband);
+        when(familyNodeRepository.findById(2L)).thenReturn(wife);
+        when(familyNodeRepository.update(wife)).thenReturn(1);
+        stubSaveAssigningId(78L);
+        FamilyRelationDTO dto = createDto(RelationTypeEnum.SPOUSE.getCode());
+        dto.setMarriageDate(LocalDate.of(1990, 6, 1));
+
+        assertEquals(78L, service.createRelation(FAMILY_ID, USER_ID, "testUser", "127.0.0.1", dto));
+
+        assertEquals(3, wife.getGeneration());
+        verify(relationValidationDomainService).validateSpouseRelation(eq(FAMILY_ID), eq(1L),
+                eq(2L), any(), any());
+        verify(timelineApplicationService).recordMarriageEvent(any(FamilyRelation.class),
+                eq("张三"), eq("李四"), eq(true));
+    }
+
+    @Test
+    void createRelation_spouseSyncLockConflict_stopsBeforeSave() {
+        when(familyNodeRepository.findById(1L)).thenReturn(node(1L, 3));
+        when(familyNodeRepository.findById(2L)).thenReturn(node(2L, 1));
+        when(familyNodeRepository.update(any(FamilyNode.class))).thenReturn(0);
+
+        assertThrows(ConflictException.class, () -> service.createRelation(
+                FAMILY_ID, USER_ID, "testUser", "127.0.0.1",
+                createDto(RelationTypeEnum.SPOUSE.getCode())));
+
+        verify(familyRelationRepository, never()).save(any(FamilyRelation.class));
+        verifyNoInteractions(eventPublisher, versionControlDomainService);
+    }
+
+    @Test
+    void createRelation_missingNodeFamily_stopsBeforeVisibilityCheck() {
+        when(familyNodeRepository.findById(1L)).thenReturn(null);
+
+        BusinessException error = assertThrows(BusinessException.class, () -> service.createRelation(
+                FAMILY_ID, USER_ID, "testUser", "127.0.0.1",
+                createDto(RelationTypeEnum.PARENT_CHILD.getCode())));
+
+        assertEquals("起始节点不存在或无权操作", error.getMessage());
+        verifyNoInteractions(visibilityService, familyRelationRepository);
+    }
+
+    @Test
+    void createRelation_selfRelation_isRejected() {
+        when(familyNodeRepository.findById(1L)).thenReturn(node(1L, 1));
+        FamilyRelationDTO dto = createDto(RelationTypeEnum.SPOUSE.getCode());
+        dto.setToNodeId(1L);
+
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.createRelation(FAMILY_ID, USER_ID, "testUser", "127.0.0.1", dto));
+
+        assertEquals("不能与自身建立关系", error.getMessage());
+        verify(familyRelationRepository, never()).save(any(FamilyRelation.class));
+    }
+
+    @Test
+    void createRelation_duplicate_isRejected() {
+        when(familyNodeRepository.findById(1L)).thenReturn(node(1L, 1));
+        when(familyNodeRepository.findById(2L)).thenReturn(node(2L, 1));
+        when(familyRelationRepository.existsRelation(FAMILY_ID, 1L, 2L,
+                RelationTypeEnum.PARENT_CHILD.getCode())).thenReturn(true);
+
+        BusinessException error = assertThrows(BusinessException.class, () -> service.createRelation(
+                FAMILY_ID, USER_ID, "testUser", "127.0.0.1",
+                createDto(RelationTypeEnum.PARENT_CHILD.getCode())));
+
+        assertEquals("该关系已存在", error.getMessage());
+        verify(familyRelationRepository, never()).save(any(FamilyRelation.class));
+    }
+
+    @Test
+    void createRelation_divorceBeforeMarriage_isRejectedBeforeGenerationSync() {
+        when(familyNodeRepository.findById(1L)).thenReturn(node(1L, 1));
+        when(familyNodeRepository.findById(2L)).thenReturn(node(2L, 1));
+        FamilyRelationDTO dto = createDto(RelationTypeEnum.ADOPTION.getCode());
+        dto.setMarriageDate(LocalDate.of(2010, 1, 1));
+        dto.setDivorceDate(LocalDate.of(2009, 1, 1));
+
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.createRelation(FAMILY_ID, USER_ID, "testUser", "127.0.0.1", dto));
+
+        assertEquals("离异日期不能早于结婚日期", error.getMessage());
+        verify(familyNodeRepository, never()).update(any(FamilyNode.class));
+        verify(familyRelationRepository, never()).save(any(FamilyRelation.class));
+    }
+
+    private void stubSaveAssigningId(Long id) {
+        when(familyRelationRepository.save(any(FamilyRelation.class))).thenAnswer(invocation -> {
+            FamilyRelation relation = invocation.getArgument(0);
+            relation.setId(id);
+            return relation;
+        });
+    }
+
+    private static FamilyNode node(Long id, int generation) {
+        FamilyNode node = new FamilyNode();
+        node.setId(id);
+        node.setFamilyId(FAMILY_ID);
+        node.setGeneration(generation);
+        return node;
+    }
+
+    private FamilyRelationDTO createDto(Integer relationType) {
+        FamilyRelationDTO dto = new FamilyRelationDTO();
+        dto.setFromNodeId(1L);
+        dto.setToNodeId(2L);
+        dto.setRelationType(relationType);
+        return dto;
+    }
+
     private FamilyRelation relation(Integer relationType) {
         FamilyRelation relation = new FamilyRelation();
         relation.setId(RELATION_ID);

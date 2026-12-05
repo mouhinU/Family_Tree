@@ -1,0 +1,68 @@
+id: EX-20261205-001
+title: "层间端口返回值保留 Map 形状（配置键值合并 6 处 + 批量计数 / 绑定索引 11 处），未改为具名对象"
+affected_rule: "AGENTS.md 红线 #17 / A4 / D4 / D5（层间接口 Service / Repository / Gateway 禁止以 Map 作为返回类型）"
+scope: >-
+  family-tree-domain → domain.service 2 个类共 3 处、domain.repository 3 个接口共 5 处；
+  family-tree-application → application.service 3 个类共 4 处；
+  family-tree-infrastructure → infrastructure.persistence.repository 3 个实现类共 5 处。
+  合计 **17 个方法声明 / 11 个文件**，分两组：
+  ① 枚举键配置映射 **6 处**（键域为 PlatformSettingKeyEnum / FamilySettingKeyEnum，值仍 String）：
+  FamilySettingDomainService:32 `mergeWithDefaults`、PlatformSettingDomainService:37 `mergeWithDefaults`
+  与 :55 `familyScopedDefaults`、FamilySettingApplicationService:53 `effectiveSettings`、
+  PlatformSettingApplicationService:144 `effectiveSettings` 与 :153 `familyScopedDefaults`；
+  ② `Map<Long, Long>` 批量聚合 / 绑定索引 **11 处**（2026-12-05 随本批新发现，原「app/domain 7 处」计数
+  由 `grep 'public Map<'` 派生，而接口方法声明不带 `public` 关键字，故 5 个仓储端口结构性漏判）：
+  端口 5 处 = FamilyNodeRepository:137 / :145、FamilyMemberRepository:80 / :88、FamilyRelationRepository:134；
+  实现 5 处 = FamilyNodeRepositoryImpl:183 / :192、FamilyMemberRepositoryImpl:91 / :106、
+  FamilyRelationRepositoryImpl:150；应用侧 1 处 = FamilyUserNodeApplicationService:156 `listBindingsByFamily`。
+reason: >-
+  ① 配置侧的语义就是"每个已登记键一条生效值"：读取链由 `for (key : XxxSettingKeyEnum.listAll())` 驱动，
+  三层合并（家族覆盖 → 平台覆盖 → 代码默认）在循环里做回落。若改具名字段对象，四个遍历点须改成分支表，
+  且"新增一个枚举常量 → 平台管理页自动多一行"的单一扩展点被破坏（扩展点从 1 处登记降为 1 登记 + 4 改）。
+  本批已按台账 G06 处置动作 B 把键域收紧为枚举（原 `Map<String, String>` 33 处 / 9 文件 → 5 处 / 5 文件，
+  且残余 5 处全在入站 DTO 与 `toValidatedEntities` 的非法编码拒绝路径上），但形状仍是 Map，故 #17 字面未清。
+  ② 计数 / 绑定侧的语义是"按 ID 索引的聚合值"：`countGroupedBy*` 是批量聚合查询，调用方按 familyId / userId
+  O(1) 取值（5 处消费全在 PlatformAdminApplicationService:760-763 / :845，另 1 处在
+  PrivateMessageApplicationService:175）；改 `List<具名行对象>` 需调用方自行重建索引，把一次遍历换成两处易漏的
+  索引装配，且本仓库既有形态是投影 DO（FamilyCountDO / UserCountDO）经 FamilyCountConverter / UserCountConverter
+  的 `toMap` 收敛为映射——即"投影 → Map"已是该链的既定收口点。
+  两组均不越过响应契约：出站到 family-tree-web 一律具名 VO（Result<List<PlatformSettingVO>> 等），
+  红线 #17 的 Controller 机判命令命中 0，故本例外只覆盖层间端口，不构成对外契约的弱类型。
+alternative: >-
+  ① 键域编译期锁定：合并结果只能装 14 / 5 个已登记键，键拼错与"平台键域混进家族键域"在类型层即不可能；
+  配对关系由本批新增 family-tree-common 的 `SettingKeyEnumPairingTest` 4 用例锁住
+  （家族键 ↔ 同名平台键构成双射、`findByCode` 去空白与跨域失败关闭、`listAll` 顺序与副本语义、
+  每个键的 label / description / 默认值与 valueType 声明的区间形态自洽）；
+  ② 未登记行的失败关闭有回归锚：库中残留的历史配置行按 `findByCode(...).ifPresent(...)` 跳过而非抛错，
+  由 `FamilySettingApplicationServiceTest.unregisteredOverrideRowsAreSkippedInsteadOfCrashing` 与
+  `PlatformSettingApplicationServiceTest.unregisteredPlatformRowsAreSkippedInsteadOfCrashing` 各锁一例；
+  ③ 出站契约与 Map 无耦合：`AdminSettingController`:48 返回 `Result<List<PlatformSettingVO>>`、
+  `AdminFamilyController`:97 返回 `Result<List<FamilySettingVO>>`，Map 只在 app↔domain 之间流动；
+  VO 的 `familyScoped` / `overridden` 字段由 `PlatformSettingApplicationServiceTest`（:109 / :113）断言，
+  即"平台独有键不进家族层"这一语义变更由具名 VO 侧用例守护，而非靠 Map 键字符串。
+  ④ 复核命令（口径修正版，覆盖接口声明且排除局部变量）：
+  `grep -rn --include='*.java' -E '^[[:space:]]+(public |protected )?Map<[^;]+ [a-zA-Z]+\\(' family-tree-*/src/main | grep -v private | grep -v '='`
+  须保持 **17 个方法声明 / 11 个文件**（2026-12-05 实测）；去掉 `grep -v '='` 时为 **39 命中 / 19 文件**，
+  多出的 22 处全为局部变量声明与方法形参续行（`Map<…> x = …(` 亦匹配该正则），不属本例外射程。
+  命中数上升即超出本批准范围、须重新签字。
+risk: >-
+  ① 组的风险是"塞了但不读"（键不可能拼错，只能漏用），影响面限于平台 / 家族设置读写链，可检测性高
+  （管理页按 listAll 渲染，缺项肉眼可见；本批 4 例配对测试进一步把家族键漏配平台键变成失败）。
+  ② 组的风险是 Long 同类型不同义：调用方可能把 userId 当 familyId 传入 `countGroupedByUserIds` 类端口，
+  编译期无法拦截；消费点集中（2 个文件 / 6 行），评审可读。最坏情况是管理页某列计数显示为 0 而非报错，
+  属展示错误、不污染数据。两组共同风险是"例外被当作默认路径复制"：新增端口若照抄 `Map<...>` 返回，
+  复核命令的命中数会从 17 上升，即触发重新签字（见 AGENTS.md G1 的计数联动条款）。
+rollback: >-
+  撤销路径已测算，属独立小批、不夹进功能 PR：
+  ② 组 5 个端口把返回类型从 `Map<Long, Long>` 改为领域只读投影 `List<FamilyCount>` / `List<UserCount>`
+  （新增 domain.entity 值对象或由既有投影 DO 上收，属 D7 分布决策），
+  `FamilyCountConverter.toMap` 随之下架或改签名，消费侧 6 行改索引装配，
+  配套 `PlatformAdminApplicationServiceTest` 与 `PrivateMessageApplicationServiceTest` 各补 1 例；
+  ① 组若要彻底清 #17 字面，须按处置动作 C 为 14 / 5 个键生成具名字段 VO 并改写 4 个遍历点，
+  本仓库判定为反向动机（见 reason ①），建议长期以例外保留而非改造。
+  两组任一撤销后，须同步 AGENTS.md 机判表弱类型返回值行的"残余"表述与本记录计数。
+created: 2026-12-05
+expiry: 2027-06-30
+reviewer: ""                    # 待审批人签字：本记录为 draft，签字前不得作为红线 #17 的既有豁免引用
+status: draft
+review_issue: ""

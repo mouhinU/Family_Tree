@@ -68,7 +68,8 @@ public class HistoryRepositoryImpl implements HistoryRepository {
     }
 
     @Override
-    public List<RelationHistory> findRelationHistoryByRelationId(Long relationId, Long familyId, int offset, int limit) {
+    public List<RelationHistory> findRelationHistoryByRelationId(Long relationId, Long familyId,
+                                                                 int offset, int limit) {
         LambdaQueryWrapper<RelationHistoryDO> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(RelationHistoryDO::getRelationId, relationId)
                 .eq(RelationHistoryDO::getFamilyId, familyId)

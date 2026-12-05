@@ -56,8 +56,8 @@ public class CrossFamilyLinkProposalController extends BaseController {
      */
     @GetMapping("/link-proposals")
     public Result<PageResult<CrossFamilyLinkProposalVO>> listProposals(
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int size, HttpSession session) {
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE) int page,
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE_SIZE) int size, HttpSession session) {
         return Result.success(proposalService.listFamilyProposals(getCurrentFamilyId(session),
                 getCurrentUserId(session), page, size));
     }

@@ -2,6 +2,7 @@ package com.mouhin.family.tree.application.service;
 
 import com.mouhin.family.tree.common.dto.PlatformSettingSaveDTO;
 import com.mouhin.family.tree.common.dto.PlatformSettingVO;
+import com.mouhin.family.tree.common.enums.FamilySettingKeyEnum;
 import com.mouhin.family.tree.common.enums.PlatformSettingKeyEnum;
 import com.mouhin.family.tree.common.exception.BusinessException;
 import com.mouhin.family.tree.domain.entity.PlatformSetting;
@@ -10,8 +11,7 @@ import com.mouhin.family.tree.domain.repository.FamilyMemberRepository;
 import com.mouhin.family.tree.domain.repository.FamilyRepository;
 import com.mouhin.family.tree.domain.repository.PlatformSettingRepository;
 import com.mouhin.family.tree.domain.service.PlatformSettingDomainService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,10 +30,9 @@ import java.util.Map;
  * @author Family-Tree
  * @date 2026-11-16
  */
+@Slf4j
 @Service
 public class PlatformSettingApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(PlatformSettingApplicationService.class);
 
     /**
      * 平台操作日志类型：平台全局配置更新
@@ -74,8 +73,8 @@ public class PlatformSettingApplicationService {
      * @return 配置项视图列表，按枚举声明顺序排列
      */
     public List<PlatformSettingVO> listPlatformSettings() {
-        Map<String, String> overrides = loadOverrides();
-        Map<String, String> effective = settingDomainService.mergeWithDefaults(overrides);
+        Map<PlatformSettingKeyEnum, String> overrides = loadOverrides();
+        Map<PlatformSettingKeyEnum, String> effective = settingDomainService.mergeWithDefaults(overrides);
         List<PlatformSettingKeyEnum> keys = PlatformSettingKeyEnum.listAll();
         List<PlatformSettingVO> voList = new ArrayList<>(keys.size());
         for (PlatformSettingKeyEnum key : keys) {
@@ -83,9 +82,9 @@ public class PlatformSettingApplicationService {
             vo.setKey(key.getCode());
             vo.setLabel(key.getLabel());
             vo.setValueType(key.getValueType().getCode());
-            vo.setValue(effective.get(key.getCode()));
+            vo.setValue(effective.get(key));
             vo.setDefaultValue(key.getDefaultValue());
-            vo.setOverridden(overrides.containsKey(key.getCode()));
+            vo.setOverridden(overrides.containsKey(key));
             vo.setFamilyScoped(key.isFamilyScoped());
             vo.setMinValue(key.getMinValue());
             vo.setMaxValue(key.getMaxValue());
@@ -130,7 +129,7 @@ public class PlatformSettingApplicationService {
             }
             written++;
         }
-        logger.info("Platform global settings saved, written: {}, resetToDefault: {}", written, resetToDefault);
+        log.info("Platform global settings saved, written: {}, resetToDefault: {}", written, resetToDefault);
         eventPublisher.publishEvent(OperationPerformedEvent.of(operatorId, operatorName,
                 OPERATION_TYPE_GLOBAL_SETTING_UPDATE,
                 "更新平台全局配置" + validated.size() + "项（覆盖" + written + "项，恢复默认" + resetToDefault + "项）",
@@ -140,18 +139,18 @@ public class PlatformSettingApplicationService {
     /**
      * 读取平台层生效配置（覆盖值合并代码默认值）
      *
-     * @return 配置键编码 → 生效值
+     * @return 配置键 → 生效值
      */
-    public Map<String, String> effectiveSettings() {
+    public Map<PlatformSettingKeyEnum, String> effectiveSettings() {
         return settingDomainService.mergeWithDefaults(loadOverrides());
     }
 
     /**
      * 读取家族配置三级生效链中的平台层取值
      *
-     * @return 家族级配置键编码 → 平台层生效值
+     * @return 家族级配置键 → 平台层生效值
      */
-    public Map<String, String> familyScopedDefaults() {
+    public Map<FamilySettingKeyEnum, String> familyScopedDefaults() {
         return settingDomainService.familyScopedDefaults(effectiveSettings());
     }
 
@@ -231,11 +230,12 @@ public class PlatformSettingApplicationService {
         }
     }
 
-    private Map<String, String> loadOverrides() {
+    private Map<PlatformSettingKeyEnum, String> loadOverrides() {
         List<PlatformSetting> settings = platformSettingRepository.findAll();
-        Map<String, String> overrides = new LinkedHashMap<>(settings.size() * 2);
+        Map<PlatformSettingKeyEnum, String> overrides = new LinkedHashMap<>(settings.size() * 2);
         for (PlatformSetting setting : settings) {
-            overrides.put(setting.getSettingKey(), setting.getSettingValue());
+            PlatformSettingKeyEnum.findByCode(setting.getSettingKey())
+                    .ifPresent(key -> overrides.put(key, setting.getSettingValue()));
         }
         return overrides;
     }

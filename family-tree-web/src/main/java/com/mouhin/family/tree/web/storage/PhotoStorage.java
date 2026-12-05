@@ -1,8 +1,7 @@
 package com.mouhin.family.tree.web.storage;
 
 import com.mouhin.family.tree.common.exception.BusinessException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
@@ -35,10 +34,9 @@ import java.util.UUID;
  * @author Family-Tree
  * @date 2026-11-17
  */
+@Slf4j
 @Component
 public class PhotoStorage {
-
-    private static final Logger logger = LoggerFactory.getLogger(PhotoStorage.class);
 
     /**
      * 照片访问地址前缀，与 PhotoController 的读取端点保持一致
@@ -140,7 +138,7 @@ public class PhotoStorage {
         try {
             Files.deleteIfExists(filePath);
         } catch (IOException e) {
-            logger.warn("Failed to delete photo file: url={}, reason={}", photoUrl, e.getMessage());
+            log.warn("Failed to delete photo file: url={}, reason={}", photoUrl, e.getMessage());
         }
     }
 
@@ -296,7 +294,7 @@ public class PhotoStorage {
             Path filePath = resolve(familyId, relative.substring(slash + 1));
             return filePath.startsWith(rootDir) ? filePath : null;
         } catch (NumberFormatException | BusinessException e) {
-            logger.warn("Ignore invalid photo url on delete: {}", photoUrl);
+            log.warn("Ignore invalid photo url on delete: {}", photoUrl);
             return null;
         }
     }
@@ -305,7 +303,7 @@ public class PhotoStorage {
         try {
             Files.deleteIfExists(target);
         } catch (IOException e) {
-            logger.warn("Failed to clean up incomplete photo file: {}", target);
+            log.warn("Failed to clean up incomplete photo file: {}", target);
         }
     }
 }

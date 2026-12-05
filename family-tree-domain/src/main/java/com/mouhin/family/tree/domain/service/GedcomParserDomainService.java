@@ -3,8 +3,7 @@ package com.mouhin.family.tree.domain.service;
 import com.mouhin.family.tree.domain.gedcom.GedcomData;
 import com.mouhin.family.tree.domain.gedcom.GedcomFamily;
 import com.mouhin.family.tree.domain.gedcom.GedcomIndividual;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.io.BufferedReader;
@@ -22,10 +21,9 @@ import java.util.List;
  * @author Family-Tree
  * @date 2026-08-28
  */
+@Slf4j
 @Service
 public class GedcomParserDomainService {
-
-    private static final Logger logger = LoggerFactory.getLogger(GedcomParserDomainService.class);
 
     /**
      * 解析 GEDCOM 文本内容
@@ -60,11 +58,11 @@ public class GedcomParserDomainService {
                 }
             }
         } catch (IOException e) {
-            logger.error("Failed to parse GEDCOM content", e);
+            log.error("Failed to parse GEDCOM content", e);
             throw new IllegalArgumentException("GEDCOM 文件解析失败: " + e.getMessage(), e);
         }
 
-        logger.info("Parsed GEDCOM: {} individuals, {} families",
+        log.info("Parsed GEDCOM: {} individuals, {} families",
                 data.getIndividuals().size(), data.getFamilies().size());
         return data;
     }

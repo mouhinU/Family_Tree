@@ -40,8 +40,7 @@ import com.mouhin.family.tree.domain.repository.FamilySettingRepository;
 import com.mouhin.family.tree.domain.repository.FamilyUserNodeRepository;
 import com.mouhin.family.tree.domain.repository.UserRepository;
 import com.mouhin.family.tree.domain.service.FamilySettingDomainService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -64,10 +63,9 @@ import java.util.stream.Collectors;
  * @author Family-Tree
  * @date 2026-11-28
  */
+@Slf4j
 @Service
 public class CrossFamilyLinkProposalApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(CrossFamilyLinkProposalApplicationService.class);
 
     private static final int MAX_PAGE_SIZE = 100;
     private static final int MAINTENANCE_BATCH_SIZE = 200;
@@ -137,7 +135,30 @@ public class CrossFamilyLinkProposalApplicationService {
         requireManager(familyId, operatorId);
         requireFamilyNormal(familyId);
         FamilyNode srcNode = requireNodeInFamily(familyId, nodeId);
-        FamilyNode dstNode = familyNodeRepository.findById(dto.getDstNodeId());
+        FamilyNode dstNode = requireProposableTarget(familyId, nodeId, dto.getDstNodeId());
+
+        CrossFamilyLinkProposal proposal = newProposal(familyId, nodeId, dstNode, dto, operatorId);
+        LocalDateTime now = proposal.getCreateTime();
+        try {
+            proposalRepository.save(proposal);
+        } catch (DuplicateKeyException e) {
+            throw new ConflictException("两节点已存在活跃提案");
+        }
+        saveEvent(proposal, CrossFamilyLinkProposalEventTypeEnum.CREATED, null, proposal.getStatus(),
+                new EventActor(operatorId, familyId, proposal.getReason(), ipAddress, now));
+        publishAudit(operator, OperationLogConsts.OP_NODE_LINK_PROPOSAL_CREATE,
+                "创建跨族链接提案: " + srcNode.getName() + " ↔ " + dstNode.getName(),
+                proposal.getId(), familyId);
+        log.info("Cross-family link proposal created: proposalId={} {}<->{} by userId={}",
+                proposal.getId(), nodeId, dstNode.getId(), operatorId);
+        return buildVO(proposal, operatorId, familyId, true, now);
+    }
+
+    /**
+     * 校验提案目标端：节点存在、所在家族正常且与本家族不同，两节点间无既有链接与活跃提案。
+     */
+    private FamilyNode requireProposableTarget(Long familyId, Long srcNodeId, Long dstNodeId) {
+        FamilyNode dstNode = familyNodeRepository.findById(dstNodeId);
         if (dstNode == null) {
             throw new BusinessException("目标节点不存在");
         }
@@ -145,21 +166,26 @@ public class CrossFamilyLinkProposalApplicationService {
         if (Objects.equals(dstNode.getFamilyId(), familyId)) {
             throw new BusinessException("跨族链接提案两端必须属于不同家族");
         }
-        if (linkRepository.findByNodePair(nodeId, dstNode.getId()) != null
-                || proposalRepository.findActiveByNodePair(nodeId, dstNode.getId()) != null) {
+        if (linkRepository.findByNodePair(srcNodeId, dstNode.getId()) != null
+                || proposalRepository.findActiveByNodePair(srcNodeId, dstNode.getId()) != null) {
             throw new BusinessException("两节点已存在亲族关联或活跃提案");
         }
+        return dstNode;
+    }
 
-        int srcRequirement = effectiveRequirement(familyId);
-        int dstRequirement = effectiveRequirement(dstNode.getFamilyId());
+    /**
+     * 装配并开启待投票的提案：写入两端生效门槛、链接类型与有效期，端点排序后校验状态迁移。
+     */
+    private CrossFamilyLinkProposal newProposal(Long familyId, Long nodeId, FamilyNode dstNode,
+                                                AffinityLinkDTO dto, Long operatorId) {
         LocalDateTime now = LocalDateTime.now();
         CrossFamilyLinkProposal proposal = new CrossFamilyLinkProposal();
         proposal.setSrcFamilyId(familyId);
         proposal.setSrcNodeId(nodeId);
-        proposal.setSrcRequirement(srcRequirement);
+        proposal.setSrcRequirement(effectiveRequirement(familyId));
         proposal.setDstFamilyId(dstNode.getFamilyId());
         proposal.setDstNodeId(dstNode.getId());
-        proposal.setDstRequirement(dstRequirement);
+        proposal.setDstRequirement(effectiveRequirement(dstNode.getFamilyId()));
         proposal.setLinkType(dto.getLinkType() == null
                 ? NodeLinkTypeEnum.BLOOD.getCode() : NodeLinkTypeEnum.fromCode(dto.getLinkType()).getCode());
         proposal.setInitiatorId(operatorId);
@@ -172,19 +198,7 @@ public class CrossFamilyLinkProposalApplicationService {
         proposal.orderEndpoints();
         proposal.validate();
         proposal.changeStatus(CrossFamilyLinkProposalStatusEnum.PENDING_VOTES, now);
-        try {
-            proposalRepository.save(proposal);
-        } catch (DuplicateKeyException e) {
-            throw new ConflictException("两节点已存在活跃提案");
-        }
-        saveEvent(proposal, CrossFamilyLinkProposalEventTypeEnum.CREATED, null, proposal.getStatus(),
-                new EventActor(operatorId, familyId, proposal.getReason(), ipAddress, now));
-        publishAudit(operator, OperationLogConsts.OP_NODE_LINK_PROPOSAL_CREATE,
-                "创建跨族链接提案: " + srcNode.getName() + " ↔ " + dstNode.getName(),
-                proposal.getId(), familyId);
-        logger.info("Cross-family link proposal created: proposalId={} {}<->{} by userId={}",
-                proposal.getId(), nodeId, dstNode.getId(), operatorId);
-        return buildVO(proposal, operatorId, familyId, true, now);
+        return proposal;
     }
 
     /**
@@ -495,7 +509,7 @@ public class CrossFamilyLinkProposalApplicationService {
         publishAudit(new OperatorContextDTO(operatorId, username, ipAddress),
                 OperationLogConsts.OP_NODE_LINK_PROPOSAL_REVIEW,
                 "审核通过跨族链接提案并建立正式关联", proposalId, null);
-        logger.info("Cross-family link proposal approved: proposalId={} linkId={} by userId={}",
+        log.info("Cross-family link proposal approved: proposalId={} linkId={} by userId={}",
                 proposalId, link.getId(), operatorId);
         return buildVO(proposal, null, null, true, now);
     }
@@ -675,13 +689,15 @@ public class CrossFamilyLinkProposalApplicationService {
     }
 
     private int effectiveRequirement(Long familyId) {
-        Map<String, String> overrides = new LinkedHashMap<>(FamilySettingKeyEnum.listAll().size() * 2);
+        Map<FamilySettingKeyEnum, String> overrides =
+                new LinkedHashMap<>(FamilySettingKeyEnum.listAll().size() * 2);
         for (FamilySetting setting : familySettingRepository.findByFamilyId(familyId)) {
-            overrides.put(setting.getSettingKey(), setting.getSettingValue());
+            FamilySettingKeyEnum.findByCode(setting.getSettingKey())
+                    .ifPresent(key -> overrides.put(key, setting.getSettingValue()));
         }
-        Map<String, String> effective = familySettingDomainService.mergeWithDefaults(
+        Map<FamilySettingKeyEnum, String> effective = familySettingDomainService.mergeWithDefaults(
                 overrides, platformSettingService.familyScopedDefaults());
-        return Integer.parseInt(effective.get(FamilySettingKeyEnum.CROSS_FAMILY_LINK_MIN_AGREEMENTS.getCode()));
+        return Integer.parseInt(effective.get(FamilySettingKeyEnum.CROSS_FAMILY_LINK_MIN_AGREEMENTS));
     }
 
     private boolean endpointsValid(CrossFamilyLinkProposal proposal) {

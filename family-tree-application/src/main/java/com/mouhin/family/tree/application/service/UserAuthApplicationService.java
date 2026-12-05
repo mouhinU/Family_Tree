@@ -18,8 +18,7 @@ import com.mouhin.family.tree.common.util.LunarSolarUtil;
 import com.mouhin.family.tree.common.util.OneTimePasswordUtils;
 import com.mouhin.family.tree.domain.entity.User;
 import com.mouhin.family.tree.domain.repository.UserRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.bcrypt.BCrypt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -39,10 +38,9 @@ import java.util.regex.Pattern;
  * @author Family-Tree
  * @date 2026-08-25
  */
+@Slf4j
 @Service
 public class UserAuthApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(UserAuthApplicationService.class);
 
     /**
      * 旧版 MD5 哈希固定为 32 位十六进制；BCrypt 为 60 位 $2x$ 前缀，据此区分新旧格式
@@ -164,7 +162,7 @@ public class UserAuthApplicationService {
 
         // 防暴力破解：锁定期间直接拒绝，不落库、不透露账号是否存在
         if (loginAttemptService.isLocked(identifier)) {
-            logger.warn("Login blocked due to lockout: identifier={}", identifier);
+            log.warn("Login blocked due to lockout: identifier={}", identifier);
             throw new BusinessException("登录失败次数过多，请 "
                     + LoginSecurityConsts.LOCK_MINUTES + " 分钟后再试");
         }
@@ -184,10 +182,10 @@ public class UserAuthApplicationService {
             user.setPasswordHash(BCrypt.hashpw(dto.getPassword(), BCrypt.gensalt()));
             user.setUpdateTime(LocalDateTime.now());
             userRepository.update(user);
-            logger.info("Upgraded legacy MD5 password hash to BCrypt for user id={}", user.getId());
+            log.info("Upgraded legacy MD5 password hash to BCrypt for user id={}", user.getId());
         }
 
-        logger.info("User logged in: id={} username={}", user.getId(), user.getUsername());
+        log.info("User logged in: id={} username={}", user.getId(), user.getUsername());
         return user.getId();
     }
 
@@ -206,7 +204,7 @@ public class UserAuthApplicationService {
         platformSettingService.assertEnabled(PlatformSettingKeyEnum.SMS_LOGIN_ENABLED);
         String phone = dto.getPhone().trim();
         if (loginAttemptService.isLocked(phone)) {
-            logger.warn("SMS login blocked due to lockout: phone={}", DesensitizeUtils.maskPhone(phone));
+            log.warn("SMS login blocked due to lockout: phone={}", DesensitizeUtils.maskPhone(phone));
             throw new BusinessException("登录失败次数过多，请 "
                     + LoginSecurityConsts.LOCK_MINUTES + " 分钟后再试");
         }
@@ -225,7 +223,7 @@ public class UserAuthApplicationService {
         }
 
         loginAttemptService.recordSuccess(phone);
-        logger.info("User logged in by SMS code: id={} username={}", user.getId(), user.getUsername());
+        log.info("User logged in by SMS code: id={} username={}", user.getId(), user.getUsername());
         return user.getId();
     }
 
@@ -273,7 +271,7 @@ public class UserAuthApplicationService {
         user.setMustChangePassword(false);
         user.setUpdateTime(LocalDateTime.now());
         userRepository.update(user);
-        logger.info("User password changed: id={}", userId);
+        log.info("User password changed: id={}", userId);
     }
 
     /**
@@ -297,7 +295,7 @@ public class UserAuthApplicationService {
         user.setUpdateTime(LocalDateTime.now());
         userRepository.update(user);
         loginAttemptService.clearAttempts(user.getUsername());
-        logger.info("Platform reset password for user id={}, username={}", userId, user.getUsername());
+        log.info("Platform reset password for user id={}, username={}", userId, user.getUsername());
         return oneTimePassword;
     }
 
@@ -340,15 +338,43 @@ public class UserAuthApplicationService {
             throw new BusinessException("用户不存在");
         }
 
-        boolean changed = false;
         BirthCalendarEnum.validateCode(dto.getBirthCalendar());
-        if (dto.getNickname() != null) {
-            String nickname = dto.getNickname().trim();
-            if (!nickname.isEmpty() && !nickname.equals(user.getNickname())) {
-                user.setNickname(nickname);
-                changed = true;
-            }
+        boolean changed = applyNickname(user, dto);
+
+        changed |= applyBirthFields(user, dto);
+
+        changed |= applyGender(user, dto);
+
+        // 邮箱/手机号留空视为不修改（不支持清空：更新语句按非空字段拼装）
+        changed |= applyContactFields(user, dto, userId);
+
+        if (changed) {
+            user.setUpdateTime(LocalDateTime.now());
+            userRepository.update(user);
+            log.info("User profile updated: userId={}", userId);
         }
+    }
+
+    /**
+     * 昵称仅在去空白后非空且与现值不同时才变更，返回是否改动。
+     */
+    private boolean applyNickname(User user, ProfileUpdateDTO dto) {
+        if (dto.getNickname() == null) {
+            return false;
+        }
+        String nickname = dto.getNickname().trim();
+        if (nickname.isEmpty() || nickname.equals(user.getNickname())) {
+            return false;
+        }
+        user.setNickname(nickname);
+        return true;
+    }
+
+    /**
+     * 出生日期及其派生的农历、录入历法一并落值，返回是否改动。
+     */
+    private boolean applyBirthFields(User user, ProfileUpdateDTO dto) {
+        boolean changed = false;
         if (dto.getBirthDate() != null) {
             String birthDate = dto.getBirthDate().trim();
             if (birthDate.isEmpty()) {
@@ -368,14 +394,25 @@ public class UserAuthApplicationService {
             user.setBirthCalendar(dto.getBirthCalendar());
             changed = true;
         }
-        if (dto.getGender() != null) {
-            if (!Objects.equals(dto.getGender(), user.getGender())) {
-                user.setGender(dto.getGender());
-                changed = true;
-            }
-        }
+        return changed;
+    }
 
-        // 邮箱/手机号留空视为不修改（不支持清空：更新语句按非空字段拼装）
+    /**
+     * 性别仅在传入且与现值不同时变更，返回是否改动。
+     */
+    private boolean applyGender(User user, ProfileUpdateDTO dto) {
+        if (dto.getGender() == null || Objects.equals(dto.getGender(), user.getGender())) {
+            return false;
+        }
+        user.setGender(dto.getGender());
+        return true;
+    }
+
+    /**
+     * 邮箱与手机号各自独立判重后落值（含唯一性校验），返回是否改动。
+     */
+    private boolean applyContactFields(User user, ProfileUpdateDTO dto, Long userId) {
+        boolean changed = false;
         String email = normalizeEmail(dto.getEmail());
         if (email != null && !email.equals(user.getEmail())) {
             assertContactUnique(user.getUsername(), email, user.getPhone(), userId);
@@ -388,12 +425,7 @@ public class UserAuthApplicationService {
             user.setPhone(phone);
             changed = true;
         }
-
-        if (changed) {
-            user.setUpdateTime(LocalDateTime.now());
-            userRepository.update(user);
-            logger.info("User profile updated: userId={}", userId);
-        }
+        return changed;
     }
 
     /**
@@ -426,7 +458,7 @@ public class UserAuthApplicationService {
         assertContactUnique(user.getUsername(), user.getEmail(), user.getPhone(), null);
         userRepository.save(user);
 
-        logger.info("User account created: id={} username={} nickname={}",
+        log.info("User account created: id={} username={} nickname={}",
                 user.getId(), user.getUsername(), user.getNickname());
         return user;
     }

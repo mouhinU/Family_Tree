@@ -5,8 +5,7 @@ import com.mouhin.family.tree.common.enums.RelationTypeEnum;
 import com.mouhin.family.tree.common.exception.BusinessException;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.entity.FamilyRelation;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
@@ -19,10 +18,9 @@ import java.util.*;
  * @author Family-Tree
  * @date 2026-08-25
  */
+@Slf4j
 @Service
 public class FamilyNodeDomainService {
-
-    private static final Logger logger = LoggerFactory.getLogger(FamilyNodeDomainService.class);
 
     /**
      * 计算新节点的世代层级
@@ -82,28 +80,8 @@ public class FamilyNodeDomainService {
         for (FamilyNode node : allNodes) {
             nodeIndex.put(node.getId(), node);
         }
-
-        // 构建亲子邻接表
-        Map<Long, List<Long>> childrenMap = new HashMap<>();
-        for (FamilyRelation rel : allRelations) {
-            if (Objects.equals(rel.getRelationType(),
-                    RelationTypeEnum.PARENT_CHILD.getCode())) {
-                childrenMap.computeIfAbsent(rel.getFromNodeId(),
-                        k -> new ArrayList<>()).add(rel.getToNodeId());
-            }
-        }
-
-        // 构建配偶邻接表（双向）
-        Map<Long, List<Long>> spouseMap = new HashMap<>();
-        for (FamilyRelation rel : allRelations) {
-            if (Objects.equals(rel.getRelationType(),
-                    RelationTypeEnum.SPOUSE.getCode())) {
-                spouseMap.computeIfAbsent(rel.getFromNodeId(),
-                        k -> new ArrayList<>()).add(rel.getToNodeId());
-                spouseMap.computeIfAbsent(rel.getToNodeId(),
-                        k -> new ArrayList<>()).add(rel.getFromNodeId());
-            }
-        }
+        Map<Long, List<Long>> childrenMap = buildChildAdjacency(allRelations);
+        Map<Long, List<Long>> spouseMap = buildSpouseAdjacency(allRelations);
 
         // BFS 遍历
         Set<Long> visited = new HashSet<>();
@@ -112,50 +90,83 @@ public class FamilyNodeDomainService {
         visited.add(startNodeId);
 
         List<FamilyNode> updatedNodes = new ArrayList<>();
-
         while (!queue.isEmpty()) {
             long[] current = queue.poll();
             long currentId = current[0];
             int currentGen = (int) current[1];
 
-            List<Long> childIds = childrenMap.getOrDefault(currentId,
-                    List.of());
-            for (Long childId : childIds) {
+            for (Long childId : childrenMap.getOrDefault(currentId, List.of())) {
                 if (visited.contains(childId)) {
                     continue;
                 }
                 visited.add(childId);
                 int childGen = currentGen + 1;
                 if (childGen > FamilyTreeConsts.MAX_GENERATION_DEPTH) {
-                    throw new BusinessException(
-                            "世代层级不能超过"
-                                    + FamilyTreeConsts.MAX_GENERATION_DEPTH + "世");
+                    throw new BusinessException("世代层级不能超过"
+                            + FamilyTreeConsts.MAX_GENERATION_DEPTH + "世");
                 }
-                FamilyNode childNode = nodeIndex.get(childId);
-                if (childNode != null) {
-                    childNode.setGeneration(childGen);
-                    updatedNodes.add(childNode);
-                }
-
-                // 同步配偶世代
-                List<Long> spouseIds = spouseMap.getOrDefault(childId,
-                        List.of());
-                for (Long spouseId : spouseIds) {
-                    FamilyNode spouseNode = nodeIndex.get(spouseId);
-                    if (spouseNode != null) {
-                        spouseNode.setGeneration(childGen);
-                        updatedNodes.add(spouseNode);
-                    }
-                }
-
+                applyDescendantGeneration(childId, childGen, nodeIndex, spouseMap, updatedNodes);
                 queue.offer(new long[]{childId, childGen});
             }
         }
 
-        logger.info("Synced descendant generations from node={} gen={} ({} nodes updated)",
+        log.info("Synced descendant generations from node={} gen={} ({} nodes updated)",
                 startNodeId, newGeneration, updatedNodes.size());
 
         return updatedNodes;
+    }
+
+    /**
+     * 构建亲子邻接表（父 → 子）。
+     */
+    private Map<Long, List<Long>> buildChildAdjacency(List<FamilyRelation> allRelations) {
+        Map<Long, List<Long>> childrenMap = new HashMap<>();
+        for (FamilyRelation rel : allRelations) {
+            if (Objects.equals(rel.getRelationType(), RelationTypeEnum.PARENT_CHILD.getCode())) {
+                childrenMap.computeIfAbsent(rel.getFromNodeId(), k -> new ArrayList<>())
+                        .add(rel.getToNodeId());
+            }
+        }
+        return childrenMap;
+    }
+
+    /**
+     * 构建配偶邻接表（双向）。
+     */
+    private Map<Long, List<Long>> buildSpouseAdjacency(List<FamilyRelation> allRelations) {
+        Map<Long, List<Long>> spouseMap = new HashMap<>();
+        for (FamilyRelation rel : allRelations) {
+            if (Objects.equals(rel.getRelationType(), RelationTypeEnum.SPOUSE.getCode())) {
+                spouseMap.computeIfAbsent(rel.getFromNodeId(), k -> new ArrayList<>())
+                        .add(rel.getToNodeId());
+                spouseMap.computeIfAbsent(rel.getToNodeId(), k -> new ArrayList<>())
+                        .add(rel.getFromNodeId());
+            }
+        }
+        return spouseMap;
+    }
+
+    /**
+     * 回写后代节点世代，并把其后代配偶对齐到同一世代（配偶一并计入返回列表）。
+     */
+    private void applyDescendantGeneration(Long childId, int childGen,
+                                           Map<Long, FamilyNode> nodeIndex,
+                                           Map<Long, List<Long>> spouseMap,
+                                           List<FamilyNode> updatedNodes) {
+        FamilyNode childNode = nodeIndex.get(childId);
+        if (childNode != null) {
+            childNode.setGeneration(childGen);
+            updatedNodes.add(childNode);
+        }
+
+        // 同步配偶世代
+        for (Long spouseId : spouseMap.getOrDefault(childId, List.of())) {
+            FamilyNode spouseNode = nodeIndex.get(spouseId);
+            if (spouseNode != null) {
+                spouseNode.setGeneration(childGen);
+                updatedNodes.add(spouseNode);
+            }
+        }
     }
 
     /**

@@ -4,12 +4,11 @@ import com.mouhin.family.tree.application.service.FamilyNodeVisibilityApplicatio
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.exception.BusinessException;
 import jakarta.servlet.http.HttpSession;
+import lombok.extern.slf4j.Slf4j;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.core.DefaultParameterNameDiscoverer;
 import org.springframework.core.ParameterNameDiscoverer;
 import org.springframework.expression.Expression;
@@ -35,11 +34,10 @@ import java.util.Collection;
  * @author Family-Tree
  * @date 2026-11-12
  */
+@Slf4j
 @Aspect
 @Component
 public class EndpointAccessAspect {
-
-    private static final Logger logger = LoggerFactory.getLogger(EndpointAccessAspect.class);
 
     /**
      * 未加入 / 未创建家族时的统一提示，与控制器基类保持一致
@@ -132,7 +130,7 @@ public class EndpointAccessAspect {
         if (attributes instanceof ServletRequestAttributes servletAttributes) {
             return servletAttributes.getRequest().getSession(false);
         }
-        logger.debug("No servlet request bound to current thread while enforcing endpoint access");
+        log.debug("No servlet request bound to current thread while enforcing endpoint access");
         return null;
     }
 

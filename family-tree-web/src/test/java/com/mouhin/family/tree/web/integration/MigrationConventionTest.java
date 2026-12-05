@@ -1,0 +1,214 @@
+package com.mouhin.family.tree.web.integration;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * 迁移脚本约定回归（AGENTS.md C1「新建表必备六字段」与 §三「双方言成对提交」）。
+ * <p>
+ * 这两条约定此前只有分册文字与评审兜底，本仓库未配置任何静态检查（AGENTS.md G2）。本类把它们转为
+ * {@code ./mvnw verify} 硬拦截：
+ * <ul>
+ *   <li>h2 与 mysql 两侧脚本名逐一对应、版本号不重复；</li>
+ *   <li>版本号 <b>大于</b> {@value #SIX_FIELD_BASELINE_VERSION} 的每个 {@code CREATE TABLE} 必须声明六个审计列。</li>
+ * </ul>
+ * V47 及以前的建表脚本属 ADR-006 冻结的存量表（{@code create_time} / {@code update_time} 为同义过渡字段），不在射程内。
+ * {@link #auditColumnDetectorFlagsBaselineEraScript()} 以真实的 V43 脚本反证检测器自身有效，
+ * 不让「下一个新表」成为该逻辑的第一次也是唯一一次执行。
+ *
+ * @author Family-Tree
+ * @date 2026-12-05
+ */
+class MigrationConventionTest {
+
+    /** 六字段基线生效边界：V47（含）之前为存量冻结，V48 起新建表必须齐备六字段。 */
+    private static final int SIX_FIELD_BASELINE_VERSION = 47;
+
+    /** 基线取证（2026-12-05，台账 G16）：双方言各 47 支脚本、各 34 条建表语句，作为下界防止扫描空转。 */
+    private static final int MIN_CREATE_TABLE_BLOCKS_PER_DIALECT = 34;
+
+    /** 六个必备审计列（AGENTS.md C1）。 */
+    private static final List<String> REQUIRED_AUDIT_COLUMNS =
+            List.of("id", "gmt_create", "gmt_modified", "creator", "modifier", "is_deleted");
+
+    /** V43（{@code menu} / {@code role_menu}）为基线期最后一次建表，只含 {@code id} 一个必备列。 */
+    private static final int BASELINE_ERA_VERSION = 43;
+    private static final int BASELINE_ERA_TABLE_COUNT = 2;
+    private static final List<String> BASELINE_ERA_MISSING_COLUMNS =
+            List.of("gmt_create", "gmt_modified", "creator", "modifier", "is_deleted");
+
+    private static final String DIALECT_H2 = "h2";
+    private static final String DIALECT_MYSQL = "mysql";
+
+    /** 迁移文件名口径：{@code V{n}__{描述}.sql}。 */
+    private static final Pattern VERSION_PATTERN = Pattern.compile("^V(\\d+)__[^/\\\\]+\\.sql$");
+
+    /** 建表起始行：{@code CREATE TABLE [IF NOT EXISTS] 名称 (}，括号后余文计入列定义。 */
+    private static final Pattern CREATE_TABLE_START = Pattern.compile(
+            "(?i)^\\s*create\\s+table\\s+(?:if\\s+not\\s+exists\\s+)?[`\"]?(?<name>[a-z0-9_]+)[`\"]?\\s*\\((?<tail>.*)$");
+
+    /** 列定义行首的标识符（反引号可选）。 */
+    private static final Pattern LEADING_IDENTIFIER = Pattern.compile("^\\s*[`\"]?([a-z0-9_]+)");
+
+    private final PathMatchingResourcePatternResolver resourceResolver = new PathMatchingResourcePatternResolver();
+
+    @Test
+    void bothDialectsCarryIdenticalMigrationScripts() throws IOException {
+        Set<String> h2Scripts = scriptNames(DIALECT_H2);
+        Set<String> mysqlScripts = scriptNames(DIALECT_MYSQL);
+
+        assertTrue(h2Scripts.size() >= SIX_FIELD_BASELINE_VERSION && mysqlScripts.size() >= SIX_FIELD_BASELINE_VERSION,
+                "两侧脚本数低于 V47 基线，说明 classpath 资源定位失效");
+        assertEquals(difference(h2Scripts, mysqlScripts), Set.of(),
+                "仅存在于 h2 侧的迁移脚本（mysql 侧缺同版本会在校验或运行期缺表）");
+        assertEquals(difference(mysqlScripts, h2Scripts), Set.of(),
+                "仅存在于 mysql 侧的迁移脚本（h2 侧缺同版本会让本地与 CI 的库结构落后）");
+        assertNoDuplicateVersion(h2Scripts);
+        assertNoDuplicateVersion(mysqlScripts);
+
+        assertEquals(createTables(DIALECT_H2).size(), createTables(DIALECT_MYSQL).size(),
+                "双方言建表语句数量必须一致");
+        assertTrue(createTables(DIALECT_MYSQL).size() >= MIN_CREATE_TABLE_BLOCKS_PER_DIALECT,
+                "扫描到的建表语句少于取证值，说明解析或资源定位失效，本类断言将退化为空转");
+    }
+
+    @Test
+    void tablesCreatedAfterBaselineDeclareAllSixAuditColumns() throws IOException {
+        for (String dialect : List.of(DIALECT_H2, DIALECT_MYSQL)) {
+            for (CreateTable table : createTables(dialect)) {
+                if (table.version() <= SIX_FIELD_BASELINE_VERSION) {
+                    continue;
+                }
+                assertEquals(List.of(), missingAuditColumns(table),
+                        dialect + " 侧 V" + table.version() + " 的表 " + table.name() + " 缺 C1 必备审计列");
+            }
+        }
+    }
+
+    @Test
+    void auditColumnDetectorFlagsBaselineEraScript() throws IOException {
+        List<CreateTable> legacyTables = new ArrayList<>();
+        for (CreateTable table : createTables(DIALECT_MYSQL)) {
+            if (table.version() == BASELINE_ERA_VERSION) {
+                legacyTables.add(table);
+            }
+        }
+
+        assertEquals(BASELINE_ERA_TABLE_COUNT, legacyTables.size(), "V43 建 menu 与 role_menu 两张表，解析须全部命中");
+        for (CreateTable table : legacyTables) {
+            assertEquals(BASELINE_ERA_MISSING_COLUMNS, missingAuditColumns(table),
+                    "基线期脚本恰缺 5 列：口径变化须先改本断言，不得静默放宽检测");
+        }
+    }
+
+    private Set<String> difference(Set<String> left, Set<String> right) {
+        Set<String> only = new LinkedHashSet<>(left);
+        only.removeAll(right);
+        return only;
+    }
+
+    private void assertNoDuplicateVersion(Set<String> scriptNames) {
+        List<Integer> versions = scriptNames.stream().map(this::extractVersion).sorted().toList();
+        Set<Integer> distinct = new LinkedHashSet<>(versions);
+        assertEquals(distinct.size(), versions.size(), "迁移版本号不得重复：" + versions);
+    }
+
+    private List<CreateTable> createTables(String dialect) throws IOException {
+        List<CreateTable> tables = new ArrayList<>();
+        for (Resource resource : resources(dialect)) {
+            tables.addAll(parseCreateTables(read(resource), extractVersion(resource.getFilename())));
+        }
+        return tables;
+    }
+
+    private List<CreateTable> parseCreateTables(String script, int version) {
+        List<CreateTable> tables = new ArrayList<>();
+        List<String> lines = script.lines().toList();
+        int index = 0;
+        while (index < lines.size()) {
+            Matcher start = CREATE_TABLE_START.matcher(lines.get(index));
+            if (!start.matches()) {
+                index++;
+                continue;
+            }
+            StringBuilder body = new StringBuilder(start.group("tail"));
+            index++;
+            while (index < lines.size() && !isBlockEnd(lines.get(index))) {
+                body.append(System.lineSeparator()).append(lines.get(index));
+                index++;
+            }
+            tables.add(new CreateTable(version, start.group("name"), body.toString()));
+            index++;
+        }
+        return tables;
+    }
+
+    private boolean isBlockEnd(String line) {
+        return line.stripLeading().startsWith(")");
+    }
+
+    private List<String> missingAuditColumns(CreateTable table) {
+        Set<String> declared = new LinkedHashSet<>();
+        for (String line : table.ddl().lines().toList()) {
+            Matcher identifier = LEADING_IDENTIFIER.matcher(line);
+            if (identifier.find()) {
+                declared.add(identifier.group(1).toLowerCase(Locale.ROOT));
+            }
+        }
+        return REQUIRED_AUDIT_COLUMNS.stream().filter(column -> !declared.contains(column)).toList();
+    }
+
+    private Set<String> scriptNames(String dialect) throws IOException {
+        Set<String> names = new LinkedHashSet<>();
+        for (Resource resource : resources(dialect)) {
+            names.add(resource.getFilename());
+        }
+        return names;
+    }
+
+    private Resource[] resources(String dialect) throws IOException {
+        return resourceResolver.getResources("classpath:db/migration/" + dialect + "/*.sql");
+    }
+
+    private String read(Resource resource) {
+        try (InputStream in = resource.getInputStream()) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException("无法读取迁移脚本：" + resource.getDescription(), e);
+        }
+    }
+
+    private int extractVersion(String fileName) {
+        Matcher matcher = VERSION_PATTERN.matcher(fileName);
+        if (!matcher.matches()) {
+            throw new IllegalStateException("迁移文件名不符合 V{n}__desc.sql 口径：" + fileName);
+        }
+        return Integer.parseInt(matcher.group(1));
+    }
+
+    /**
+     * 单条建表语句的解析结果。
+     *
+     * @param version 迁移版本号
+     * @param name    表名
+     * @param ddl     最外层括号之后的列定义文本
+     */
+    private record CreateTable(int version, String name, String ddl) {
+    }
+}

@@ -287,14 +287,26 @@ class PlatformSettingApplicationServiceTest {
     }
 
     @Test
-    void familyScopedDefaultsExcludePlatformOnlyKeys() {
+    void familyScopedDefaultsTranslatePlatformKeysIntoFamilyKeyDomain() {
         when(platformSettingRepository.findAll()).thenReturn(
-                List.of(existing(FamilySettingKeyEnum.MAX_NODE_COUNT.getCode(), "6000")));
+                List.of(existing(FamilySettingKeyEnum.MAX_NODE_COUNT.getCode(), "6000"),
+                        existing(PlatformSettingKeyEnum.REGISTER_ENABLED.getCode(), "false")));
 
-        Map<String, String> familyDefaults = service().familyScopedDefaults();
+        Map<FamilySettingKeyEnum, String> familyDefaults = service().familyScopedDefaults();
 
-        assertEquals("6000", familyDefaults.get(FamilySettingKeyEnum.MAX_NODE_COUNT.getCode()));
-        assertFalse(familyDefaults.containsKey(PlatformSettingKeyEnum.REGISTER_ENABLED.getCode()));
+        assertEquals("6000", familyDefaults.get(FamilySettingKeyEnum.MAX_NODE_COUNT));
+        assertEquals(FamilySettingKeyEnum.listAll().size(), familyDefaults.size());
+    }
+
+    @Test
+    void unregisteredPlatformRowsAreSkippedInsteadOfCrashing() {
+        when(platformSettingRepository.findAll()).thenReturn(List.of(existing("LEGACY_REMOVED_KEY", "true")));
+
+        Map<PlatformSettingKeyEnum, String> effective = service().effectiveSettings();
+
+        assertEquals(PlatformSettingKeyEnum.listAll().size(), effective.size());
+        assertEquals(PlatformSettingKeyEnum.REGISTER_ENABLED.getDefaultValue(),
+                effective.get(PlatformSettingKeyEnum.REGISTER_ENABLED));
     }
 
     private void assertAuditMessage(String expectedDesc) {

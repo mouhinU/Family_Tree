@@ -22,8 +22,7 @@ import com.mouhin.family.tree.domain.event.MemberRemovedEvent;
 import com.mouhin.family.tree.domain.event.MemberRoleChangedEvent;
 import com.mouhin.family.tree.domain.event.OperationPerformedEvent;
 import com.mouhin.family.tree.domain.repository.*;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,10 +43,9 @@ import java.util.stream.Collectors;
  * @author Family-Tree
  * @date 2026-08-25
  */
+@Slf4j
 @Service
 public class FamilyApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(FamilyApplicationService.class);
 
     /**
      * 邀请码字符集（去除易混淆字符 0/1/O/I/L）
@@ -151,7 +149,7 @@ public class FamilyApplicationService {
         // 按填写的个人信息生成家族第一个族谱节点，并把创建者本人绑定到该节点
         createInitialNode(userId, username, ipAddress, family.getId(), dto);
 
-        logger.info("Created family id={} name={} by user={}", family.getId(), familyName, userId);
+        log.info("Created family id={} name={} by user={}", family.getId(), familyName, userId);
         eventPublisher.publishEvent(FamilyCreatedEvent.of(family.getId(), userId, familyName));
         return family.getId();
     }
@@ -182,7 +180,7 @@ public class FamilyApplicationService {
         nodeDTO.setBirthCalendar(dto.getInitialNodeBirthCalendar());
         Long nodeId = familyNodeService.createNode(familyId, userId, username, ipAddress, nodeDTO);
         familyUserNodeService.bindMyNode(familyId, userId, nodeId);
-        logger.info("Created initial node id={} for family={} and bound to user={}", nodeId, familyId, userId);
+        log.info("Created initial node id={} for family={} and bound to user={}", nodeId, familyId, userId);
     }
 
     /**
@@ -236,7 +234,7 @@ public class FamilyApplicationService {
             migrateUserDataToFamily(userId, family.getId());
         }
 
-        logger.info("User={} joined family id={} name={}", userId, family.getId(), family.getName());
+        log.info("User={} joined family id={} name={}", userId, family.getId(), family.getName());
         eventPublisher.publishEvent(MemberJoinedEvent.of(family.getId(), userId, null));
     }
 
@@ -386,7 +384,7 @@ public class FamilyApplicationService {
         }
 
         familyMemberRepository.removeById(targetMember.getId());
-        logger.info("Removed user={} from family={} by operator={}",
+        log.info("Removed user={} from family={} by operator={}",
                 targetUserId, familyId, operatorUserId);
         eventPublisher.publishEvent(MemberRemovedEvent.of(familyId, targetUserId));
     }
@@ -413,7 +411,7 @@ public class FamilyApplicationService {
         family.setUpdateTime(LocalDateTime.now());
         familyRepository.update(family);
 
-        logger.info("Refreshed invite code for family={} by user={}", familyId, operatorUserId);
+        log.info("Refreshed invite code for family={} by user={}", familyId, operatorUserId);
         eventPublisher.publishEvent(OperationPerformedEvent.of(operatorUserId, operatorName,
                 "INVITE_CODE_REFRESH", "刷新家族邀请码", "family", familyId, familyId, ipAddress));
         return newCode;
@@ -461,7 +459,7 @@ public class FamilyApplicationService {
         targetMember.setUpdateTime(LocalDateTime.now());
         familyMemberRepository.update(targetMember);
 
-        logger.info("Set role={} for user={} in family={} by operator={}",
+        log.info("Set role={} for user={} in family={} by operator={}",
                 targetRole.getCode(), targetUserId, familyId, operatorUserId);
         eventPublisher.publishEvent(
                 MemberRoleChangedEvent.of(familyId, targetUserId, targetRole.getCode()));
@@ -482,7 +480,7 @@ public class FamilyApplicationService {
 
         markCurrentFamily(userId, familyId);
 
-        logger.info("User {} switched to family {}", userId, familyId);
+        log.info("User {} switched to family {}", userId, familyId);
     }
 
     /**
@@ -534,7 +532,7 @@ public class FamilyApplicationService {
         family.setUpdateTime(LocalDateTime.now());
         familyRepository.update(family);
 
-        logger.info("Updated family info for family={} by user={}", familyId, operatorUserId);
+        log.info("Updated family info for family={} by user={}", familyId, operatorUserId);
         eventPublisher.publishEvent(OperationPerformedEvent.of(operatorUserId, operator.getUsername(),
                 "FAMILY_INFO_UPDATE", "更新家族信息(堂号/籍贯)", "family", familyId, familyId,
                 operator.getIpAddress()));
@@ -563,7 +561,7 @@ public class FamilyApplicationService {
         family.setUpdateTime(LocalDateTime.now());
         familyRepository.update(family);
 
-        logger.info("Updated generation layout for family={} cols={} rows={} by user={}",
+        log.info("Updated generation layout for family={} cols={} rows={} by user={}",
                 familyId, cols, rows, operatorUserId);
         eventPublisher.publishEvent(OperationPerformedEvent.of(operatorUserId, operator.getUsername(),
                 "GENERATION_LAYOUT", "保存辈分管理行列布局", "generation", null, familyId,
@@ -619,7 +617,7 @@ public class FamilyApplicationService {
             if (familyRepository.findByInviteCode(code) == null) {
                 return code;
             }
-            logger.warn("Invite code collision detected, retrying ({}/{})",
+            log.warn("Invite code collision detected, retrying ({}/{})",
                     i + 1, INVITE_CODE_MAX_RETRIES);
         }
         throw new BusinessException("邀请码生成失败，请稍后重试");

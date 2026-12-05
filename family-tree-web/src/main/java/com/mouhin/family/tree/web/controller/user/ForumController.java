@@ -13,8 +13,7 @@ import com.mouhin.family.tree.common.dto.UploadResultVO;
 import com.mouhin.family.tree.common.result.Result;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -26,11 +25,10 @@ import java.io.IOException;
  * @author Family-Tree
  * @date 2026-08-30
  */
+@Slf4j
 @RestController
 @RequestMapping("/api/forum")
 public class ForumController extends BaseController {
-
-    private static final Logger logger = LoggerFactory.getLogger(ForumController.class);
 
     private final ForumApplicationService forumApplicationService;
     private final PhotoStorage photoStorage;
@@ -47,9 +45,10 @@ public class ForumController extends BaseController {
      * @param size 每页大小（默认 20）
      */
     @GetMapping
-    public Result<PageResult<ForumTopicVO>> listTopics(@RequestParam(defaultValue = "1") int page,
-                                                       @RequestParam(defaultValue = "20") int size,
-                                                       HttpSession session) {
+    public Result<PageResult<ForumTopicVO>> listTopics(
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE) int page,
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE_SIZE) int size,
+            HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
         return Result.success(forumApplicationService.listTopics(familyId, userId, page, size));
@@ -126,11 +125,11 @@ public class ForumController extends BaseController {
             // 与相册共用类型、大小及像素校验，落盘路径严格限制在当前家族目录
             String fileName = photoStorage.store(familyId, userId, file);
             String url = photoStorage.urlOf(familyId, fileName);
-            logger.info("用户 {} 上传论坛配图: {}", userId, url);
+            log.info("用户 {} 上传论坛配图: {}", userId, url);
 
             return Result.success(new UploadResultVO(url, fileName));
         } catch (IOException e) {
-            logger.error("Failed to upload forum image for user={}: {}", userId, e.getMessage(), e);
+            log.error("Failed to upload forum image for user={}: {}", userId, e.getMessage(), e);
             return Result.fail(500, "上传失败");
         }
     }

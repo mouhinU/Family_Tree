@@ -13,7 +13,6 @@ import com.mouhin.family.tree.infrastructure.persistence.mapper.PlatformInspecti
 import org.junit.jupiter.api.BeforeEach;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -21,6 +20,7 @@ import org.springframework.web.context.WebApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestConstructor;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -52,26 +52,37 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @ActiveProfiles("h2")
 @Transactional
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class MenuMigrationAndPersistenceTest {
 
     private static final int MENU_COUNT = 22;
     private static final int GRANT_COUNT = 64;
 
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
-    @Autowired
-    private MenuRepository menuRepository;
-    @Autowired
-    private RoleRepository roleRepository;
-    @Autowired
-    private RoleMenuRepository roleMenuRepository;
-    @Autowired
-    private PlatformInspectionMapper inspectionMapper;
-    @Autowired
-    private SqlSessionTemplate sqlSessionTemplate;
-    @Autowired
-    private WebApplicationContext applicationContext;
+    private final JdbcTemplate jdbcTemplate;
+    private final MenuRepository menuRepository;
+    private final RoleRepository roleRepository;
+    private final RoleMenuRepository roleMenuRepository;
+    private final PlatformInspectionMapper inspectionMapper;
+    private final SqlSessionTemplate sqlSessionTemplate;
+    private final WebApplicationContext applicationContext;
     private MockMvc mockMvc;
+
+    MenuMigrationAndPersistenceTest(
+            JdbcTemplate jdbcTemplate,
+            MenuRepository menuRepository,
+            RoleRepository roleRepository,
+            RoleMenuRepository roleMenuRepository,
+            PlatformInspectionMapper inspectionMapper,
+            SqlSessionTemplate sqlSessionTemplate,
+            WebApplicationContext applicationContext) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.menuRepository = menuRepository;
+        this.roleRepository = roleRepository;
+        this.roleMenuRepository = roleMenuRepository;
+        this.inspectionMapper = inspectionMapper;
+        this.sqlSessionTemplate = sqlSessionTemplate;
+        this.applicationContext = applicationContext;
+    }
 
     @BeforeEach
     void setUpMockMvc() {

@@ -5,13 +5,13 @@ import com.mouhin.family.tree.domain.entity.FamilyRelation;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
 import com.mouhin.family.tree.domain.repository.FamilyRelationRepository;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestConstructor;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Connection;
@@ -37,17 +37,24 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 })
 @ActiveProfiles("h2")
 @Transactional
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class OptimisticLockPersistenceTest {
 
     private static final Long FAMILY_ID = 9000L;
     private static final Long USER_ID = 9001L;
 
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
-    @Autowired
-    private FamilyNodeRepository familyNodeRepository;
-    @Autowired
-    private FamilyRelationRepository familyRelationRepository;
+    private final JdbcTemplate jdbcTemplate;
+    private final FamilyNodeRepository familyNodeRepository;
+    private final FamilyRelationRepository familyRelationRepository;
+
+    OptimisticLockPersistenceTest(
+            JdbcTemplate jdbcTemplate,
+            FamilyNodeRepository familyNodeRepository,
+            FamilyRelationRepository familyRelationRepository) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.familyNodeRepository = familyNodeRepository;
+        this.familyRelationRepository = familyRelationRepository;
+    }
 
     @Test
     void nodeUpdateIncrementsVersionAndRejectsStaleCopy() {

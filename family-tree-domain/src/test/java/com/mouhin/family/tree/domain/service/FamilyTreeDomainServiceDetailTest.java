@@ -1,8 +1,8 @@
 package com.mouhin.family.tree.domain.service;
 
-import com.mouhin.family.tree.common.dto.NodeDetailVO;
 import com.mouhin.family.tree.common.enums.RelationTypeEnum;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
+import com.mouhin.family.tree.domain.entity.FamilyNodeDetail;
 import com.mouhin.family.tree.domain.entity.FamilyRelation;
 import org.junit.jupiter.api.Test;
 
@@ -81,7 +81,7 @@ class FamilyTreeDomainServiceDetailTest {
         self.setSpouseOriginFamily("王氏家族");
         self.setVersion(7);
 
-        NodeDetailVO detail = service.buildNodeDetail(self, List.of(self), List.of());
+        FamilyNodeDetail detail = service.buildNodeDetail(self, List.of(self), List.of());
 
         assertEquals(1L, detail.getId());
         assertEquals(7, detail.getVersion());
@@ -107,11 +107,11 @@ class FamilyTreeDomainServiceDetailTest {
         marriage.setVersion(8);
         marriage.setMarriageDate(LocalDate.of(2000, 1, 1));
 
-        NodeDetailVO detail = service.buildNodeDetail(
+        FamilyNodeDetail detail = service.buildNodeDetail(
                 husband, List.of(husband, wife), List.of(marriage));
 
         assertEquals(1, detail.getSpouses().size());
-        NodeDetailVO.SpouseRelation row = detail.getSpouses().get(0);
+        FamilyNodeDetail.SpouseRelation row = detail.getSpouses().get(0);
         assertEquals(2L, row.getNodeId());
         assertEquals("李妻", row.getName());
         assertEquals(10L, row.getRelationId());
@@ -129,7 +129,7 @@ class FamilyTreeDomainServiceDetailTest {
         FamilyRelation marriage = spouse(10L, 1L, 2L);
         marriage.setWidowed(true);
 
-        NodeDetailVO detail = service.buildNodeDetail(
+        FamilyNodeDetail detail = service.buildNodeDetail(
                 husband, List.of(husband, wife), List.of(marriage));
 
         assertEquals(1, detail.getSpouses().size());
@@ -145,12 +145,12 @@ class FamilyTreeDomainServiceDetailTest {
         marriage.setDivorced(true);
         marriage.setDivorceDate(LocalDate.of(2005, 6, 6));
 
-        NodeDetailVO detail = service.buildNodeDetail(
+        FamilyNodeDetail detail = service.buildNodeDetail(
                 husband, List.of(husband, wife), List.of(marriage));
 
         assertTrue(detail.getSpouses().isEmpty());
         assertEquals(1, detail.getFormerSpouses().size());
-        NodeDetailVO.SpouseRelation row = detail.getFormerSpouses().get(0);
+        FamilyNodeDetail.SpouseRelation row = detail.getFormerSpouses().get(0);
         assertTrue(Boolean.TRUE.equals(row.getDivorced()));
         assertEquals("2005-06-06", row.getDivorceDate());
     }
@@ -173,11 +173,11 @@ class FamilyTreeDomainServiceDetailTest {
         relations.add(parentChild(22L, 200L, 1L));
         relations.add(parentChild(23L, 100L, 2L));
 
-        NodeDetailVO detail = service.buildNodeDetail(self, nodes, relations);
+        FamilyNodeDetail detail = service.buildNodeDetail(self, nodes, relations);
 
         assertEquals(1, detail.getBloodSpouses().size());
         assertTrue(detail.getSpouses().isEmpty());
-        NodeDetailVO.SpouseRelation row = detail.getBloodSpouses().get(0);
+        FamilyNodeDetail.SpouseRelation row = detail.getBloodSpouses().get(0);
         assertEquals(2L, row.getNodeId());
         assertEquals("亲表兄妹", row.getBloodRelationLabel());
     }
@@ -194,7 +194,7 @@ class FamilyTreeDomainServiceDetailTest {
         relations.add(spouse(10L, 1L, 2L));
         relations.add(parentChild(11L, 100L, 2L));
 
-        NodeDetailVO detail = service.buildNodeDetail(husband, nodes, relations);
+        FamilyNodeDetail detail = service.buildNodeDetail(husband, nodes, relations);
 
         assertTrue(detail.getBloodSpouses().isEmpty());
         assertEquals(1, detail.getSpouses().size());
@@ -213,7 +213,7 @@ class FamilyTreeDomainServiceDetailTest {
         relations.add(spouse(10L, 1L, 2L));
         relations.add(parentChild(11L, 100L, 2L));
 
-        NodeDetailVO detail = service.buildNodeDetail(wife, nodes, relations);
+        FamilyNodeDetail detail = service.buildNodeDetail(wife, nodes, relations);
 
         assertTrue(detail.getBloodSpouses().isEmpty());
         assertEquals(1, detail.getSpouses().size());
@@ -234,7 +234,7 @@ class FamilyTreeDomainServiceDetailTest {
         relations.add(parentChild(11L, 200L, 1L));
         relations.add(parentChild(12L, 100L, 2L));
 
-        NodeDetailVO detail = service.buildNodeDetail(self, nodes, relations);
+        FamilyNodeDetail detail = service.buildNodeDetail(self, nodes, relations);
 
         assertEquals(1, detail.getBloodSpouses().size());
         assertEquals("血亲", detail.getBloodSpouses().get(0).getBloodRelationLabel());
@@ -245,7 +245,7 @@ class FamilyTreeDomainServiceDetailTest {
         FamilyNode husband = node(1L, "蒙夫", 1);
         FamilyRelation ghost = spouse(10L, 1L, 999L);
 
-        NodeDetailVO detail = service.buildNodeDetail(
+        FamilyNodeDetail detail = service.buildNodeDetail(
                 husband, List.of(husband), List.of(ghost));
 
         assertTrue(detail.getSpouses().isEmpty());

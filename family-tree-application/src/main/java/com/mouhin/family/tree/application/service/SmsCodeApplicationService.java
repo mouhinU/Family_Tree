@@ -8,8 +8,7 @@ import com.mouhin.family.tree.common.util.DesensitizeUtils;
 import com.mouhin.family.tree.domain.entity.User;
 import com.mouhin.family.tree.domain.gateway.SmsGateway;
 import com.mouhin.family.tree.domain.repository.UserRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
@@ -32,10 +31,9 @@ import java.util.List;
  * @author Family-Tree
  * @date 2026-11-22
  */
+@Slf4j
 @Service
 public class SmsCodeApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(SmsCodeApplicationService.class);
 
     /**
      * Redis Key 前缀：验证码本体（sms:code:{场景}:{手机号}）
@@ -204,11 +202,11 @@ public class SmsCodeApplicationService {
             smsGateway.sendVerificationCode(phone, code);
         } catch (RuntimeException e) {
             rollbackQuota(phoneDayKey, ipDayKey, intervalKey, scene, phone);
-            logger.error("SMS send failed, quota rolled back: scene={}, phone={}, err={}",
+            log.error("SMS send failed, quota rolled back: scene={}, phone={}, err={}",
                     scene, DesensitizeUtils.maskPhone(phone), e.getMessage());
             throw e;
         }
-        logger.info("SMS code dispatched: scene={}, phone={}", scene, DesensitizeUtils.maskPhone(phone));
+        log.info("SMS code dispatched: scene={}, phone={}", scene, DesensitizeUtils.maskPhone(phone));
     }
 
     /**

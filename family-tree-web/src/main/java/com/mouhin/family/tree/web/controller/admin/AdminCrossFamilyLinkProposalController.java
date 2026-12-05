@@ -42,8 +42,8 @@ public class AdminCrossFamilyLinkProposalController extends BaseController {
     @RequireSystemAdmin
     public Result<PageResult<CrossFamilyLinkProposalVO>> listProposals(
             @RequestParam(required = false) String status,
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE) int page,
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE_SIZE) int size) {
         return Result.success(proposalService.listAdminProposals(status, page, size));
     }
 

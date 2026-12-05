@@ -9,8 +9,7 @@ import com.mouhin.family.tree.domain.entity.EventSignup;
 import com.mouhin.family.tree.domain.entity.FamilyEvent;
 import com.mouhin.family.tree.domain.event.OperationPerformedEvent;
 import com.mouhin.family.tree.domain.repository.FamilyEventRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,10 +29,9 @@ import java.util.stream.Collectors;
  * @author Family-Tree
  * @date 2026-08-30
  */
+@Slf4j
 @Service
 public class FamilyEventApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(FamilyEventApplicationService.class);
 
     /**
      * 活动时间格式（兼容 datetime-local 控件的 T 分隔符）
@@ -78,7 +76,7 @@ public class FamilyEventApplicationService {
         event.setUpdateTime(LocalDateTime.now());
         event.validateForCreate();
         familyEventRepository.save(event);
-        logger.info("用户 {} 在家族 {} 发起活动: id={}", userId, familyId, event.getId());
+        log.info("用户 {} 在家族 {} 发起活动: id={}", userId, familyId, event.getId());
         eventPublisher.publishEvent(OperationPerformedEvent.of(userId, username, "EVENT_CREATE",
                 "发起家族活动: " + event.getTitle(), "event", event.getId(), familyId, null));
 
@@ -148,7 +146,7 @@ public class FamilyEventApplicationService {
         signup.setCreateTime(LocalDateTime.now());
         signup.validateForCreate();
         familyEventRepository.saveSignup(signup);
-        logger.info("用户 {} 报名活动 {}: signupId={}, attendeeCount={}",
+        log.info("用户 {} 报名活动 {}: signupId={}, attendeeCount={}",
                 userId, eventId, signup.getId(), signup.getAttendeeCount());
         return toSignupVO(signup);
     }
@@ -168,7 +166,7 @@ public class FamilyEventApplicationService {
             throw new BusinessException("您未报名该活动");
         }
         familyEventRepository.removeSignupById(signup.getId());
-        logger.info("用户 {} 取消活动 {} 的报名", userId, eventId);
+        log.info("用户 {} 取消活动 {} 的报名", userId, eventId);
     }
 
     /**
@@ -188,7 +186,7 @@ public class FamilyEventApplicationService {
         event.setStatus(open ? EventStatusEnum.OPEN.getCode() : EventStatusEnum.CLOSED.getCode());
         event.setUpdateTime(LocalDateTime.now());
         familyEventRepository.update(event);
-        logger.info("用户 {} 更新活动 {} 状态为: {}", userId, eventId, event.getStatus());
+        log.info("用户 {} 更新活动 {} 状态为: {}", userId, eventId, event.getStatus());
     }
 
     /**
@@ -206,7 +204,7 @@ public class FamilyEventApplicationService {
         }
         familyEventRepository.removeSignupsByEventId(eventId);
         familyEventRepository.removeById(eventId);
-        logger.info("用户 {} 删除活动: id={}", userId, eventId);
+        log.info("用户 {} 删除活动: id={}", userId, eventId);
         eventPublisher.publishEvent(OperationPerformedEvent.of(userId, event.getUsername(), "EVENT_DELETE",
                 "删除家族活动: " + event.getTitle(), "event", eventId, familyId, null));
 

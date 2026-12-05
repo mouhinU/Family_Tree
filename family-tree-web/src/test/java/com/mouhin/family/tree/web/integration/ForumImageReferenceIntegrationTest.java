@@ -2,10 +2,10 @@ package com.mouhin.family.tree.web.integration;
 
 import com.mouhin.family.tree.domain.repository.ForumRepository;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestConstructor;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -24,17 +24,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 })
 @ActiveProfiles("h2")
 @Transactional
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class ForumImageReferenceIntegrationTest {
 
     private static final long FAMILY_ID = 9100L;
     private static final long OTHER_FAMILY_ID = 9101L;
     private static final String IMAGE_URL = "/api/photo/9100/1_forum.jpg";
 
-    @Autowired
-    private ForumRepository forumRepository;
+    private final ForumRepository forumRepository;
+    private final JdbcTemplate jdbcTemplate;
 
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
+    ForumImageReferenceIntegrationTest(
+            ForumRepository forumRepository,
+            JdbcTemplate jdbcTemplate) {
+        this.forumRepository = forumRepository;
+        this.jdbcTemplate = jdbcTemplate;
+    }
 
     @Test
     void matchesTopicReferenceInCurrentFamily() {

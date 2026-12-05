@@ -24,8 +24,7 @@ import com.mouhin.family.tree.domain.event.NodeUpdatedEvent;
 import com.mouhin.family.tree.domain.service.FamilyNodeDomainService;
 import com.mouhin.family.tree.domain.service.RelationValidationDomainService;
 import com.mouhin.family.tree.domain.service.VersionControlDomainService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,10 +42,9 @@ import java.util.stream.Collectors;
  * @author Family-Tree
  * @date 2026-08-25
  */
+@Slf4j
 @Service
 public class FamilyNodeApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(FamilyNodeApplicationService.class);
 
     private final FamilyNodeRepository familyNodeRepository;
     private final FamilyRelationRepository familyRelationRepository;
@@ -105,6 +103,43 @@ public class FamilyNodeApplicationService {
                            NodeCreateDTO dto) {
         // 非管理员节点操作收口已上移至控制器端点 @RequireNodeAccess（以本次挂靠锚点裁决可见性）；
         // 此处仅保留家族归属校验（checkNodeBelongsToFamily），新节点建成后因血缘自动纳入操作者可见集合。
+        validateCreateName(dto);
+        settingService.assertNodeQuotaAvailable(familyId);
+
+        FamilyNode node = newNode(familyId, userId, dto);
+        resolveGeneration(familyId, dto, node);
+        applyBirthOrder(familyId, dto, node);
+
+        familyNodeRepository.save(node);
+        log.info("Created family node id={} name={} for family={} by user={}",
+                node.getId(), node.getName(), familyId, userId);
+
+        linkCreatedNode(familyId, userId, dto, node);
+
+        // 树结构已变更：未维护辈分的家族按树深度从根逐级重算世代，纠正锚点存量错误值
+        generationRepairService.repairIfUnmanaged(familyId);
+
+        // 树结构已变更，失效该家族的族谱树缓存（事务提交后生效）
+        eventPublisher.publishEvent(NodeCreatedEvent.of(familyId, node.getId(), node.getName(),
+                userId, username, ipAddress));
+        eventPublisher.publishEvent(FamilyTreeUpdatedEvent.of(familyId));
+
+        // 记录版本历史
+        versionControlDomainService.recordNodeCreate(node, userId, username, ipAddress);
+
+        // 记录时间线事件
+        timelineApplicationService.recordBirthEvent(familyId, node.getId(), node.getName(),
+                node.getBirthDate(), true);
+        timelineApplicationService.recordDeathEvent(familyId, node.getId(), node.getName(),
+                node.getDeathDate(), true);
+
+        return node.getId();
+    }
+
+    /**
+     * 校验创建请求的姓名必填与长度上限。
+     */
+    private void validateCreateName(NodeCreateDTO dto) {
         if (dto.getName() == null || dto.getName().isBlank()) {
             throw new BusinessException("节点名称不能为空");
         }
@@ -112,8 +147,12 @@ public class FamilyNodeApplicationService {
             throw new BusinessException("节点名称不能超过"
                     + FamilyTreeConsts.MAX_NAME_LENGTH + "个字符");
         }
-        settingService.assertNodeQuotaAvailable(familyId);
+    }
 
+    /**
+     * 由创建请求装配领域节点（含实体校验、颜色/农历/传统族谱字段回填）。
+     */
+    private FamilyNode newNode(Long familyId, Long userId, NodeCreateDTO dto) {
         FamilyNode node = new FamilyNode();
         node.setUserId(userId);
         node.setFamilyId(familyId);
@@ -155,7 +194,13 @@ public class FamilyNodeApplicationService {
         node.setSpouseOriginFamily(dto.getSpouseOriginFamily());
         node.setCreateTime(LocalDateTime.now());
         node.setUpdateTime(LocalDateTime.now());
+        return node;
+    }
 
+    /**
+     * 按挂靠锚点（父 / 子 / 配偶）计算新节点世代，并校验不超过最大层级。
+     */
+    private void resolveGeneration(Long familyId, NodeCreateDTO dto, FamilyNode node) {
         // 计算世代层级
         if (dto.getParentNodeId() != null) {
             FamilyNode parent = checkNodeBelongsToFamily(familyId, dto.getParentNodeId());
@@ -175,8 +220,12 @@ public class FamilyNodeApplicationService {
             throw new BusinessException("世代层级不能超过"
                     + FamilyTreeConsts.MAX_GENERATION_DEPTH + "世");
         }
+    }
 
-        // 同胞排次：优先使用传入值；新增子节点且未传时自动追加为末位
+    /**
+     * 同胞排次：优先使用传入值；新增子节点且未传时自动追加为末位。
+     */
+    private void applyBirthOrder(Long familyId, NodeCreateDTO dto, FamilyNode node) {
         if (dto.getBirthOrder() != null) {
             if (dto.getBirthOrder() < 1) {
                 throw new BusinessException("排次不能小于1");
@@ -185,22 +234,16 @@ public class FamilyNodeApplicationService {
         } else if (dto.getParentNodeId() != null) {
             node.setBirthOrder(countChildren(familyId, dto.getParentNodeId()) + 1);
         }
+    }
 
-        familyNodeRepository.save(node);
-        logger.info("Created family node id={} name={} for family={} by user={}",
-                node.getId(), node.getName(), familyId, userId);
-
+    /**
+     * 建立新节点与挂靠锚点之间的关系边（亲子 / 夫妻 / 新增父节点三种方向）。
+     */
+    private void linkCreatedNode(Long familyId, Long userId, NodeCreateDTO dto, FamilyNode node) {
         // 建立亲子关系
         if (dto.getParentNodeId() != null) {
-            FamilyRelation relation = new FamilyRelation();
-            relation.setUserId(userId);
-            relation.setFamilyId(familyId);
-            relation.setFromNodeId(dto.getParentNodeId());
-            relation.setToNodeId(node.getId());
-            relation.setRelationType(RelationTypeEnum.PARENT_CHILD.getCode());
-            relation.setCreateTime(LocalDateTime.now());
-            relation.setUpdateTime(LocalDateTime.now());
-            familyRelationRepository.save(relation);
+            saveLinkRelation(familyId, userId, dto.getParentNodeId(), node.getId(),
+                    RelationTypeEnum.PARENT_CHILD.getCode());
         }
 
         // 建立夫妻关系（需先校验：禁止自身、重复、直系血亲、同胞）
@@ -211,48 +254,31 @@ public class FamilyNodeApplicationService {
             relationValidationDomainService.validateSpouseRelation(
                     familyId, dto.getSpouseNodeId(), node.getId(),
                     existingRelations, allRelations);
-            FamilyRelation relation = new FamilyRelation();
-            relation.setUserId(userId);
-            relation.setFamilyId(familyId);
-            relation.setFromNodeId(dto.getSpouseNodeId());
-            relation.setToNodeId(node.getId());
-            relation.setRelationType(RelationTypeEnum.SPOUSE.getCode());
-            relation.setCreateTime(LocalDateTime.now());
-            relation.setUpdateTime(LocalDateTime.now());
-            familyRelationRepository.save(relation);
+            saveLinkRelation(familyId, userId, dto.getSpouseNodeId(), node.getId(),
+                    RelationTypeEnum.SPOUSE.getCode());
         }
 
         // 新增父节点：当前节点为父，childNodeId 为子
         if (dto.getChildNodeId() != null) {
-            FamilyRelation relation = new FamilyRelation();
-            relation.setUserId(userId);
-            relation.setFamilyId(familyId);
-            relation.setFromNodeId(node.getId());
-            relation.setToNodeId(dto.getChildNodeId());
-            relation.setRelationType(RelationTypeEnum.PARENT_CHILD.getCode());
-            relation.setCreateTime(LocalDateTime.now());
-            relation.setUpdateTime(LocalDateTime.now());
-            familyRelationRepository.save(relation);
+            saveLinkRelation(familyId, userId, node.getId(), dto.getChildNodeId(),
+                    RelationTypeEnum.PARENT_CHILD.getCode());
         }
+    }
 
-        // 树结构已变更：未维护辈分的家族按树深度从根逐级重算世代，纠正锚点存量错误值
-        generationRepairService.repairIfUnmanaged(familyId);
-
-        // 树结构已变更，失效该家族的族谱树缓存（事务提交后生效）
-        eventPublisher.publishEvent(NodeCreatedEvent.of(familyId, node.getId(), node.getName(),
-                userId, username, ipAddress));
-        eventPublisher.publishEvent(FamilyTreeUpdatedEvent.of(familyId));
-
-        // 记录版本历史
-        versionControlDomainService.recordNodeCreate(node, userId, username, ipAddress);
-
-        // 记录时间线事件
-        timelineApplicationService.recordBirthEvent(familyId, node.getId(), node.getName(),
-                node.getBirthDate(), true);
-        timelineApplicationService.recordDeathEvent(familyId, node.getId(), node.getName(),
-                node.getDeathDate(), true);
-
-        return node.getId();
+    /**
+     * 装配并保存一条关系边（创建节点时的挂靠边统一走该入口）。
+     */
+    private void saveLinkRelation(Long familyId, Long userId, Long fromNodeId, Long toNodeId,
+                                  Integer relationType) {
+        FamilyRelation relation = new FamilyRelation();
+        relation.setUserId(userId);
+        relation.setFamilyId(familyId);
+        relation.setFromNodeId(fromNodeId);
+        relation.setToNodeId(toNodeId);
+        relation.setRelationType(relationType);
+        relation.setCreateTime(LocalDateTime.now());
+        relation.setUpdateTime(LocalDateTime.now());
+        familyRelationRepository.save(relation);
     }
 
     /**
@@ -277,6 +303,49 @@ public class FamilyNodeApplicationService {
         // 保存修改前的快照用于版本记录
         FamilyNode beforeNode = existing.copy();
 
+        applyProfileFields(familyId, existing, dto);
+        applyTraditionalFields(existing, dto);
+        applyDateFields(existing, dto);
+
+        existing.setUpdateTime(LocalDateTime.now());
+        if (familyNodeRepository.update(existing) == 0) {
+            throw new ConflictException(FamilyTreeConsts.OPTIMISTIC_LOCK_CONFLICT_MESSAGE);
+        }
+
+        // 生卒日期顺序校验（取更新后的有效值）
+        LocalDate effectiveBirth = existing.getBirthDate();
+        LocalDate effectiveDeath = existing.getDeathDate();
+        if (effectiveBirth != null && effectiveDeath != null
+                && effectiveDeath.isBefore(effectiveBirth)) {
+            throw new BusinessException("去世日期不能早于出生日期");
+        }
+
+        eventPublisher.publishEvent(FamilyTreeUpdatedEvent.of(familyId));
+        eventPublisher.publishEvent(NodeUpdatedEvent.of(familyId, existing.getId(),
+                existing.getName(), userId, username, ipAddress));
+
+        // 记录版本历史
+        versionControlDomainService.recordNodeUpdate(beforeNode, existing, userId, username, ipAddress);
+
+        // 姓名变更时同步绑定该节点的用户昵称，保持账号与族谱一致
+        if (!Objects.equals(beforeNode.getName(), existing.getName())) {
+            familyUserNodeApplicationService.syncNicknameFromNode(
+                    familyId, existing.getId(), existing.getName());
+        }
+
+        // 记录时间线事件（修改）
+        timelineApplicationService.recordBirthEvent(familyId, existing.getId(), existing.getName(),
+                existing.getBirthDate(), false);
+        timelineApplicationService.recordDeathEvent(familyId, existing.getId(), existing.getName(),
+                existing.getDeathDate(), false);
+        return toDTO(existing);
+    }
+
+    /**
+     * 回填可编辑的档案字段（姓名 / 性别 / 颜色 / 排次 / 世代 / 头像 / 备注），逐项校验取值范围。
+     * 世代变更需级联同步后代，故该字段带家族上下文。
+     */
+    private void applyProfileFields(Long familyId, FamilyNode existing, FamilyNodeDTO dto) {
         if (dto.getName() != null && !dto.getName().isBlank()) {
             if (dto.getName().trim().length() > FamilyTreeConsts.MAX_NAME_LENGTH) {
                 throw new BusinessException("节点名称不能超过" + FamilyTreeConsts.MAX_NAME_LENGTH + "个字符");
@@ -316,9 +385,15 @@ public class FamilyNodeApplicationService {
             }
             existing.setRemark(dto.getRemark());
         }
+    }
 
+    /**
+     * 回填传统族谱字段（字 / 字号 / 讳 / 墓地 / 外嫁记录），仅在传入非 null 时更新。
+     */
+    private void applyTraditionalFields(FamilyNode existing, FamilyNodeDTO dto) {
         // 传统族谱字段更新
-        // 农历出生现由阳历推导（见下方日期块）；仅当本次未提交阳历出生日期时，才允许直接更新手填农历，兼容历史自由文本
+        // 农历出生现由阳历推导（见 applyDateFields）；仅当本次未提交阳历出生日期时，
+        // 才允许直接更新手填农历，兼容历史自由文本
         if (dto.getBirthDate() == null && dto.getLunarBirthDate() != null) {
             existing.setLunarBirthDate(dto.getLunarBirthDate());
         }
@@ -343,7 +418,12 @@ public class FamilyNodeApplicationService {
         if (dto.getSpouseOriginFamily() != null) {
             existing.setSpouseOriginFamily(dto.getSpouseOriginFamily());
         }
+    }
 
+    /**
+     * 处理生卒日期：空串表示显式清除；提交阳历出生日期时农历一律重算。
+     */
+    private void applyDateFields(FamilyNode existing, FamilyNodeDTO dto) {
         // 日期字段需支持显式清除（传空字符串表示清空）
         if (dto.getBirthDate() != null) {
             LocalDate newBirth = dto.getBirthDate().isBlank() ? null : parseDate(dto.getBirthDate());
@@ -362,39 +442,6 @@ public class FamilyNodeApplicationService {
             existing.setDeathDate(
                     dto.getDeathDate().isBlank() ? null : parseDate(dto.getDeathDate()));
         }
-
-        existing.setUpdateTime(LocalDateTime.now());
-        if (familyNodeRepository.update(existing) == 0) {
-            throw new ConflictException(FamilyTreeConsts.OPTIMISTIC_LOCK_CONFLICT_MESSAGE);
-        }
-
-        // 生卒日期顺序校验（取更新后的有效值）
-        LocalDate effectiveBirth = existing.getBirthDate();
-        LocalDate effectiveDeath = existing.getDeathDate();
-        if (effectiveBirth != null && effectiveDeath != null
-                && effectiveDeath.isBefore(effectiveBirth)) {
-            throw new BusinessException("去世日期不能早于出生日期");
-        }
-
-        eventPublisher.publishEvent(FamilyTreeUpdatedEvent.of(familyId));
-        eventPublisher.publishEvent(NodeUpdatedEvent.of(familyId, existing.getId(),
-                existing.getName(), userId, username, ipAddress));
-
-        // 记录版本历史
-        versionControlDomainService.recordNodeUpdate(beforeNode, existing, userId, username, ipAddress);
-
-        // 姓名变更时同步绑定该节点的用户昵称，保持账号与族谱一致
-        if (!Objects.equals(beforeNode.getName(), existing.getName())) {
-            familyUserNodeApplicationService.syncNicknameFromNode(
-                    familyId, existing.getId(), existing.getName());
-        }
-
-        // 记录时间线事件（修改）
-        timelineApplicationService.recordBirthEvent(familyId, existing.getId(), existing.getName(),
-                existing.getBirthDate(), false);
-        timelineApplicationService.recordDeathEvent(familyId, existing.getId(), existing.getName(),
-                existing.getDeathDate(), false);
-        return toDTO(existing);
     }
 
     /**
@@ -420,7 +467,7 @@ public class FamilyNodeApplicationService {
         // 跨族链接与族内关系同收口点级联清理（两端任一方向指向该节点的链一并删除）
         crossFamilyLinkRepository.removeByNodeId(nodeId);
         familyNodeRepository.removeById(nodeId);
-        logger.info("Deleted family node id={} for family={}", nodeId, familyId);
+        log.info("Deleted family node id={} for family={}", nodeId, familyId);
 
         // 结构变化可能使子树上提为新根：未维护辈分的家族重算世代（孤儿子树无父辈边，保留原世代作锚点）
         generationRepairService.repairIfUnmanaged(familyId);
@@ -520,7 +567,7 @@ public class FamilyNodeApplicationService {
         }
 
         familyNodeRepository.updateColorLabel(familyId, nodeIds, colorLabel);
-        logger.info("Updated colorLabel={} for {} nodes for family={}",
+        log.info("Updated colorLabel={} for {} nodes for family={}",
                 colorLabel, nodeIds.size(), familyId);
 
         eventPublisher.publishEvent(FamilyTreeUpdatedEvent.of(familyId));
@@ -561,7 +608,7 @@ public class FamilyNodeApplicationService {
                 throw new ConflictException(FamilyTreeConsts.OPTIMISTIC_LOCK_CONFLICT_MESSAGE);
             }
         }
-        logger.info("Synced descendant generations from node={} gen={} for family={} ({} nodes updated)",
+        log.info("Synced descendant generations from node={} gen={} for family={} ({} nodes updated)",
                 nodeId, generation, familyId, updatedNodes.size());
 
         eventPublisher.publishEvent(FamilyTreeUpdatedEvent.of(familyId));
@@ -586,7 +633,7 @@ public class FamilyNodeApplicationService {
             }
         }
         if (!spouseRelations.isEmpty()) {
-            logger.info("Synced generation={} to {} spouse(s) of node={} for family={}",
+            log.info("Synced generation={} to {} spouse(s) of node={} for family={}",
                     generation, spouseRelations.size(), nodeId, familyId);
         }
     }

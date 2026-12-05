@@ -4,8 +4,7 @@ import com.mouhin.family.tree.common.dto.BirthdayReminderVO;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
 import com.mouhin.family.tree.domain.service.BirthdayReminderDomainService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -17,10 +16,9 @@ import java.util.Set;
  * @author Family-Tree
  * @date 2026-08-30
  */
+@Slf4j
 @Service
 public class BirthdayReminderApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(BirthdayReminderApplicationService.class);
 
     private final FamilyNodeRepository familyNodeRepository;
     private final BirthdayReminderDomainService birthdayReminderDomainService;
@@ -50,7 +48,7 @@ public class BirthdayReminderApplicationService {
         List<BirthdayReminderDomainService.BirthdayInfo> infos =
                 birthdayReminderDomainService.calculateUpcoming(nodes, days);
 
-        logger.debug("家族 {} 未来 {} 天内生日成员数: {}", familyId, days, infos.size());
+        log.debug("家族 {} 未来 {} 天内生日成员数: {}", familyId, days, infos.size());
         return infos.stream().map(this::toVO).toList();
     }
 

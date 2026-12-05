@@ -15,16 +15,27 @@ alternative: >-
   由 D7 转换链与代码生成检查清单 #22 约束；② 转换器不得散落到 domain / app / web，
   新增转换器仍集中在同一包，可用
   ls family-tree-infrastructure/src/main/java/com/mouhin/family/tree/infrastructure/converter | wc -l
-  机判计数是否只在预期位置增长；③ 转换器为无状态纯函数，已由仓储层单测覆盖字段映射。
+  机判计数是否只在预期位置增长；③ 字段映射由 ConverterRoundTripTest 参数化回归锁定：
+  33 组 toDomain / toDO 成对形态（34 个类除 FamilyCount / UserCount / Inspection 三个投影或聚合形态，
+  其中 CrossFamilyLinkProposalConverter 含 3 组）按类型灌入互不相同的非空值，断言 332 个字段映射
+  双向原样穿过，漏加映射即 verify 失败。
+  （2026-12-05 修正：本项原写"已由仓储层单测覆盖字段映射"，经 JaCoCo CSV 复测为
+  34 个类中 27 个零行覆盖、7 个部分覆盖，该表述失实，已按实测改写；命中数 34 未变，不触发重新签字。）
+  （2026-12-05 落地实测：该回归 67 例全绿，332 个字段映射**无漏映射**——本例外的风险为潜在而非既成；
+  该类使 family-tree-infrastructure 由 397/2445 = 0.1624 升至 1154/2445 = 0.4720，
+  本包 34 个类由 27 个零行覆盖变为 32 个有行覆盖（余 FamilyCount / UserCount 两个投影 → Map 形态不在射程）。）
 risk: >-
   最坏情况：新增字段时漏改映射，出现"库里存了、领域对象读到 null"的静默数据丢失。
-  影响范围为单表单方向；可检测性中等——依赖 DO ⇄ Entity 往返断言，缺字段不会编译报错。
+  影响范围为单表单方向。可检测性自 2026-12-05 起为高——漏映射直接让 ConverterRoundTripTest 失败；
+  残余盲区是该字段仅存在于单侧（无同名或登记别名）时的值改写，仍需评审按列清单核对。
 rollback: >-
   引入 MapStruct 属依赖变更，须走 AGENTS.md Part F 提案（新增依赖 + processor 配置 + 版本变量）。
   落地路径：先按新代码试点迁移 1 个转换器并通过全量单测，再按包批量替换，
   替换完成后把本记录 status 改为 revoked 并在同一提交内删除对应 Javadoc 例外说明。
 created: 2026-12-02
 expiry: 2027-06-30
-reviewer: "莫道 / 审批人 / 2026-12-04"   # 三条 EX 经规范负责人于 2026-12-04 统一签字批准
+reviewer: "莫道 / 审批人 / 2026-12-04"   # 三条 EX 经规范负责人于 2026-12-04 统一签字批准（EX-002 / EX-003 已于 2026-12-05 因命中归零转 revoked）
+                                         # 2026-12-05 修正本记录 alternative ③ 的失实覆盖表述与 risk 可检测性；
+                                         # scope 命中数仍为 34，未扩大批准范围，按 AGENTS.md G1「计数下降不触发重新签字」保持 approved
 status: approved
 review_issue: ""

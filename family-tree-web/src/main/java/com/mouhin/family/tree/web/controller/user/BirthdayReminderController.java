@@ -2,6 +2,7 @@ package com.mouhin.family.tree.web.controller.user;
 
 import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.application.service.BirthdayReminderApplicationService;
+import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.BirthdayReminderVO;
 import com.mouhin.family.tree.common.result.Result;
 import jakarta.servlet.http.HttpSession;
@@ -34,8 +35,9 @@ public class BirthdayReminderController extends BaseController {
      * @param days 提前天数（默认30天）
      */
     @GetMapping
-    public Result<List<BirthdayReminderVO>> upcoming(@RequestParam(defaultValue = "30") int days,
-                                                     HttpSession session) {
+    public Result<List<BirthdayReminderVO>> upcoming(
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_REMINDER_DAYS) int days,
+            HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
         return Result.success(birthdayReminderApplicationService.getUpcoming(familyId, userId, days));

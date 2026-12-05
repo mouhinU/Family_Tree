@@ -18,11 +18,58 @@
   `gmt_modified`、`creator`、`modifier`、`is_deleted`。**该基线在本仓库尚无实例**：47 个迁移脚本里 `gmt_create` / `creator` /
   `is_deleted` 命中 0，最近一次建表 V43（`menu` / `role_menu`）仍用 `create_time` / `update_time`。它是"下一张新表"的约束，
   不是"已合规"的声明。
+- **该约束自 2026-12-05 起是硬门禁，不再只靠评审**：[MigrationConventionTest](../family-tree-web/src/test/java/com/mouhin/family/tree/web/integration/MigrationConventionTest.java)
+  （随 `./mvnw verify` 执行）扫 `classpath:db/migration/{h2,mysql}/*.sql`，对**版本号 > 47** 的每个 `CREATE TABLE` 断言六列齐备，
+  并断言双方言脚本名集合互为等集、版本号不重复。基线号以常量 `SIX_FIELD_BASELINE_VERSION = 47` 冻结，V47 及以前的存量表
+  按下一条口径继续豁免。**新增迁移时无需改该测试**；只有"下一个新表"会被拦。
+- **六字段模板**（照抄即可过门禁，两侧同版本号两份都要写）：
+
+  ```sql
+  -- migration/mysql/V{n}__add_xxx.sql
+  CREATE TABLE IF NOT EXISTS family_xxx (
+      id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+      -- 业务列 ...
+      gmt_create   DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '插入时间',
+      gmt_modified DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最后更新时间',
+      creator      VARCHAR(64)      DEFAULT NULL COMMENT '创建人账号 ID（sys_user 账号）',
+      modifier     VARCHAR(64)      DEFAULT NULL COMMENT '最后修改人账号 ID',
+      is_deleted   TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '1 已删除 0 未删除',
+      PRIMARY KEY (id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='...';
+  ```
+
+  ```sql
+  -- migration/h2/V{n}__add_xxx.sql（同义，差异见 §三：无 UNSIGNED / 列级 COMMENT / ON UPDATE / 内联 KEY）
+  CREATE TABLE IF NOT EXISTS family_xxx (
+      id           BIGINT AUTO_INCREMENT PRIMARY KEY,
+      gmt_create   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      gmt_modified TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      creator      VARCHAR(64)  DEFAULT NULL,
+      modifier     VARCHAR(64)  DEFAULT NULL,
+      is_deleted   TINYINT      NOT NULL DEFAULT 0
+  );
+  ```
+
+  DO 侧按红线 #7 去 `is` 前缀并显式映射列名（范式同 `TimelineEventDO.newlyAdded` ↔ `is_new`）：
+
+  ```java
+  @TableField("is_deleted")
+  private Integer deleted;
+  ```
+
+  三处不可省略的语义：① `is_deleted` 必须 `NOT NULL DEFAULT 0`——该列名一旦以 DO 字段 `deleted` 出现，
+  MyBatis-Plus 全局 `logic-delete-field: deleted` 即**自动**给该表所有查询追加 `is_deleted = 0`、把 `deleteById` 改成
+  `UPDATE`（无需 `@TableLogic`），若历史行是 `NULL` 会被整体过滤成"查不到"；② H2 侧无 `ON UPDATE`，`gmt_modified`
+  与 `modifier` 必须由 app 层在更新时写入（AGENTS.md C4），两侧行为差异属评审项；③ `creator` 插入后不得改写，
+  `modifier` 每次变更刷新。
 - **存量表冻结口径**（需点名授权才能动，禁止夹进功能 PR）：`create_time` / `update_time` 为同义过渡字段，更新时必须刷新；
   操作人审计由 `operation_log` 承担；逻辑删除未启用，删除为物理删除。
-- **惰性配置陷阱**：`application.yml` 已配置 `logic-delete-field: deleted`，当前无 DO 字段叫 `deleted` 所以无行为；
-  新增同名字段会**静默**把该表切成逻辑删除。需要"归档 / 停用"语义时用显式 `status` 枚举（如 `family.status` V34），
-  不要蹭这个配置。详见 [known-version-pitfalls.md](known-version-pitfalls.md) 第 2 节。
+- **惰性配置陷阱**（口径已按 C1 订正，2026-12-05）：`application.yml` 配置的 `logic-delete-field: deleted` 当前无行为，
+  触发点是 **DO 字段名**而非列名。因此——新表按 C1 带 `is_deleted` 且 DO 写 `deleted` 字段，属**预期启用**逻辑删除，
+  不受本条限制；本条禁止的是两种"半套"形态：**给存量表补 `deleted` 列 / 字段**（该表查询语义当场改变，须走 ADR-006
+  的显式提案与点名授权），以及**只加列不加 DO 字段**（列存在而 MyBatis-Plus 不识别，同一张表物理删除与逻辑删除并存）。
+  需要"归档 / 停用"而非"删除"的业务语义时，仍用显式 `status` 枚举（如 `family.status` V34），不要借审计列表达。
+  详见 [known-version-pitfalls.md](known-version-pitfalls.md) 第 2 节。
 
 ## 二、SQL 语句
 
@@ -63,8 +110,9 @@
   2. [AGENTS.md](../AGENTS.md) §0.1 与 [tech-stack.md](tech-stack.md) 的"当前顶版"；
   3. [known-version-pitfalls.md](known-version-pitfalls.md) 第 4 节的计数；
   4. `deploy/ecs/RELEASE-SOP.md` 与 `README.md` 中的迁移版本表述。
-- 迁移落库验证路径（本仓库**没有** `FlywayMigrationSmokeTest`，别在 PR 里声称跑过它）：
-  - 本地快速验证：以 `SPRING_PROFILES_ACTIVE=h2` 启动，H2 侧迁移随启动全量执行；
+- **`MigrationConventionTest` 不是版本断言点**：它只以常量 `SIX_FIELD_BASELINE_VERSION = 47` 划"冻结边界"，不写顶版本号，
+  故新增 V48 及以后的迁移**无需改该测试**；反过来，若有人把边界常量抬到自己的版本号来"让门禁闭嘴"，即为规避红线，评审须拒。
+- 迁移落库验证路径（本仓库**没有** `FlywayMigrationSmokeTest`，别在 PR 里声称跑过它）：  - 本地快速验证：以 `SPRING_PROFILES_ACTIVE=h2` 启动，H2 侧迁移随启动全量执行；
   - CI 硬门禁：`.github/workflows/ci.yml` 的 `mysql-integration` job 在真实 MySQL 8 `services:` 上跑
     `MysqlPersistenceIntegrationTest`，并由 Python 断言 surefire 报告 `tests > 0` 且 failures / errors / skipped 均为 0
     （门控变量 `MYSQL_IT_ENABLED=true`）；
@@ -73,14 +121,16 @@
 
 ---
 
-> 复核命令（2026-12-02 基线）：
+> 复核命令（2026-12-02 基线，2026-12-05 随台账 G16 机制批补末条）：
 >
 > ```bash
 > # 双方言数量与顶版必须一致
 > for d in h2 mysql; do printf "%s %s " "$d" "$(ls family-tree-web/src/main/resources/db/migration/$d | wc -l)"; \
 >   ls family-tree-web/src/main/resources/db/migration/$d | sort -V | tail -1; done
-> # 六字段基线落地进度（现状应全为 0）
+> # 六字段基线落地进度（V47 及以前现状全为 0，属 ADR-006 冻结；V48 起新表必须齐备，由测试拦截）
 > grep -rn -e 'gmt_create' -e 'creator' -e 'is_deleted' family-tree-web/src/main/resources/db/migration || echo 0
-> # 逻辑删除惰性配置未被触发
+> # 逻辑删除惰性配置未被存量表触发（新表按 C1 启用是预期，存量表出现即须评审）
 > grep -rn --include='*.java' 'private .*deleted' family-tree-*/src/main; grep -rn '@TableLogic' family-tree-*/src/main
+> # 六字段与双方言成对约束的硬门禁（随 ./mvnw verify 执行，单跑命令）
+> ./mvnw -o -B -pl family-tree-web test -Dtest=MigrationConventionTest -Dsurefire.failIfNoSpecifiedTests=false
 > ```

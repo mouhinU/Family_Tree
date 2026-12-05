@@ -10,8 +10,7 @@ import com.mouhin.family.tree.domain.entity.PhotoTag;
 import com.mouhin.family.tree.domain.event.OperationPerformedEvent;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
 import com.mouhin.family.tree.domain.repository.FamilyPhotoRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,10 +27,9 @@ import java.util.stream.Collectors;
  * @author Family-Tree
  * @date 2026-08-30
  */
+@Slf4j
 @Service
 public class PhotoApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(PhotoApplicationService.class);
 
     private final FamilyPhotoRepository familyPhotoRepository;
     private final FamilyNodeRepository familyNodeRepository;
@@ -69,7 +67,7 @@ public class PhotoApplicationService {
         photo.setUpdateTime(LocalDateTime.now());
         photo.validateForCreate();
         familyPhotoRepository.save(photo);
-        logger.info("用户 {} 在家族 {} 上传照片: id={}", userId, familyId, photo.getId());
+        log.info("用户 {} 在家族 {} 上传照片: id={}", userId, familyId, photo.getId());
         eventPublisher.publishEvent(OperationPerformedEvent.of(userId, username, "PHOTO_UPLOAD",
                 "上传家族照片: " + photo.getTitle(), "photo", photo.getId(), familyId, null));
         return toPhotoVO(photo, userId);
@@ -142,7 +140,7 @@ public class PhotoApplicationService {
         PhotoVO removed = toPhotoVO(photo, userId);
         familyPhotoRepository.removeTagsByPhotoId(photoId);
         familyPhotoRepository.removeById(photoId);
-        logger.info("用户 {} 删除照片: id={}", userId, photoId);
+        log.info("用户 {} 删除照片: id={}", userId, photoId);
         eventPublisher.publishEvent(OperationPerformedEvent.of(userId, photo.getUsername(), "PHOTO_DELETE",
                 "删除家族照片: " + photo.getTitle(), "photo", photoId, photo.getFamilyId(), null));
         return removed;
@@ -181,7 +179,7 @@ public class PhotoApplicationService {
         tag.setNodeName(node.getName());
         tag.setCreateTime(LocalDateTime.now());
         familyPhotoRepository.saveTag(tag);
-        logger.info("用户 {} 为照片 {} 标记人物: nodeId={}", userId, photoId, node.getId());
+        log.info("用户 {} 为照片 {} 标记人物: nodeId={}", userId, photoId, node.getId());
         return toTagVO(tag);
     }
 
@@ -206,7 +204,7 @@ public class PhotoApplicationService {
             throw new BusinessException("标记不存在");
         }
         familyPhotoRepository.removeTagById(tagId);
-        logger.info("用户 {} 移除照片 {} 的人物标记: tagId={}", userId, photoId, tagId);
+        log.info("用户 {} 移除照片 {} 的人物标记: tagId={}", userId, photoId, tagId);
     }
 
     private PhotoVO toPhotoVO(FamilyPhoto photo, Long currentUserId) {

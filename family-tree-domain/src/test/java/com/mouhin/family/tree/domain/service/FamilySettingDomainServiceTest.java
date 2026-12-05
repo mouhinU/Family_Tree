@@ -29,39 +29,39 @@ class FamilySettingDomainServiceTest {
 
     @Test
     void mergeFillsMissingKeysWithDefaults() {
-        Map<String, String> effective = service.mergeWithDefaults(null, null);
+        Map<FamilySettingKeyEnum, String> effective = service.mergeWithDefaults(null, null);
 
         assertEquals(FamilySettingKeyEnum.MAX_NODE_COUNT.getDefaultValue(),
-                effective.get(FamilySettingKeyEnum.MAX_NODE_COUNT.getCode()));
+                effective.get(FamilySettingKeyEnum.MAX_NODE_COUNT));
     }
 
     @Test
     void mergeIgnoresBlankOverride() {
-        Map<String, String> overrides = new HashMap<>(2);
-        overrides.put(FamilySettingKeyEnum.AI_FEATURE_ENABLED.getCode(), "  ");
+        Map<FamilySettingKeyEnum, String> overrides = new HashMap<>(2);
+        overrides.put(FamilySettingKeyEnum.AI_FEATURE_ENABLED, "  ");
 
-        Map<String, String> effective = service.mergeWithDefaults(overrides, null);
+        Map<FamilySettingKeyEnum, String> effective = service.mergeWithDefaults(overrides, null);
 
         assertTrue(service.isEnabled(effective, FamilySettingKeyEnum.AI_FEATURE_ENABLED));
     }
 
     @Test
     void mergeAppliesOverride() {
-        Map<String, String> overrides = new HashMap<>(2);
-        overrides.put(FamilySettingKeyEnum.DATA_EXPORT_ENABLED.getCode(), "false");
+        Map<FamilySettingKeyEnum, String> overrides = new HashMap<>(2);
+        overrides.put(FamilySettingKeyEnum.DATA_EXPORT_ENABLED, "false");
 
-        Map<String, String> effective = service.mergeWithDefaults(overrides, null);
+        Map<FamilySettingKeyEnum, String> effective = service.mergeWithDefaults(overrides, null);
 
         assertFalse(service.isEnabled(effective, FamilySettingKeyEnum.DATA_EXPORT_ENABLED));
     }
 
     @Test
     void mergeTakesPlatformLayerWhenFamilyNotOverridden() {
-        Map<String, String> platformDefaults = new HashMap<>(2);
-        platformDefaults.put(FamilySettingKeyEnum.MAX_NODE_COUNT.getCode(), "3000");
-        platformDefaults.put(FamilySettingKeyEnum.DATA_EXPORT_ENABLED.getCode(), "false");
+        Map<FamilySettingKeyEnum, String> platformDefaults = new HashMap<>(4);
+        platformDefaults.put(FamilySettingKeyEnum.MAX_NODE_COUNT, "3000");
+        platformDefaults.put(FamilySettingKeyEnum.DATA_EXPORT_ENABLED, "false");
 
-        Map<String, String> effective = service.mergeWithDefaults(null, platformDefaults);
+        Map<FamilySettingKeyEnum, String> effective = service.mergeWithDefaults(null, platformDefaults);
 
         assertFalse(service.isEnabled(effective, FamilySettingKeyEnum.DATA_EXPORT_ENABLED));
         assertEquals(3000, service.getInt(effective, FamilySettingKeyEnum.MAX_NODE_COUNT));
@@ -69,14 +69,30 @@ class FamilySettingDomainServiceTest {
 
     @Test
     void familyOverrideBeatsPlatformLayer() {
-        Map<String, String> platformDefaults = new HashMap<>(2);
-        platformDefaults.put(FamilySettingKeyEnum.MAX_NODE_COUNT.getCode(), "3000");
-        Map<String, String> overrides = new HashMap<>(2);
-        overrides.put(FamilySettingKeyEnum.MAX_NODE_COUNT.getCode(), "800");
+        Map<FamilySettingKeyEnum, String> platformDefaults = new HashMap<>(2);
+        platformDefaults.put(FamilySettingKeyEnum.MAX_NODE_COUNT, "3000");
+        Map<FamilySettingKeyEnum, String> overrides = new HashMap<>(2);
+        overrides.put(FamilySettingKeyEnum.MAX_NODE_COUNT, "800");
 
-        Map<String, String> effective = service.mergeWithDefaults(overrides, platformDefaults);
+        Map<FamilySettingKeyEnum, String> effective = service.mergeWithDefaults(overrides, platformDefaults);
 
         assertEquals(800, service.getInt(effective, FamilySettingKeyEnum.MAX_NODE_COUNT));
+    }
+
+    @Test
+    void mergeNeverLetsFamilyLowerThePlatformAgreementFloor() {
+        Map<FamilySettingKeyEnum, String> platformDefaults =
+                Map.of(FamilySettingKeyEnum.CROSS_FAMILY_LINK_MIN_AGREEMENTS, "5");
+
+        Map<FamilySettingKeyEnum, String> lowered = service.mergeWithDefaults(
+                Map.of(FamilySettingKeyEnum.CROSS_FAMILY_LINK_MIN_AGREEMENTS, "2"), platformDefaults);
+        Map<FamilySettingKeyEnum, String> inherited = service.mergeWithDefaults(null, platformDefaults);
+        Map<FamilySettingKeyEnum, String> raised = service.mergeWithDefaults(
+                Map.of(FamilySettingKeyEnum.CROSS_FAMILY_LINK_MIN_AGREEMENTS, "9"), platformDefaults);
+
+        assertEquals(5, service.getInt(lowered, FamilySettingKeyEnum.CROSS_FAMILY_LINK_MIN_AGREEMENTS));
+        assertEquals(5, service.getInt(inherited, FamilySettingKeyEnum.CROSS_FAMILY_LINK_MIN_AGREEMENTS));
+        assertEquals(9, service.getInt(raised, FamilySettingKeyEnum.CROSS_FAMILY_LINK_MIN_AGREEMENTS));
     }
 
     @Test
@@ -88,8 +104,8 @@ class FamilySettingDomainServiceTest {
 
     @Test
     void getIntFallsBackToDefaultOnMalformedValue() {
-        Map<String, String> effective = new HashMap<>(2);
-        effective.put(FamilySettingKeyEnum.MAX_NODE_COUNT.getCode(), "not-a-number");
+        Map<FamilySettingKeyEnum, String> effective = new HashMap<>(2);
+        effective.put(FamilySettingKeyEnum.MAX_NODE_COUNT, "not-a-number");
 
         assertEquals(Integer.parseInt(FamilySettingKeyEnum.MAX_NODE_COUNT.getDefaultValue()),
                 service.getInt(effective, FamilySettingKeyEnum.MAX_NODE_COUNT));
@@ -99,8 +115,8 @@ class FamilySettingDomainServiceTest {
 
     @Test
     void getIntParsesOverride() {
-        Map<String, String> effective = new HashMap<>(2);
-        effective.put(FamilySettingKeyEnum.MAX_NODE_COUNT.getCode(), " 8888 ");
+        Map<FamilySettingKeyEnum, String> effective = new HashMap<>(2);
+        effective.put(FamilySettingKeyEnum.MAX_NODE_COUNT, " 8888 ");
 
         assertEquals(8888, service.getInt(effective, FamilySettingKeyEnum.MAX_NODE_COUNT));
     }
@@ -185,7 +201,7 @@ class FamilySettingDomainServiceTest {
     @Test
     void isDefaultValueUsesPlatformValueInsteadOfCodeDefault() {
         FamilySetting setting = onlySetting(FamilySettingKeyEnum.MAX_NODE_COUNT.getCode(), "30000");
-        Map<String, String> platformDefaults = Map.of(FamilySettingKeyEnum.MAX_NODE_COUNT.getCode(), "30000");
+        Map<FamilySettingKeyEnum, String> platformDefaults = Map.of(FamilySettingKeyEnum.MAX_NODE_COUNT, "30000");
 
         assertTrue(service.isDefaultValue(setting, platformDefaults));
         assertFalse(service.isDefaultValue(onlySetting(FamilySettingKeyEnum.MAX_NODE_COUNT.getCode(), "5000"),
@@ -195,7 +211,7 @@ class FamilySettingDomainServiceTest {
     @Test
     void isDefaultValueFallsBackToCodeDefaultOnBlankPlatformValue() {
         FamilySetting setting = onlySetting(FamilySettingKeyEnum.MAX_NODE_COUNT.getCode(), "5000");
-        Map<String, String> platformDefaults = Map.of(FamilySettingKeyEnum.MAX_NODE_COUNT.getCode(), "  ");
+        Map<FamilySettingKeyEnum, String> platformDefaults = Map.of(FamilySettingKeyEnum.MAX_NODE_COUNT, "  ");
 
         assertTrue(service.isDefaultValue(setting, platformDefaults));
     }

@@ -7,8 +7,7 @@ import com.mouhin.family.tree.domain.entity.FamilyUserNode;
 import com.mouhin.family.tree.domain.repository.FamilyMemberRepository;
 import com.mouhin.family.tree.domain.repository.FamilyRelationRepository;
 import com.mouhin.family.tree.domain.repository.FamilyUserNodeRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayDeque;
@@ -34,11 +33,9 @@ import java.util.Set;
  * @author Family-Tree
  * @date 2026-11-11
  */
+@Slf4j
 @Service
 public class FamilyNodeVisibilityApplicationService {
-
-    private static final Logger logger =
-            LoggerFactory.getLogger(FamilyNodeVisibilityApplicationService.class);
 
     /**
      * 越权访问详情时的统一提示
@@ -174,7 +171,7 @@ public class FamilyNodeVisibilityApplicationService {
             return;
         }
         if (nodeId == null || !scope.contains(nodeId)) {
-            logger.debug("Detail access denied: familyId={} userId={} nodeId={}", familyId, userId, nodeId);
+            log.debug("Detail access denied: familyId={} userId={} nodeId={}", familyId, userId, nodeId);
             throw new AccessDeniedException(DENY_MESSAGE);
         }
     }
@@ -196,7 +193,7 @@ public class FamilyNodeVisibilityApplicationService {
             return;
         }
         if (nodeId == null || !scope.contains(nodeId)) {
-            logger.debug("Node operation denied: familyId={} userId={} nodeId={}", familyId, userId, nodeId);
+            log.debug("Node operation denied: familyId={} userId={} nodeId={}", familyId, userId, nodeId);
             throw new AccessDeniedException(OPERATE_DENY_MESSAGE);
         }
     }
@@ -218,7 +215,7 @@ public class FamilyNodeVisibilityApplicationService {
         }
         for (Long nodeId : nodeIds) {
             if (nodeId == null || !scope.contains(nodeId)) {
-                logger.debug("Node operation denied: familyId={} userId={} nodeId={}", familyId, userId, nodeId);
+                log.debug("Node operation denied: familyId={} userId={} nodeId={}", familyId, userId, nodeId);
                 throw new AccessDeniedException(OPERATE_DENY_MESSAGE);
             }
         }
@@ -232,7 +229,7 @@ public class FamilyNodeVisibilityApplicationService {
      */
     public void assertManager(Long familyId, Long userId) {
         if (!isManager(familyId, userId)) {
-            logger.debug("Manager-only operation denied: familyId={} userId={}", familyId, userId);
+            log.debug("Manager-only operation denied: familyId={} userId={}", familyId, userId);
             throw new AccessDeniedException(MANAGER_ONLY_MESSAGE);
         }
     }

@@ -3,6 +3,7 @@ package com.mouhin.family.tree.web.controller.user;
 import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.application.service.FamilyApplicationService;
 import com.mouhin.family.tree.application.service.OperationLogApplicationService;
+import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.FamilyDTO;
 import com.mouhin.family.tree.common.dto.OperationLogDTO;
 import com.mouhin.family.tree.common.dto.PageResult;
@@ -24,6 +25,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/operation-log")
 public class OperationLogController extends BaseController {
 
+    /** 单页上限，防止请求原文直接决定 LIMIT 规模 */
+    private static final int MAX_PAGE_SIZE = 100;
+
     private final OperationLogApplicationService operationLogService;
     private final FamilyApplicationService familyService;
 
@@ -37,14 +41,14 @@ public class OperationLogController extends BaseController {
      * 分页查询操作日志（族长/管理员可访问）
      *
      * @param operationType 操作类型筛选（可选）
-     * @param page          页码，默认 1
-     * @param size          每页大小，默认 20
+     * @param page          页码，默认 {@value FamilyTreeConsts#DEFAULT_PAGE}
+     * @param size          每页大小，默认 {@value FamilyTreeConsts#DEFAULT_PAGE_SIZE}
      */
     @GetMapping
     public Result<PageResult<OperationLogDTO>> list(
             @RequestParam(required = false) String operationType,
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE) int page,
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE_SIZE) int size,
             HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
@@ -60,11 +64,11 @@ public class OperationLogController extends BaseController {
             return Result.fail(403, "仅管理员可查看操作日志");
         }
 
-        if (page < 1) {
-            page = 1;
+        if (page < FamilyTreeConsts.DEFAULT_PAGE) {
+            page = FamilyTreeConsts.DEFAULT_PAGE;
         }
-        if (size < 1 || size > 100) {
-            size = 20;
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            size = FamilyTreeConsts.DEFAULT_PAGE_SIZE;
         }
 
         PageResult<OperationLogDTO> result = operationLogService.listLogs(familyId, operationType, page, size);

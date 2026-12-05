@@ -1,15 +1,11 @@
 package com.mouhin.family.tree.web.websocket;
 
+import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.json.JsonMapper;
 import com.mouhin.family.tree.domain.event.MemberJoinedEvent;
 import com.mouhin.family.tree.domain.event.NodeCreatedEvent;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
-
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 /**
  * 领域事件 WebSocket 广播器。
@@ -19,10 +15,9 @@ import java.util.Map;
  * @author Family-Tree
  * @date 2026-08-27
  */
+@Slf4j
 @Component
 public class FamilyWebSocketBroadcaster {
-
-    private static final Logger logger = LoggerFactory.getLogger(FamilyWebSocketBroadcaster.class);
 
     private final FamilyWebSocketHandler webSocketHandler;
     private final JsonMapper objectMapper = JsonMapper.builder().build();
@@ -33,23 +28,22 @@ public class FamilyWebSocketBroadcaster {
 
     @EventListener
     public void onNodeCreated(NodeCreatedEvent event) {
-        broadcast(event.familyId(), "NODE_CREATED", Map.of("nodeId", event.nodeId(), "nodeName", event.nodeName(), "userId", event.userId()));
+        broadcast(event.familyId(), WebSocketFrame.TYPE_NODE_CREATED,
+                new WebSocketFrame.NodeCreatedData(event.nodeId(), event.nodeName(), event.userId()));
     }
 
     @EventListener
     public void onMemberJoined(MemberJoinedEvent event) {
-        broadcast(event.familyId(), "MEMBER_JOINED", Map.of("userId", event.userId()));
+        broadcast(event.familyId(), WebSocketFrame.TYPE_MEMBER_JOINED,
+                new WebSocketFrame.MemberJoinedData(event.userId()));
     }
 
-    private void broadcast(Long familyId, String type, Map<String, Object> data) {
+    private <T> void broadcast(Long familyId, String type, T data) {
         try {
-            Map<String, Object> message = new LinkedHashMap<>();
-            message.put("type", type);
-            message.put("data", data);
-            String json = objectMapper.writeValueAsString(message);
+            String json = objectMapper.writeValueAsString(new WebSocketFrame.Envelope<>(type, data));
             webSocketHandler.broadcastToFamily(familyId, json);
         } catch (Exception e) {
-            logger.warn("Failed to broadcast {} for family {}: {}", type, familyId, e.getMessage());
+            log.warn("Failed to broadcast {} for family {}: {}", type, familyId, e.getMessage());
         }
     }
 }

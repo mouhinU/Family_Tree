@@ -15,13 +15,13 @@
 | 独立 `client` / `adapter` 模块 | **0 个** | 同上 |
 | 持久化端口 / 实现 | `domain.repository` 30 个接口 / `infrastructure.persistence.repository` 30 个实现 | `ls` 两侧目录 |
 | 外部服务端口 | `domain.gateway` 2 个：`AiChatGateway`、`SmsGateway` | [domain/gateway](../family-tree-domain/src/main/java/com/mouhin/family/tree/domain/gateway) |
-| 领域服务带 Spring 装配注解 | 15 个（全部在 `domain.service`） | `grep -rln -E '@(Service\|Component)' family-tree-domain/src/main \| wc -l` |
+| 领域服务带 Spring 装配注解 | **14 个**（全部在 `domain.service`；2026-12-04 前为 15 个，2026-12-05 随台账 G14 体量项余项删除 `RelationPathDomainService` 少 1。该目录现含 15 个 `.java`，第 15 个 `SettingValueNormalizer` 无装配注解） | `grep -rln -E '@(Service\|Component)' family-tree-domain/src/main \| wc -l` |
 | `@Transactional` 落点 | app **94 处**真实注解且**全部**显式 `rollbackFor`（2026-12-04 复跑，原 92 处见下）；domain / infrastructure / common 各 **0**；web 侧唯一命中是 Javadoc 文本 [EndpointAccessAspect.java:30](../family-tree-web/src/main/java/com/mouhin/family/tree/web/security/EndpointAccessAspect.java#L30)。⚠ 裸 `grep '@Transactional'` 会得 app 120 行 = 94 注解 + **26 行 `@TransactionalEventListener`**（子串假命中），复核须排除（2026-12-03 修正口径、2026-12-04 随 G11 / G30 复跑取值） | `grep -rn --include='*.java' '@Transactional' family-tree-*/src/main \| grep -v TransactionalEventListener \| grep -c 'family-tree-application'` → 94 |
 | 用例服务 | `application.service` **38 个** `XxxApplicationService`（2026-12-04 起，原 37 个；G11 新增 `NotificationApplicationService`）；`CmdExe` / `QryExe` 目录 **0 个** | `find family-tree-application/src/main -name '*ApplicationService*.java' \| wc -l` |
 | 审计列 | 迁移脚本 47 个 / 侧，`create_time` / `update_time` 命中 42 个文件；`gmt_create` / `creator` / `is_deleted` 命中 **0** | `grep -rl 'gmt_create' family-tree-web/src/main/resources/db/migration \| wc -l` |
-| 逻辑删除 | `@TableLogic` 命中 **0**、`deleted` 列 / 字段 **0**（删除为物理删除）；但 [application.yml:56-61](../family-tree-web/src/main/resources/application.yml#L56-L61) 的 `mybatis-plus.global-config.db-config.logic-delete-field: deleted` **已配置**，当前因无同名字段而惰性 | `grep -rn 'TableLogic' family-tree-*/src/main`；`grep -rniE '\b(deleted\|is_deleted)\b' family-tree-web/src/main/resources/db/migration/mysql` |
+| 逻辑删除 | `@TableLogic` 命中 **0**、`deleted` 列 / 字段 **0**（删除为物理删除）；但 [application.yml:56-61](../family-tree-web/src/main/resources/application.yml#L56-L61) 的 `mybatis-plus.global-config.db-config.logic-delete-field: deleted` **已配置**，当前因无同名字段而惰性。2026-12-05 随台账 G16：`MigrationConventionTest` 把"版本号 > 47 的新表六字段齐备"设为随 `verify` 的硬门禁，且按 AGENTS.md C1，新表出现 DO 字段 `deleted` 属**预期启用**、存量表出现即须评审（见本 ADR 的"禁止"与"已知隐患"） | `grep -rn 'TableLogic' family-tree-*/src/main`；`grep -rniE '\b(deleted\|is_deleted)\b' family-tree-web/src/main/resources/db/migration/mysql` |
 | 实时通道 | WebSocket 1 条（`/ws/family`）；SSE（`SseEmitter`）命中 **0** | `grep -rln 'SseEmitter' family-tree-*/src/main` |
-| 值对象后缀类 | **独立文件 0 个**；`AffinityFamilyDomainService` 内嵌 2 个 `record` 形态值对象（`:297` `OriginFamilyValueObject` / `:315` `AffinityFamilyValueObject`，2026-12-02 复核仍 2） | `grep -rn "record [A-Za-z]*ValueObject" family-tree-domain/src/main` |
+| 值对象后缀类 | **独立文件 1 个**（2026-12-04 随台账 G28 新增的 `domain.entity.AiEntryDraft`，`record` 形态 + 2 个嵌套 `record`，类注释已标「值对象」；此前为 0）；另有 `AffinityFamilyDomainService` 内嵌 2 个 `record` 形态值对象（`:297` `OriginFamilyValueObject` / `:315` `AffinityFamilyValueObject`，2026-12-02 复核仍 2） | `grep -rn "record [A-Za-z]*ValueObject" family-tree-domain/src/main` |
 
 ---
 
@@ -56,11 +56,13 @@
 ## ADR-004 domain 层允许 `@Service` / `@Component` 装配，禁止框架持久化 / Web 注解
 
 - **状态**：已采纳（红线 #13 的唯一放宽处）
-- **决策**：`domain.service` 的 15 个领域服务**允许**标 `@Service` / `@Component` 供容器装配；实体、值对象、端口接口**不得**带任何 Spring 注解。domain 侧对持久化 / Web 框架注解（`@TableName`、`@TableField`、`@Select`、`@Mapper`、`@RestController`、`@Transactional`）保持 **0 命中**。
-- **理由**：这些领域服务是纯内存计算（世代推算、亲族解析、关系校验、GEDCOM 解析 / 生成、平台与家族配置合并规则……），不触碰基础设施；为它们加装配注解不构成对 DB / HTTP 的耦合，反而避免在 app 层手工 new 造成隐藏依赖。
-- **代价（诚实记录）**：`family-tree-domain/pom.xml` 因此依赖 `spring-boot-starter` 与 `jackson-databind`（[family-tree-domain/pom.xml:32-38](../family-tree-domain/pom.xml#L32-L38)），domain 并非"仅依赖 JDK + common"。红线 #13 的"纯净"口径据此收窄为：**无持久化 / Web 框架注解、无 DO 引用、无反向依赖 app/web/infrastructure**，而不是"零框架依赖"。
+- **决策**：`domain.service` 的 **14 个**领域服务**允许**标 `@Service` / `@Component` 供容器装配（2026-12-04 前为 15 个，2026-12-05 随台账 G14 体量项余项经点名授权删除无调用方的 `RelationPathDomainService` 少 1；该目录现含 15 个 `.java`，第 15 个 `SettingValueNormalizer` 非领域服务、不在本条例外射程）；实体、值对象、端口接口**不得**带任何 Spring 注解。domain 侧对持久化 / Web 框架注解（`@TableName`、`@TableField`、`@Select`、`@Mapper`、`@RestController`、`@Transactional`）保持 **0 命中**。
+- **理由**：这些领域服务以纯内存计算为主（世代推算、亲族解析、关系校验、GEDCOM 解析 / 生成、平台与家族配置合并规则……）；为它们加装配注解不构成对 DB / HTTP 的耦合，反而避免在 app 层手工 new 造成隐藏依赖。**口径修正（2026-12-04）**：原文"不触碰基础设施"不准确——`AffinityFamilyDomainService`（注入 4 个 `Repository`）与 `VersionControlDomainService`（注入 2 个）共 **2 / 15** 个领域服务注入持久化端口。这不违反本条：端口接口声明在 `domain.repository`，领域层编译期依赖仍闭合在 domain + common（实测 domain → `infrastructure` import **0 处**、domain → app / web import **0 处**），基础设施实现由容器在运行期注入。
+- **代价（诚实记录）**：`family-tree-domain/pom.xml` 依赖 `family-tree-common`（[:25-26](../family-tree-domain/pom.xml#L25-L26)）、`spring-context`（[:31-32](../family-tree-domain/pom.xml#L31-L32)，`@Service` 所需）、`slf4j-api`（[:37-38](../family-tree-domain/pom.xml#L37-L38)，日志门面）、`tools.jackson.core:jackson-databind`（[:43-44](../family-tree-domain/pom.xml#L43-L44)）与 `lombok`（[:49-51](../family-tree-domain/pom.xml#L49-L51)，provided），domain 并非"仅依赖 JDK + common"。红线 #13 的"纯净"口径据此收窄为：**无持久化 / Web 框架注解、无 DO 引用、无反向依赖 app/web/infrastructure**，而不是"零框架依赖"。
+  - **2026-12-04 随台账 G19 收窄**：原先整包引入 `spring-boot-starter`（自带 `spring-boot` 运行时与 logback 日志后端）已替换为 `spring-context` + `slf4j-api` 两枚最小编译依赖；`mvn dependency:tree` 复核 domain 的 compile / runtime 面**不含任何 `spring-boot*` 与 `logback` 制品**，Boot 相关只经 test-scope 的 `spring-boot-starter-test`（[:56-58](../family-tree-domain/pom.xml#L56-L58)）进入。收紧后 `@SpringBootTest` 集成用例（`OptimisticLockPersistenceTest` 10 例、`PrometheusEndpointIntegrationTest` 6 例）仍能装配全部 15 个领域 `@Service`，实证本条例外在最小依赖下成立。
+  - **`jackson-databind` 保留在 domain 的决策（同日评估后不改）**：唯一消费者是 `VersionControlDomainService`——私有 `toJson(Object)`（:398，内部 `writeValueAsString`）被 **7 行记录点调用 10 次**（:69 / :87 / :102 / :118 / :153 / :171 / :186），另有 `readValue`（:136，`parseNodeVersion`）、`readTree`（:313 / :314，`compareVersions(String, String)`，app 层 [VersionControlApplicationService](../family-tree-application/src/main/java/com/mouhin/family/tree/application/service/VersionControlApplicationService.java) :256 / :292 两处调用）与 `writeValueAsString`（:373，`createSnapshot`）。若按 G19 处置动作抽 `Gateway` 端口把编解码下移 infrastructure，"字段差异比较"这一业务规则将随 `String` 入参一起进入基础设施层，违反 D5「不得包含业务规则」；且 JSON 序列化不属红线 #13 列举的持久化 / Web 框架注解口径。故维持依赖 + 本条"诚实记录代价"处理，不转违规登记；日后若 domain 出现第 2 个 JSON 消费者，须重估是否统一由 app 层解析后以领域对象传入。
 - **禁止扩用**：不得据此给实体 / 值对象 / 端口接口加注解，也不得把 `@Transactional` 带进 domain。
-- **复审触发条件**：若某领域服务开始注入 `Repository` / `Gateway` 端口（即开始依赖基础设施实现），本条例外不再成立——须改为无状态纯领域服务 + app 层装配。
+- **复审触发条件**：若领域服务出现以下任一情形，本条例外不再成立——须改为无状态纯领域服务 + app 层装配：① 直接 import `infrastructure` 类型（DO / Mapper / `GatewayImpl`）；② 引入持久化或 Web 框架注解；③ 依赖 `spring-boot*` 与日志后端制品（即 `spring-boot-starter` 类整包依赖重新出现）。**注意**：注入 `domain.repository` / `domain.gateway` 声明的端口接口**不属触发情形**（编译期依赖未出 domain，现状 2 个领域服务即此形态）。
 
 ## ADR-005 事务边界 = app 层 `XxxApplicationService` 公开用例方法
 
@@ -74,15 +76,17 @@
 
 ## ADR-006 审计字段与逻辑删除：新表六字段为目标态，存量表冻结
 
-- **状态**：已采纳（含一项**尚未落地的事实**，见"现状与差距"）
+- **状态**：已采纳（六字段的**机制拦截已于 2026-12-05 落地**；34 张存量表改造仍未落地且需点名授权，见"机制落地"与"现状与差距"）
 - **决策**：
-  - **新建表**一律六字段：`id`（`bigint unsigned` 自增）、`gmt_create`、`gmt_modified`（`datetime`）、`creator`、`modifier`（`varchar(64)`）、`is_deleted`（`unsigned tinyint`），并全局启用 `@TableLogic`（AGENTS.md C1 / §0.3）。
+  - **新建表**一律六字段：`id`（`bigint unsigned` 自增）、`gmt_create`、`gmt_modified`（`datetime`）、`creator`、`modifier`（`varchar(64)`）、`is_deleted`（`unsigned tinyint`），逻辑删除由**全局** `mybatis-plus.global-config.db-config.logic-delete-field: deleted` 统一接管（AGENTS.md C1 / §0.3；配置项见 [application.yml:59-60](../family-tree-web/src/main/resources/application.yml#L59)，故**不得**再逐表加 `@TableLogic`——那是双份语义）。
   - **存量表**：`create_time` / `update_time` 视为同义过渡字段，更新时必须刷新；`creator` / `modifier` 缺位由 `operation_log`（`family_id` + 操作人 + 时间 + 动作）承担；逻辑删除未启用，删除为物理删除并由应用层保证引用完整性。
 - **现状与差距（2026-12-02 实测，勿误读为"已合规"）**：47 个迁移脚本中 `gmt_create` / `creator` / `is_deleted` **命中 0**；最近一次建表 V43（`menu` / `role_menu`）仍用 `create_time` / `update_time`；DO 侧 `createTime` 34 个、`updateTime` 23 个、`gmtCreate` 0 个；`@TableLogic` 0 处。**即六字段基线在本仓库尚无一处实例**，它约束的是"下一个新建表"。
+- **机制落地（2026-12-05，随台账 G16）**：该基线此前"无任何机制拦截、仅靠评审"（G16 半问题②），现由 [MigrationConventionTest](../family-tree-web/src/test/java/com/mouhin/family/tree/web/integration/MigrationConventionTest.java) 转为随 `./mvnw verify` 执行的**硬门禁**：扫 `classpath:db/migration/{h2,mysql}/*.sql`，对**版本号 > 47** 的每个 `CREATE TABLE` 断言六列齐备，并断言双方言脚本名集合互为等集、版本号不重复。同批在三处补可照抄的**六字段 DDL 模板 + DO 映射片段**（[data-and-migration-guideline.md §一](data-and-migration-guideline.md)、[known-version-pitfalls.md §2](known-version-pitfalls.md)、AGENTS.md C1 指针）。边界常量 `SIX_FIELD_BASELINE_VERSION = 47` 冻结存量豁免；半问题①（34 张存量表改六字段）**仍未执行**，属需点名授权的破坏性迁移，方案与前置条件见 [agents-md-gap-remediation.md](agents-md-gap-remediation.md) §5 G16。
 - **理由**：把存量表改成六字段属破坏性迁移（改名 + 加列 + 回填 + 全局逻辑删除语义变更），风险远高于收益；本仓库已有 `operation_log` 承担操作人审计。
-- **禁止**：功能 PR 中夹带批量改名或加列；SQL 里散落 `is_deleted = 0` 条件而不启用全局 `@TableLogic`；为个别表单独启用逻辑删除（会造成"半套删除语义"）。
-- **已知隐患（记录，不在本批次改）**：`logic-delete-field: deleted` 在全局配置里已生效，只是当前无任何 DO 字段 / 数据列叫 `deleted` 才未产生行为。任何人新增名为 `deleted` 的字段，MyBatis-Plus 会**静默**把该表切换为逻辑删除（自动追加 `deleted = 0` 条件），无需 `@TableLogic` 注解。因此：新表若确需逻辑删除，必须按 §0.3 走"全局启用 + 六字段 + 回填方案"的显式提案，而不是靠这个惰性配置顺手生效。参见 [known-version-pitfalls.md](known-version-pitfalls.md)。
-- **授权边界**：改存量表结构 / 启用 `@TableLogic` / 删除列（如历史上 V39 删 `generation`）均属需点名授权的高风险动作，须配套 Flyway 冒烟测试与双侧（h2 / mysql）方言脚本。
+- **禁止**：功能 PR 中夹带批量改名或加列；SQL 里散落 `is_deleted = 0` 条件而不让全局 `logic-delete-field` 统一接管（§0.3 原文的"全局 `@TableLogic` 生效"即此义，本仓库 `@TableLogic` 注解命中须保持 **0**，见 [known-version-pitfalls.md §2](known-version-pitfalls.md)）；把"半套删除语义"带进**存量表**——即给存量表补 `deleted` 列 / DO 字段（该表查询语义当场改变），或新表**只加列不加 DO 字段**（列在而 MyBatis-Plus 不识别，同表物理删除与逻辑删除并存）。
+  > 口径订正（2026-12-05，随台账 G16）：本条原文"为个别表单独启用逻辑删除"与 AGENTS.md C1"新表必带 `is_deleted`"直接冲突——触发点是 **DO 字段名 `deleted`** 而非列名，故新表按 C1 建表即**预期地**让该表进入逻辑删除，不属被禁形态。禁的是上文的两种"半套"，不是新表本身。
+- **已知隐患（2026-12-05 口径订正）**：`logic-delete-field: deleted` 在全局配置里已生效，只是当前无任何 DO 字段 / 数据列叫 `deleted` 才未产生行为。触发点是 **DO 字段名**而非列名，因此——**新表**按 C1 带 `is_deleted` 且 DO 写 `deleted` 字段（配 `@TableField("is_deleted")`，红线 #7 去 `is` 前缀）属**预期启用**，其强制配套三项（列 `NOT NULL DEFAULT 0`、DO 显式映射列名、迁移头注释写明"本表启用逻辑删除"）见 [known-version-pitfalls.md §2](known-version-pitfalls.md) 与 [data-and-migration-guideline.md §一](data-and-migration-guideline.md)。真正的隐患是**存量表**：任何人给 34 张存量表之一的 DO 顺手加 `deleted` 字段，该表会被**静默**切换为逻辑删除（自动追加 `deleted = 0`），无需注解也无需评审提示；须点名授权的动作见"授权边界"。本行原文"新表若确需逻辑删除须走显式提案"与本仓库 C1 冲突（C1 把六字段定为**强制**而非可选），已按 C1 修正。参见 [known-version-pitfalls.md](known-version-pitfalls.md)。
+- **授权边界**：改存量表结构 / **给存量表**启用逻辑删除（加 `deleted` 列或 DO 字段）/ 删除列（如历史上 V39 删 `generation`）均属需点名授权的高风险动作，须配套 Flyway 冒烟测试与双侧（h2 / mysql）方言脚本；新表按 C1 建表不属本条授权范围（由 `MigrationConventionTest` 随 `verify` 拦截）。
 - **复审触发条件**：出现多租户需求，或需要"回收站 / 误删恢复"产品能力时，重开本条评估。
 
 ## ADR-007 实时通信：存量 WebSocket 保留，新增通道默认 SSE
@@ -94,9 +98,9 @@
   - 新增通道的设计说明必须写明：选型理由、退化方案、超时 / 重连策略（红线 #15）。
 - **理由**：族谱推送是服务端 → 浏览器的单向事件流（节点新增、成员加入），SSE 复用 HTTP 与既有登录态、经 nginx / k3s 隧道无需额外 Upgrade 处理；WebSocket 只在需要双向低延迟或双工流控时才划算。
 - **已注册的风险（诚实记录，勿在本批次改代码）**：
-  1. **单实例广播**：`FamilyWebSocketBroadcaster.broadcastToFamily()` 只在本 JVM 的会话表内发送，无 Redis pub/sub 跨实例扇出。蓝绿切流或双槽并存期间，只连到另一槽的客户端收不到推送；前端 60s 轮询是当前唯一兜底。
+  1. **单实例广播**：`FamilyWebSocketBroadcaster.broadcastToFamily()` 只在本 JVM 的会话表内发送，无 Redis pub/sub 跨实例扇出。蓝绿切流或双槽并存期间，只连到另一槽的客户端收不到推送；**消息层**兜底是 `message-carousel.js` 的 60s 轮询，**连接层**恢复由 [websocket.js](../family-tree-web/src/main/resources/static/js/ft/websocket.js) 的指数退避重连（1s 起倍增、60s 封顶、带抖动、不放弃）与 30s 应用层心跳（10s 无 pong 即判半开重连）承担，后者于 2026-12-04 随整改清单 G18 落地。
   2. **Origin 放行**：`setAllowedOriginPatterns("*")`，握手安全完全交由 `FamilyWebSocketHandshakeInterceptor` 把关（同文件注释已说明该取舍）。收紧 Origin 属安全配置变更，需单独授权与灰度。
-  3. **弱类型载荷**：广播体使用 `Map.of(...)` / `Map<String, Object>`（[FamilyWebSocketBroadcaster.java:36-44](../family-tree-web/src/main/java/com/mouhin/family/tree/web/websocket/FamilyWebSocketBroadcaster.java#L36-L44)）。红线 #17 射程为 Controller 与层间接口返回值，此处不在其内，但它同样是"前端要解析的对外契约"。整改方向（改具名事件 payload）已入整改清单，非本批次动作。
+  3. **弱类型载荷**：广播体使用 `Map.of(...)` / `Map<String, Object>`（[FamilyWebSocketBroadcaster.java:36-44](../family-tree-web/src/main/java/com/mouhin/family/tree/web/websocket/FamilyWebSocketBroadcaster.java#L36-L44)）。红线 #17 射程为 Controller 与层间接口返回值，此处不在其内，但它同样是"前端要解析的对外契约"。整改方向（改具名事件 payload）已入整改清单，非本批次动作。**2026-12-04 补记**：同形态在 handler 侧原有 `registered` 回执（`FamilyWebSocketHandler` register 分支），随 G18 心跳整改新增 `pong` 回执后再 +1 处（同样 `Map.of("type", …)`）；三处均属单键 / 双键控制面报文，与广播体的整改一并收口，不单独开提交。
 - **升级触发条件**：出现真正的双向指令回传（协同编辑、服务端流控）时评估 WebSocket 扩容；引入跨实例扇出须与 Spring Session 外置（已上线）一并设计，避免会话与连接错配。
 
 ---
@@ -119,5 +123,5 @@ family-tree-web ──▶ family-tree-application ──▶ family-tree-domain �
 | 争议 | 现状 | 建议处理时机 |
 |---|---|---|
 | app 层是否需要 `XxxServiceI` 接口 | 38 个应用服务直接以类暴露，`service.impl` 目录 0 个 | 出现第二实现 / 需 mock 编排边界 / 对外二方复用时再抽（AGENTS.md D4 已列为 SHOULD） |
-| 值对象落地 | 识别标准已定（无 ID、按值比较、不可变）；实例现存 **2 个**（`AffinityFamilyDomainService` 内嵌 `record`，见 §0 快照），`domain.gedcom` 的 `GedcomData` / `GedcomFamily` / `GedcomIndividual` 语义上是值对象但未在类注释标注 | 新概念落地时在类注释标注「值对象」；gedcom 三类的标注随该模块改动补，不单独开提交（见整改清单 G15） |
+| 值对象落地 | 识别标准已定（无 ID、按值比较、不可变）；实例现存 **5 个**（`domain.entity.AiEntryDraft` 与其 2 个嵌套 `record`，2026-12-04 随台账 G28 落地；`AffinityFamilyDomainService` 内嵌 `record` 2 个，见 §0 快照），`domain.gedcom` 的 `GedcomData` / `GedcomFamily` / `GedcomIndividual` 语义上是值对象但未在类注释标注 | 新概念落地时在类注释标注「值对象」；gedcom 三类的标注随该模块改动补，不单独开提交（见整改清单 G15） |
 | 领域事件的订阅方落在哪一层 | `FamilyWebSocketBroadcaster` 在 **web** 侧以 `@EventListener` 直接订阅 `domain.event.*`（[FamilyWebSocketBroadcaster.java:22-42](../family-tree-web/src/main/java/com/mouhin/family/tree/web/websocket/FamilyWebSocketBroadcaster.java#L22-L42)）。方向上不构成反向编译依赖（web 经 application 传递依赖 domain），监听器内也无数据库写操作，故暂不违规；争议在于"事件 → 前端契约"的映射是否该由 web 直接消费领域事件 | 若第二个订阅方（站内信、审计）出现，再统一改为 app 层事件分发 + web 侧纯推送适配 |

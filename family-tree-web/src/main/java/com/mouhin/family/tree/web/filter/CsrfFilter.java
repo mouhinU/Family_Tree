@@ -1,5 +1,6 @@
 package com.mouhin.family.tree.web.filter;
 
+import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.json.JsonMapper;
 import com.mouhin.family.tree.common.result.Result;
 import com.mouhin.family.tree.web.util.ClientIpResolver;
@@ -7,8 +8,6 @@ import jakarta.servlet.*;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.UUID;
@@ -25,6 +24,7 @@ import java.util.UUID;
  * @author Family-Tree
  * @date 2026-08-04
  */
+@Slf4j
 public class CsrfFilter implements Filter {
 
     /**
@@ -35,7 +35,6 @@ public class CsrfFilter implements Filter {
      * 前端回传 CSRF Token 的请求头名称
      */
     public static final String CSRF_TOKEN_HEADER = "X-CSRF-TOKEN";
-    private static final Logger logger = LoggerFactory.getLogger(CsrfFilter.class);
     private static final JsonMapper OBJECT_MAPPER = JsonMapper.builder().build();
 
     /**
@@ -88,7 +87,7 @@ public class CsrfFilter implements Filter {
 
         if (sessionToken == null || !sessionToken.equals(headerToken)) {
             // 走 ClientIpResolver：本机形态下应用只被 nginx 从环回转发，getRemoteAddr() 恒为 127.0.0.1，告警等于没记来源
-            logger.warn("CSRF token validation failed: path={}, method={}, ip={}", path, method,
+            log.warn("CSRF token validation failed: path={}, method={}, ip={}", path, method,
                     ClientIpResolver.resolve(httpReq));
             httpResp.setStatus(HttpServletResponse.SC_FORBIDDEN);
             httpResp.setContentType("application/json;charset=UTF-8");

@@ -49,9 +49,9 @@ public class VersionControlController extends BaseController {
     @GetMapping("/node/{nodeId}/history")
     @RequireNodeAccess(node = "#nodeId", action = NodeAccessActionEnum.VIEW)
     public Result<VersionHistoryPageVO<VersionHistoryVO>> getNodeHistory(@PathVariable Long nodeId,
-                                                                        @RequestParam(defaultValue = "1") int page,
-                                                                        @RequestParam(defaultValue = "20") int size,
-                                                                        HttpSession session) {
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE) int page,
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE_SIZE) int size,
+            HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
         return Result.success(versionControlService.getNodeHistory(nodeId, familyId, page, size));
     }
@@ -67,9 +67,9 @@ public class VersionControlController extends BaseController {
      */
     @GetMapping("/relation/{relationId}/history")
     public Result<VersionHistoryPageVO<VersionHistoryVO>> getRelationHistory(@PathVariable Long relationId,
-                                                                            @RequestParam(defaultValue = "1") int page,
-                                                                            @RequestParam(defaultValue = "20") int size,
-                                                                            HttpSession session) {
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE) int page,
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE_SIZE) int size,
+            HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
         versionControlService.assertRelationHistoryVisible(relationId, familyId, userId);

@@ -2,8 +2,7 @@ package com.mouhin.family.tree.domain.service;
 
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import lombok.Getter;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -20,10 +19,9 @@ import java.util.List;
  * @author Family-Tree
  * @date 2026-08-25
  */
+@Slf4j
 @Service
 public class DeathAnniversaryDomainService {
-
-    private static final Logger logger = LoggerFactory.getLogger(DeathAnniversaryDomainService.class);
 
     /**
      * 计算未来 N 天内即将到来的忌日列表
@@ -65,7 +63,7 @@ public class DeathAnniversaryDomainService {
                             daysUntil));
                 }
             } catch (Exception e) {
-                logger.warn(
+                log.warn(
                         "Failed to calculate death anniversary for node {}: {}",
                         node.getId(), e.getMessage());
             }

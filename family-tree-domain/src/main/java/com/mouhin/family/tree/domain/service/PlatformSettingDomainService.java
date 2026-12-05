@@ -1,5 +1,6 @@
 package com.mouhin.family.tree.domain.service;
 
+import com.mouhin.family.tree.common.enums.FamilySettingKeyEnum;
 import com.mouhin.family.tree.common.enums.PlatformSettingKeyEnum;
 import com.mouhin.family.tree.common.exception.BusinessException;
 import com.mouhin.family.tree.domain.entity.PlatformSetting;
@@ -28,17 +29,17 @@ public class PlatformSettingDomainService {
     private static final String DISABLED_MESSAGE_SUFFIX = "已被平台管理员关闭";
 
     /**
-     * 合并后的平台生效配置：配置键编码 → 生效值（覆盖值优先，缺省回落代码默认值）
+     * 合并后的平台生效配置：配置键 → 生效值（覆盖值优先，缺省回落代码默认值）
      *
      * @param overrides 平台已显式覆盖的配置，可为 null
      * @return 全部已登记配置键的生效值，按枚举声明顺序排列
      */
-    public Map<String, String> mergeWithDefaults(Map<String, String> overrides) {
-        Map<String, String> effective = new LinkedHashMap<>(PlatformSettingKeyEnum.listAll().size() * 2);
+    public Map<PlatformSettingKeyEnum, String> mergeWithDefaults(Map<PlatformSettingKeyEnum, String> overrides) {
+        Map<PlatformSettingKeyEnum, String> effective =
+                new LinkedHashMap<>(PlatformSettingKeyEnum.listAll().size() * 2);
         for (PlatformSettingKeyEnum key : PlatformSettingKeyEnum.listAll()) {
-            String overridden = overrides == null ? null : overrides.get(key.getCode());
-            effective.put(key.getCode(),
-                    overridden == null || overridden.isBlank() ? key.getDefaultValue() : overridden);
+            String overridden = overrides == null ? null : overrides.get(key);
+            effective.put(key, overridden == null || overridden.isBlank() ? key.getDefaultValue() : overridden);
         }
         return effective;
     }
@@ -49,17 +50,17 @@ public class PlatformSettingDomainService {
      * 只有与家族配置键同名的平台键才参与家族生效链，平台独有键在此过滤掉。
      *
      * @param platformEffective {@link #mergeWithDefaults} 返回的平台生效配置
-     * @return 家族级配置键编码 → 平台层取值
+     * @return 家族级配置键 → 平台层取值，按平台枚举声明顺序排列
      */
-    public Map<String, String> familyScopedDefaults(Map<String, String> platformEffective) {
-        Map<String, String> defaults = new LinkedHashMap<>(PlatformSettingKeyEnum.listAll().size() * 2);
+    public Map<FamilySettingKeyEnum, String> familyScopedDefaults(
+            Map<PlatformSettingKeyEnum, String> platformEffective) {
+        Map<FamilySettingKeyEnum, String> defaults =
+                new LinkedHashMap<>(PlatformSettingKeyEnum.listAll().size() * 2);
         if (platformEffective == null) {
             return defaults;
         }
         for (PlatformSettingKeyEnum key : PlatformSettingKeyEnum.listAll()) {
-            if (key.isFamilyScoped()) {
-                defaults.put(key.getCode(), platformEffective.get(key.getCode()));
-            }
+            key.matchingFamilyKey().ifPresent(familyKey -> defaults.put(familyKey, platformEffective.get(key)));
         }
         return defaults;
     }
@@ -81,7 +82,7 @@ public class PlatformSettingDomainService {
             throw new BusinessException("单次最多提交" + maxItems + "项配置");
         }
 
-        Map<String, PlatformSetting> byKey = new LinkedHashMap<>(maxItems * 2);
+        Map<PlatformSettingKeyEnum, PlatformSetting> byKey = new LinkedHashMap<>(maxItems * 2);
         for (Map.Entry<String, String> entry : rawInput.entrySet()) {
             PlatformSettingKeyEnum keyEnum = resolveKey(entry.getKey());
             PlatformSetting setting = new PlatformSetting();
@@ -89,7 +90,7 @@ public class PlatformSettingDomainService {
             setting.setSettingValue(SettingValueNormalizer.normalize(keyEnum.getLabel(), keyEnum.getValueType(),
                     keyEnum.getMinValue(), keyEnum.getMaxValue(), keyEnum.getMaxLength(), entry.getValue()));
             setting.validate();
-            byKey.put(keyEnum.getCode(), setting);
+            byKey.put(keyEnum, setting);
         }
         return List.copyOf(byKey.values());
     }
@@ -112,11 +113,11 @@ public class PlatformSettingDomainService {
      * @param key       配置键
      * @return 是否开启
      */
-    public boolean isEnabled(Map<String, String> effective, PlatformSettingKeyEnum key) {
+    public boolean isEnabled(Map<PlatformSettingKeyEnum, String> effective, PlatformSettingKeyEnum key) {
         if (effective == null) {
             return Boolean.parseBoolean(key.getDefaultValue());
         }
-        return Boolean.parseBoolean(effective.getOrDefault(key.getCode(), key.getDefaultValue()));
+        return Boolean.parseBoolean(effective.getOrDefault(key, key.getDefaultValue()));
     }
 
     /**
@@ -126,8 +127,8 @@ public class PlatformSettingDomainService {
      * @param key       配置键
      * @return 生效数值；取值非法时回落默认值
      */
-    public int getInt(Map<String, String> effective, PlatformSettingKeyEnum key) {
-        String raw = effective == null ? null : effective.get(key.getCode());
+    public int getInt(Map<PlatformSettingKeyEnum, String> effective, PlatformSettingKeyEnum key) {
+        String raw = effective == null ? null : effective.get(key);
         if (raw == null || raw.isBlank()) {
             raw = key.getDefaultValue();
         }

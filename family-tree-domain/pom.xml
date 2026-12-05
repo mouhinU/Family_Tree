@@ -26,10 +26,16 @@
             <artifactId>family-tree-common</artifactId>
         </dependency>
 
-        <!-- Spring Context（领域服务 @Service 注解） -->
+        <!-- Spring Context（领域服务 @Service 注解，ADR-004 装配例外所需的最小编译依赖） -->
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter</artifactId>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-context</artifactId>
+        </dependency>
+
+        <!-- SLF4J（仅 API，不引入 logback 等日志后端实现） -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
         </dependency>
 
         <!-- Jackson 3（版本对比 JSON 解析；Java 时间模块已内置） -->

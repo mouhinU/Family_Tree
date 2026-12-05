@@ -2,8 +2,7 @@ package com.mouhin.family.tree.application.listener;
 
 import com.mouhin.family.tree.application.service.FamilyTreeApplicationService;
 import com.mouhin.family.tree.domain.event.FamilyTreeUpdatedEvent;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 
@@ -15,10 +14,9 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * @author Family-Tree
  * @date 2026-08-27
  */
+@Slf4j
 @Component
 public class FamilyTreeCacheEventListener {
-
-    private static final Logger logger = LoggerFactory.getLogger(FamilyTreeCacheEventListener.class);
 
     private final FamilyTreeApplicationService familyTreeApplicationService;
 
@@ -36,7 +34,7 @@ public class FamilyTreeCacheEventListener {
      */
     @TransactionalEventListener
     public void handleFamilyTreeUpdated(FamilyTreeUpdatedEvent event) {
-        logger.debug("Received FamilyTreeUpdatedEvent for family={}, evicting cache", event.familyId());
+        log.debug("Received FamilyTreeUpdatedEvent for family={}, evicting cache", event.familyId());
         familyTreeApplicationService.evictFamilyTreeNow(event.familyId());
     }
 }

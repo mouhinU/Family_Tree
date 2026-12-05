@@ -33,6 +33,19 @@
 > 名单是**精确路径**而非 `/api/auth/*` 前缀。这一改动本身就是红线 #16 的落点：历史事故是 `/api/auth/my-node`
 > 落在豁免前缀内，被移除成员仍能以会话残留的 `familyId` 绑定节点并触发自动账号回收。
 
+**最内层防线是声明式入参校验**：上表的过滤器 / 拦截器 / 切面只解决"谁能进来"，字段级合法性由 `@Valid` + Bean Validation 在
+Controller 方法体之前完成，位置在切面之后、业务代码之前。全仓 45 个 `@RequestBody` 现已 100% 带 `@Valid`（2026-12-05 随整改清单 G26 收口）。
+两点约束选择口径：
+
+- **不补 `@Valid` 等于该 DTO 的约束全部静默失效**——DTO 上写了 `@NotBlank` 而端点漏 `@Valid` 时，Bean Validation 根本不会触发，
+  这类"假设有校验"的缺口比无校验更危险（`RequestBodyValidationTest` 即为此存在）。
+- **禁止为 PUT 部分更新或"空值即解绑"端点加 `@NotNull`**：`FamilyRelationDTO`（创建需 from/to/type、更新需 id/version）与
+  `MyNodeBindDTO.nodeId`（`null` = 取消标记）的必填项互斥，正确做法是选**对 `null` 放行的约束**（`@Positive`、`@Size`），
+  把必填判定留在 app 层按用例分支处理，而不是拆 DTO 或按 Spring 校验分组（本仓无该形态）。列宽类约束须对齐迁移里的真实列定义，
+  否则超长输入会绕过 400 直接落进 MySQL 严格模式报 1406 → 500（`FamilyRelationDTO.endType` 的 `VARCHAR(20)` 即此例）。
+- 注解类校验**只能在 wire 层自证**：直接调用 Controller 方法会绕过 Spring 参数解析，故断言须走 `standaloneSetup` +
+  `setControllerAdvice(new GlobalExceptionHandler())`（见 [testing-guideline.md](testing-guideline.md) §4 末两条）。
+
 ## 2. 认证、口令与会话
 
 - **口令存储**：`BCrypt.hashpw(raw, BCrypt.gensalt())`（原生 `BCrypt` 静态 API，
@@ -237,6 +250,8 @@ grep -rn "Map<String, Object>" family-tree-web/src/main/java/com/mouhin/family/t
 grep -rn "BCrypt\|md5Hex\|LEGACY_MD5" family-tree-application/src/main/java | head
 # 明文口令 / 验证码日志泄漏（第 3 条缺口是否扩大；基线 16 行 → 2026-12-04 修掉 G25 后 **15 行**，已无真实凭证泄漏）
 grep -rn "log.*code=\|password" family-tree-*/src/main/java | grep -v "ErrorCode\|AreaCode"
+# 声明式入参校验覆盖（2026-12-05 随 G26 第三批收口：45 / 45，输出 0 即无缺口；非 0 即新端点漏 `@Valid`）
+grep -rn --include='*.java' '@RequestBody' family-tree-*/src/main | grep -vc '@Valid'
 # WS 允许源（第 2 条缺口）
 grep -rn "setAllowedOrigin" family-tree-web/src/main/java
 # 凭据是否被写进仓库（应无真实 AK / token 字面量）

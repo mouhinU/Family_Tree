@@ -1,10 +1,13 @@
 package com.mouhin.family.tree.application.service;
 
+import com.mouhin.family.tree.common.dto.NodeDetailVO;
 import com.mouhin.family.tree.common.dto.TreeNodeVO;
 import com.mouhin.family.tree.common.enums.ColorLabelEnum;
 import com.mouhin.family.tree.common.enums.RelationTypeEnum;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
+import com.mouhin.family.tree.domain.entity.FamilyNodeDetail;
 import com.mouhin.family.tree.domain.entity.FamilyRelation;
+import com.mouhin.family.tree.domain.entity.FamilyTreeNode;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
 import com.mouhin.family.tree.domain.repository.FamilyRelationRepository;
 import com.mouhin.family.tree.domain.service.FamilyTreeDomainService;
@@ -80,6 +83,143 @@ class FamilyTreeApplicationServiceTest {
                 familyTreeDomainService, new SimpleMeterRegistry(), redisTemplate);
     }
 
+    // ========== 领域视图 → 响应 VO 的字段映射（台账 G19 验收） ==========
+
+    @Test
+    void getFullTreeMapsEveryTreeNodeField() {
+        FamilyTreeNode spouse = new FamilyTreeNode();
+        spouse.setId(20L);
+        spouse.setRelationId(300L);
+        spouse.setDivorced(Boolean.FALSE);
+        FamilyTreeNode bloodSpouse = new FamilyTreeNode();
+        bloodSpouse.setId(21L);
+        FamilyTreeNode formerSpouse = new FamilyTreeNode();
+        formerSpouse.setId(22L);
+        formerSpouse.setDivorced(Boolean.TRUE);
+        FamilyTreeNode child = new FamilyTreeNode();
+        child.setId(23L);
+
+        FamilyTreeNode root = new FamilyTreeNode();
+        root.setId(1L);
+        root.setVersion(7);
+        root.setName("蒙甲");
+        root.setGender(1);
+        root.setBirthDate("1950-05-06");
+        root.setLunarBirthYear(1949);
+        root.setDeathDate("2010-01-02");
+        root.setGeneration(3);
+        root.setColorLabel(ColorLabelEnum.DEFAULT.getCode());
+        root.setBirthOrder(2);
+        root.getSpouses().add(spouse);
+        root.getBloodSpouses().add(bloodSpouse);
+        root.getFormerSpouses().add(formerSpouse);
+        root.getChildren().add(child);
+
+        List<FamilyNode> nodes = List.of(node(1L, "蒙甲", 3));
+        List<FamilyRelation> relations = List.of();
+        stubTree(nodes, relations, List.of(root));
+
+        TreeNodeVO vo = familyTreeApplicationService.getFullTree(FAMILY_ID).getFirst();
+
+        assertEquals(1L, vo.getId());
+        assertEquals(7, vo.getVersion());
+        assertEquals("蒙甲", vo.getName());
+        assertEquals(1, vo.getGender());
+        assertEquals("1950-05-06", vo.getBirthDate());
+        assertEquals(1949, vo.getLunarBirthYear());
+        assertEquals("2010-01-02", vo.getDeathDate());
+        assertEquals(3, vo.getGeneration());
+        assertEquals(ColorLabelEnum.DEFAULT.getCode(), vo.getColorLabel());
+        assertEquals(2, vo.getBirthOrder());
+        assertEquals(20L, vo.getSpouses().getFirst().getId());
+        assertEquals(300L, vo.getSpouses().getFirst().getRelationId());
+        assertEquals(Boolean.FALSE, vo.getSpouses().getFirst().getDivorced());
+        assertEquals(21L, vo.getBloodSpouses().getFirst().getId());
+        assertEquals(22L, vo.getFormerSpouses().getFirst().getId());
+        assertEquals(Boolean.TRUE, vo.getFormerSpouses().getFirst().getDivorced());
+        assertEquals(23L, vo.getChildren().getFirst().getId());
+    }
+
+    @Test
+    void getNodeDetailMapsEveryField() {
+        FamilyNode target = node(1L, "蒙甲", 3);
+        FamilyNodeDetail.SpouseRelation row = new FamilyNodeDetail.SpouseRelation();
+        row.setNodeId(2L);
+        row.setName("李妻");
+        row.setRelationId(10L);
+        row.setVersion(8);
+        row.setDivorced(Boolean.TRUE);
+        row.setWidowed(Boolean.FALSE);
+        row.setMarriageDate("2000-01-01");
+        row.setDivorceDate("2005-06-06");
+        row.setBloodRelationLabel("亲表兄妹");
+
+        FamilyNodeDetail detail = new FamilyNodeDetail();
+        detail.setId(1L);
+        detail.setVersion(7);
+        detail.setName("蒙甲");
+        detail.setGender(2);
+        detail.setBirthDate("1950-05-06");
+        detail.setDeathDate("2010-01-02");
+        detail.setGeneration(3);
+        detail.setBirthOrder(2);
+        detail.setColorLabel(ColorLabelEnum.DEFAULT.getCode());
+        detail.setRemark("族谱主编");
+        detail.setLunarBirthDate("庚寅年三月二十");
+        detail.setBirthCalendar(2);
+        detail.setLunarDeathDate("二〇〇九年冬月十七");
+        detail.setZi("子明");
+        detail.setHao("静庵");
+        detail.setHui("甲");
+        detail.setGraveLocation("东山祖茔");
+        detail.setSpouseName("外嫁王氏");
+        detail.setSpouseOriginFamily("王氏家族");
+        detail.getSpouses().add(row);
+        detail.getBloodSpouses().add(row);
+        detail.getFormerSpouses().add(row);
+
+        when(familyNodeRepository.findById(1L)).thenReturn(target);
+        when(familyNodeRepository.findByFamilyId(FAMILY_ID)).thenReturn(List.of(target));
+        when(familyRelationRepository.findByFamilyId(FAMILY_ID)).thenReturn(List.of());
+        when(familyTreeDomainService.buildNodeDetail(eq(target), any(), any()))
+                .thenReturn(detail);
+
+        NodeDetailVO vo = familyTreeApplicationService.getNodeDetail(FAMILY_ID, 1L);
+
+        assertEquals(1L, vo.getId());
+        assertEquals(7, vo.getVersion());
+        assertEquals("蒙甲", vo.getName());
+        assertEquals(2, vo.getGender());
+        assertEquals("1950-05-06", vo.getBirthDate());
+        assertEquals("2010-01-02", vo.getDeathDate());
+        assertEquals(3, vo.getGeneration());
+        assertEquals(2, vo.getBirthOrder());
+        assertEquals(ColorLabelEnum.DEFAULT.getCode(), vo.getColorLabel());
+        assertEquals("族谱主编", vo.getRemark());
+        assertEquals("庚寅年三月二十", vo.getLunarBirthDate());
+        assertEquals(2, vo.getBirthCalendar());
+        assertEquals("二〇〇九年冬月十七", vo.getLunarDeathDate());
+        assertEquals("子明", vo.getZi());
+        assertEquals("静庵", vo.getHao());
+        assertEquals("甲", vo.getHui());
+        assertEquals("东山祖茔", vo.getGraveLocation());
+        assertEquals("外嫁王氏", vo.getSpouseName());
+        assertEquals("王氏家族", vo.getSpouseOriginFamily());
+
+        NodeDetailVO.SpouseRelation mapped = vo.getSpouses().getFirst();
+        assertEquals(2L, mapped.getNodeId());
+        assertEquals("李妻", mapped.getName());
+        assertEquals(10L, mapped.getRelationId());
+        assertEquals(8, mapped.getVersion());
+        assertEquals(Boolean.TRUE, mapped.getDivorced());
+        assertEquals(Boolean.FALSE, mapped.getWidowed());
+        assertEquals("2000-01-01", mapped.getMarriageDate());
+        assertEquals("2005-06-06", mapped.getDivorceDate());
+        assertEquals("亲表兄妹", mapped.getBloodRelationLabel());
+        assertEquals(1, vo.getBloodSpouses().size());
+        assertEquals(1, vo.getFormerSpouses().size());
+    }
+
     // ========== 数据构造辅助 ==========
 
     private FamilyNode node(long id, String name, int generation) {
@@ -114,7 +254,7 @@ class FamilyTreeApplicationServiceTest {
     }
 
     private void stubTree(List<FamilyNode> nodes, List<FamilyRelation> relations,
-                          List<TreeNodeVO> treeResult) {
+                          List<FamilyTreeNode> treeResult) {
         when(familyNodeRepository.findByFamilyId(FAMILY_ID)).thenReturn(nodes);
         when(familyRelationRepository.findByFamilyId(FAMILY_ID)).thenReturn(relations);
         when(familyTreeDomainService.buildTree(eq(nodes), eq(relations)))
@@ -125,7 +265,7 @@ class FamilyTreeApplicationServiceTest {
 
     @Test
     void emptyTreeReturnsEmptyList() {
-        List<TreeNodeVO> emptyTree = new ArrayList<>();
+        List<FamilyTreeNode> emptyTree = new ArrayList<>();
         stubTree(new ArrayList<>(), new ArrayList<>(), emptyTree);
 
         List<TreeNodeVO> tree = familyTreeApplicationService.getFullTree(FAMILY_ID);
@@ -141,17 +281,17 @@ class FamilyTreeApplicationServiceTest {
         List<FamilyNode> nodes = List.of(father, node(2L, "蒙甲", 2), node(3L, "蒙乙", 2));
         List<FamilyRelation> relations = List.of(parentChild(1L, 2L), parentChild(1L, 3L));
 
-        // 领域服务返回构建好的树
-        TreeNodeVO rootVO = new TreeNodeVO();
+        // 领域服务返回构建好的树（领域视图对象，由应用层转成响应 VO）
+        FamilyTreeNode rootVO = new FamilyTreeNode();
         rootVO.setId(1L);
         rootVO.setName("蒙父");
         rootVO.setGeneration(1);
         rootVO.setDeathDate("2020-05-05");
-        TreeNodeVO child1 = new TreeNodeVO();
+        FamilyTreeNode child1 = new FamilyTreeNode();
         child1.setId(2L);
         child1.setName("蒙甲");
         child1.setGeneration(2);
-        TreeNodeVO child2 = new TreeNodeVO();
+        FamilyTreeNode child2 = new FamilyTreeNode();
         child2.setId(3L);
         child2.setName("蒙乙");
         child2.setGeneration(2);
@@ -180,17 +320,17 @@ class FamilyTreeApplicationServiceTest {
         List<FamilyRelation> relations = List.of(marriage);
 
         // 领域服务返回含配偶的树
-        TreeNodeVO husbandVO = new TreeNodeVO();
+        FamilyTreeNode husbandVO = new FamilyTreeNode();
         husbandVO.setId(1L);
         husbandVO.setName("蒙夫");
         husbandVO.setGeneration(1);
-        TreeNodeVO wifeVO = new TreeNodeVO();
+        FamilyTreeNode wifeVO = new FamilyTreeNode();
         wifeVO.setId(2L);
         wifeVO.setName("李妻");
         wifeVO.setGeneration(1);
         wifeVO.setRelationId(marriage.getId());
         // 反向引用
-        TreeNodeVO reverseRef = new TreeNodeVO();
+        FamilyTreeNode reverseRef = new FamilyTreeNode();
         reverseRef.setId(1L);
         reverseRef.setName("蒙夫");
         reverseRef.setGeneration(1);
@@ -220,11 +360,11 @@ class FamilyTreeApplicationServiceTest {
     void getFullTreeUsesCacheUntilEvicted() {
         List<FamilyNode> nodes = List.of(node(1L, "蒙甲", 1));
         List<FamilyRelation> relations = new ArrayList<>();
-        TreeNodeVO rootVO = new TreeNodeVO();
+        FamilyTreeNode rootVO = new FamilyTreeNode();
         rootVO.setId(1L);
         rootVO.setName("蒙甲");
         rootVO.setGeneration(1);
-        List<TreeNodeVO> treeResult = List.of(rootVO);
+        List<FamilyTreeNode> treeResult = List.of(rootVO);
 
         stubTree(nodes, relations, treeResult);
 

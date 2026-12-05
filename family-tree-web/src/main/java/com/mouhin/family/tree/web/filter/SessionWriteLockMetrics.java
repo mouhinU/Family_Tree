@@ -3,8 +3,7 @@ package com.mouhin.family.tree.web.filter;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -21,9 +20,9 @@ import java.util.concurrent.TimeUnit;
  * @author Family-Tree
  * @date 2026-12-01
  */
+@Slf4j
 public class SessionWriteLockMetrics {
 
-    private static final Logger logger = LoggerFactory.getLogger(SessionWriteLockMetrics.class);
     private static final String LOCK_KEY_PATTERN = "session:write:*";
 
     /** 单次 SCAN 的批大小，够用即可，过大反而占用 Redis 单线程 */
@@ -111,7 +110,7 @@ public class SessionWriteLockMetrics {
                 }
             }
         } catch (RuntimeException e) {
-            logger.warn("Failed to scan session write lock stats", e);
+            log.warn("Failed to scan session write lock stats", e);
         }
         return new long[]{keyCount, maxTtl};
     }

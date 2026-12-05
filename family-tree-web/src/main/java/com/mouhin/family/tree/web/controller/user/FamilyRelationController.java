@@ -8,6 +8,7 @@ import com.mouhin.family.tree.common.dto.RelationCreateVO;
 import com.mouhin.family.tree.common.result.Result;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -29,7 +30,7 @@ public class FamilyRelationController extends BaseController {
     }
 
     @PostMapping
-    public Result<RelationCreateVO> create(@RequestBody FamilyRelationDTO dto, HttpSession session,
+    public Result<RelationCreateVO> create(@Valid @RequestBody FamilyRelationDTO dto, HttpSession session,
                                               HttpServletRequest request) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
@@ -51,7 +52,7 @@ public class FamilyRelationController extends BaseController {
     }
 
     @PutMapping
-    public Result<FamilyRelationDTO> update(@RequestBody FamilyRelationDTO dto, HttpSession session,
+    public Result<FamilyRelationDTO> update(@Valid @RequestBody FamilyRelationDTO dto, HttpSession session,
                                             HttpServletRequest request) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);

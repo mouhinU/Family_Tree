@@ -17,11 +17,11 @@ import com.mouhin.family.tree.domain.repository.CrossFamilyLinkRepository;
 import com.mouhin.family.tree.domain.repository.PlatformSettingRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestConstructor;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -42,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 })
 @ActiveProfiles("h2")
 @Transactional
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class CrossFamilyLinkProposalPersistenceTest {
 
     private static final Long SRC_FAMILY_ID = 100L;
@@ -53,11 +54,24 @@ class CrossFamilyLinkProposalPersistenceTest {
     private static final Long ADMIN_ID = 88L;
     private static final String IP_ADDRESS = "127.0.0.1";
 
-    @Autowired private CrossFamilyLinkProposalApplicationService proposalService;
-    @Autowired private PlatformSettingRepository platformSettingRepository;
-    @Autowired private CrossFamilyLinkProposalRepository proposalRepository;
-    @Autowired private CrossFamilyLinkRepository linkRepository;
-    @Autowired private JdbcTemplate jdbcTemplate;
+    private final CrossFamilyLinkProposalApplicationService proposalService;
+    private final PlatformSettingRepository platformSettingRepository;
+    private final CrossFamilyLinkProposalRepository proposalRepository;
+    private final CrossFamilyLinkRepository linkRepository;
+    private final JdbcTemplate jdbcTemplate;
+
+    CrossFamilyLinkProposalPersistenceTest(
+            CrossFamilyLinkProposalApplicationService proposalService,
+            PlatformSettingRepository platformSettingRepository,
+            CrossFamilyLinkProposalRepository proposalRepository,
+            CrossFamilyLinkRepository linkRepository,
+            JdbcTemplate jdbcTemplate) {
+        this.proposalService = proposalService;
+        this.platformSettingRepository = platformSettingRepository;
+        this.proposalRepository = proposalRepository;
+        this.linkRepository = linkRepository;
+        this.jdbcTemplate = jdbcTemplate;
+    }
 
     @BeforeEach
     void setUp() {

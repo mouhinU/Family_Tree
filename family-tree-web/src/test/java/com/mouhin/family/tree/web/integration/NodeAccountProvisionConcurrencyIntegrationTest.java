@@ -6,10 +6,10 @@ import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestConstructor;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -36,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "spring.datasource.url=jdbc:h2:mem:node_account_concurrency_test;MODE=MySQL;DB_CLOSE_DELAY=-1"
 })
 @ActiveProfiles("h2")
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class NodeAccountProvisionConcurrencyIntegrationTest {
 
     private static final long FAMILY_ID = 930000L;
@@ -45,12 +46,18 @@ class NodeAccountProvisionConcurrencyIntegrationTest {
     private static final String FIRST_FALLBACK_USERNAME = "fp_" + FIRST_NODE_ID;
     private static final String SECOND_FALLBACK_USERNAME = "fp_" + SECOND_NODE_ID;
 
-    @Autowired
-    private FamilyUserNodeApplicationService familyUserNodeApplicationService;
-    @Autowired
-    private FamilyNodeRepository familyNodeRepository;
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
+    private final FamilyUserNodeApplicationService familyUserNodeApplicationService;
+    private final FamilyNodeRepository familyNodeRepository;
+    private final JdbcTemplate jdbcTemplate;
+
+    NodeAccountProvisionConcurrencyIntegrationTest(
+            FamilyUserNodeApplicationService familyUserNodeApplicationService,
+            FamilyNodeRepository familyNodeRepository,
+            JdbcTemplate jdbcTemplate) {
+        this.familyUserNodeApplicationService = familyUserNodeApplicationService;
+        this.familyNodeRepository = familyNodeRepository;
+        this.jdbcTemplate = jdbcTemplate;
+    }
 
     @BeforeEach
     void setUp() {

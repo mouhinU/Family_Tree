@@ -21,6 +21,7 @@ public interface RelationHistoryMapper extends BaseMapper<RelationHistoryDO> {
      * @param relationId 关系ID
      * @return 下一个版本号
      */
-    @Select("SELECT COALESCE(MAX(version_number), 0) + 1 FROM family_relation_history WHERE relation_id = #{relationId}")
+    @Select("SELECT COALESCE(MAX(version_number), 0) + 1 "
+            + "FROM family_relation_history WHERE relation_id = #{relationId}")
     int getNextVersion(@Param("relationId") Long relationId);
 }

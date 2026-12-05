@@ -4,31 +4,35 @@ affected_rule: "AGENTS.md 红线 #5 / A10 / 附录 A「日志方案」行"
 scope: >-
   family-tree-* → src/main 全部使用
   private static final Logger xxx = LoggerFactory.getLogger(Xxx.class) 的类
-  （2026-12-02 实测 68 个文件，集中在 infrastructure.persistence.repository、
-  infrastructure.ai、application.service、web.controller 等包）
+  （2026-12-02 登记时实测 68 个文件；2026-12-05 复跑为 67 个——随整改台账 G14 的体量项余项
+  删除死类 family-tree-domain → domain.service.RelationPathDomainService 少 1；
+  同日随整改台账 G09 全量改写为 @Slf4j 后命中 0，本条例外不再有任何射程。
+  登记时的形态集中在 infrastructure.persistence.repository、infrastructure.ai、
+  application.service、web.controller 等包）
 reason: >-
-  红线 #5 与附录 A 的落地口径是"新代码一律 @Slf4j，存量不为此做批量改写"。
-  这 68 个文件是历史形态，字段名不统一（log / logger / LOG 混用），
-  一次批量改写会污染后续 blame 与业务提交的 diff，且属纯非功能 churn，
-  因此按包级一条记录登记，而非为每个类单独标注 Javadoc 例外。
+  登记当时的口径是"新代码一律 @Slf4j，存量不为此做批量改写"：该批字段名不统一
+  （log / logger / LOG 混用），批量改写会污染后续 blame，故按包级一条记录豁免。
+  2026-12-05 该理由被推翻——实测 67 个文件的声明形态完全一致（字段名统一为 logger），
+  机械改写零语义改动，而双轨并存使红线 #5 无法机判复核；经用户点名授权做一次性收敛，
+  本条据此撤销。
 alternative: >-
-  合规性等价措施：① 新写代码不得再新增显式 LoggerFactory 声明，
-  命中数只能下降不得上升，可用
+  例外期间的合规性等价措施（敏感信息不回显、占位符 {} 由评审与 checklist 拦截）已由
+  更强的形态统一取代。现行机判：
   grep -rln --include='*.java' 'LoggerFactory.getLogger' family-tree-*/src/main | wc -l
-  机判（2026-12-02 基线 68）；② 无论声明方式，日志必须走 SLF4J 占位符 {}，
-  禁止字符串拼接与敏感信息回显（红线 #5 后半句、A10）；
-  ③ 存量文件因其它改动被触碰时，顺手迁移为 @Slf4j 并保留原字段语义（log），
-  优先收敛 repository / converter 等高频改动包。
+  = 0（2026-12-05 基线；同日 grep -rln 'org.slf4j' 亦为 0，src/main 共 62 个 @Slf4j 类）。
+  若日后某文件确需自定义 Logger 名（如为子系统集成取非当前类的 name），按 AGENTS.md G1
+  路径 ② 做单类 Javadoc 例外登记，并作为红线 #5 的新增命中被机判表发现。
 risk: >-
-  最坏情况：重复的日志声明形态导致字段名不一致，出现"同包两种写法"的可读性劣化，
-  不影响运行时行为。真正需防的风险（敏感信息回显、空 catch 吞异常）由红线 #5 / #11
-  与 code-review-checklist 拦截，与本条形态例外正交；可检测性高（机判命令命中数即趋势）。
+  撤销后无遗留风险；剩余风险转为"新代码重新引入显式声明"，可检测性高（机判命令命中数
+  即趋势，基线 0）。改写本身为纯样板替换，回归由 ./mvnw clean verify 全量门禁与
+  JUnit 用例覆盖，未改动任何日志语句、级别或参数。
 rollback: >-
-  无需依赖变更：逐文件把显式声明替换为类上 @Slf4j 并删除字段即可（Lombok 已在根 pom）。
-  收敛到 0 后把本记录 status 改为 revoked；若某文件确需自定义 Logger
-  （例如为子系统集成取非当前类的 name），改为单类 Javadoc 例外并从本条 scope 中扣除计数。
+  已完成回退：67 个文件逐处删除 import org.slf4j.Logger / LoggerFactory 与
+  private static final Logger 字段、类上补 @Slf4j、logger. 调用改名 log.；
+  其中 5 个类的 logger 字段零调用（死字段），按红线 #5 直接删除而不引入未用 Logger，
+  故 @Slf4j 类数 62 少于原声明数 67。本记录 status 置为 revoked，保留仅作历史追溯。
 created: 2026-12-02
-expiry: 2027-06-30
-reviewer: "莫道 / 审批人 / 2026-12-04"   # 三条 EX 经规范负责人于 2026-12-04 统一签字批准
-status: approved
+expiry: 2027-06-30              # 已提前于 2026-12-05 收敛归零并撤销，无需复审
+reviewer: "莫道 / 审批人 / 2026-12-04"   # 2026-12-04 批准；2026-12-05 命中数 67 → 0 收敛归零，经用户点名授权改写后按本条 rollback 条款置为 revoked
+status: revoked
 review_issue: ""

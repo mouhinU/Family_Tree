@@ -42,8 +42,7 @@ import com.mouhin.family.tree.domain.repository.OperationLogRepository;
 import com.mouhin.family.tree.domain.repository.SnapshotRepository;
 import com.mouhin.family.tree.domain.repository.UserRepository;
 import com.mouhin.family.tree.domain.service.FamilySettingDomainService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -72,10 +71,9 @@ import java.util.Set;
  * @author Family-Tree
  * @date 2026-11-15
  */
+@Slf4j
 @Service
 public class PlatformAdminApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(PlatformAdminApplicationService.class);
 
     /**
      * 家族列表默认每页大小
@@ -218,7 +216,7 @@ public class PlatformAdminApplicationService {
         this.generationRepairService = generationRepairService;
         this.eventPublisher = eventPublisher;
         this.platformAdminUsernames = parseAdminUsernames(adminUsernames);
-        logger.info("Platform admin whitelist loaded, configured size: {}", platformAdminUsernames.size());
+        log.info("Platform admin whitelist loaded, configured size: {}", platformAdminUsernames.size());
     }
 
     /**
@@ -434,9 +432,10 @@ public class PlatformAdminApplicationService {
      */
     public List<FamilySettingVO> listSettings(Long familyId) {
         requireFamily(familyId);
-        Map<String, String> overrides = loadOverrides(familyId);
-        Map<String, String> platformDefaults = platformSettingService.familyScopedDefaults();
-        Map<String, String> effective = settingDomainService.mergeWithDefaults(overrides, platformDefaults);
+        Map<FamilySettingKeyEnum, String> overrides = loadOverrides(familyId);
+        Map<FamilySettingKeyEnum, String> platformDefaults = platformSettingService.familyScopedDefaults();
+        Map<FamilySettingKeyEnum, String> effective = settingDomainService
+                .mergeWithDefaults(overrides, platformDefaults);
         List<FamilySettingKeyEnum> keys = FamilySettingKeyEnum.listAll();
         List<FamilySettingVO> voList = new ArrayList<>(keys.size());
         for (FamilySettingKeyEnum key : keys) {
@@ -444,9 +443,9 @@ public class PlatformAdminApplicationService {
             vo.setKey(key.getCode());
             vo.setLabel(key.getLabel());
             vo.setValueType(key.getValueType().getCode());
-            vo.setValue(effective.get(key.getCode()));
-            vo.setDefaultValue(platformDefaults.get(key.getCode()));
-            vo.setOverridden(overrides.containsKey(key.getCode()));
+            vo.setValue(effective.get(key));
+            vo.setDefaultValue(platformDefaults.get(key));
+            vo.setOverridden(overrides.containsKey(key));
             vo.setMinValue(key.getMinValue());
             vo.setMaxValue(key.getMaxValue());
             vo.setMaxLength(key.getMaxLength());
@@ -473,9 +472,9 @@ public class PlatformAdminApplicationService {
         requireFamily(familyId);
         List<FamilySetting> validated = settingDomainService.toValidatedEntities(
                 familyId, dto == null ? null : dto.getSettings());
-        Map<String, String> platformDefaults = platformSettingService.familyScopedDefaults();
+        Map<FamilySettingKeyEnum, String> platformDefaults = platformSettingService.familyScopedDefaults();
         int platformFloor = Integer.parseInt(platformDefaults.getOrDefault(
-                FamilySettingKeyEnum.CROSS_FAMILY_LINK_MIN_AGREEMENTS.getCode(),
+                FamilySettingKeyEnum.CROSS_FAMILY_LINK_MIN_AGREEMENTS,
                 FamilySettingKeyEnum.CROSS_FAMILY_LINK_MIN_AGREEMENTS.getDefaultValue()));
         int written = 0;
         int resetToDefault = 0;
@@ -501,7 +500,7 @@ public class PlatformAdminApplicationService {
             }
             written++;
         }
-        logger.info("Family settings saved for familyId: {}, written: {}, resetToDefault: {}",
+        log.info("Family settings saved for familyId: {}, written: {}, resetToDefault: {}",
                 familyId, written, resetToDefault);
         eventPublisher.publishEvent(OperationPerformedEvent.of(operatorId, operatorName,
                 OPERATION_TYPE_SETTING_UPDATE,
@@ -529,7 +528,7 @@ public class PlatformAdminApplicationService {
         family.setUpdateTime(LocalDateTime.now());
         familyRepository.update(family);
 
-        logger.info("Family renamed, familyId: {}, oldName: {}, newName: {}", familyId, oldName, family.getName());
+        log.info("Family renamed, familyId: {}, oldName: {}, newName: {}", familyId, oldName, family.getName());
         publishFamilyOperation(new OperatorContextDTO(operatorId, operatorName, ipAddress),
                 OPERATION_TYPE_FAMILY_RENAME, "重命名家族：" + oldName + " -> " + family.getName(), familyId);
         return toRow(family);
@@ -559,7 +558,7 @@ public class PlatformAdminApplicationService {
         family.setUpdateTime(LocalDateTime.now());
         familyRepository.update(family);
 
-        logger.info("Family status changed, familyId: {}, {} -> {}", familyId, currentStatus.getCode(),
+        log.info("Family status changed, familyId: {}, {} -> {}", familyId, currentStatus.getCode(),
                 targetStatus.getCode());
         publishFamilyOperation(new OperatorContextDTO(operatorId, operatorName, ipAddress),
                 OPERATION_TYPE_FAMILY_STATUS,
@@ -613,7 +612,7 @@ public class PlatformAdminApplicationService {
         family.setUpdateTime(now);
         familyRepository.update(family);
 
-        logger.info("Family owner transferred, familyId: {}, from: {}, to: {}", familyId,
+        log.info("Family owner transferred, familyId: {}, from: {}, to: {}", familyId,
                 previousOwner == null ? null : previousOwner.getUserId(), targetUserId);
         if (previousOwner != null) {
             eventPublisher.publishEvent(MemberRoleChangedEvent.of(familyId, previousOwner.getUserId(),
@@ -636,6 +635,22 @@ public class PlatformAdminApplicationService {
      * @return 修复结果摘要
      */
     public GenerationRepairSummaryVO repairAllFamilies(Long operatorId, String operatorName, String ipAddress) {
+        GenerationRepairSummaryVO summary = repairEveryFamily();
+
+        String detail = "全平台世代修复：扫描 " + summary.getScannedFamilies() + " 个家族，修复 "
+                + summary.getRepairedFamilies() + " 个家族 / " + summary.getUpdatedNodes() + " 个节点，"
+                + "跳过已维护辈分 " + summary.getSkippedManagedFamilies() + " 个，无变化 "
+                + summary.getUnchangedFamilies() + " 个，失败 " + summary.getFailedFamilies() + " 个";
+        log.info(detail);
+        eventPublisher.publishEvent(OperationPerformedEvent.of(operatorId, operatorName,
+                OPERATION_TYPE_GENERATION_REPAIR, detail, TARGET_TYPE_FAMILY, null, null, ipAddress));
+        return summary;
+    }
+
+    /**
+     * 分页遍历全平台家族逐个修复，汇总为结果摘要。
+     */
+    private GenerationRepairSummaryVO repairEveryFamily() {
         int scanned = 0;
         int repaired = 0;
         int skippedManaged = 0;
@@ -664,7 +679,7 @@ public class PlatformAdminApplicationService {
                     if (failures.size() < REPAIR_FAILURE_SAMPLE_LIMIT) {
                         failures.add("家族 " + family.getId() + "(" + family.getName() + ")：" + ex.getMessage());
                     }
-                    logger.error("Generation repair failed for familyId: " + family.getId(), ex);
+                    log.error("Generation repair failed for familyId: " + family.getId(), ex);
                 }
             }
             if (page.size() < REPAIR_SCAN_PAGE_SIZE) {
@@ -681,13 +696,6 @@ public class PlatformAdminApplicationService {
         summary.setFailedFamilies(failed);
         summary.setUpdatedNodes(updatedNodes);
         summary.setFailures(failures);
-
-        String detail = "全平台世代修复：扫描 " + scanned + " 个家族，修复 " + repaired
-                + " 个家族 / " + updatedNodes + " 个节点，跳过已维护辈分 " + skippedManaged
-                + " 个，无变化 " + unchanged + " 个，失败 " + failed + " 个";
-        logger.info(detail);
-        eventPublisher.publishEvent(OperationPerformedEvent.of(operatorId, operatorName,
-                OPERATION_TYPE_GENERATION_REPAIR, detail, TARGET_TYPE_FAMILY, null, null, ipAddress));
         return summary;
     }
 
@@ -921,11 +929,12 @@ public class PlatformAdminApplicationService {
         return roleCode;
     }
 
-    private Map<String, String> loadOverrides(Long familyId) {
+    private Map<FamilySettingKeyEnum, String> loadOverrides(Long familyId) {
         List<FamilySetting> settings = familySettingRepository.findByFamilyId(familyId);
-        Map<String, String> overrides = new LinkedHashMap<>(settings.size() * 2);
+        Map<FamilySettingKeyEnum, String> overrides = new LinkedHashMap<>(settings.size() * 2);
         for (FamilySetting setting : settings) {
-            overrides.put(setting.getSettingKey(), setting.getSettingValue());
+            FamilySettingKeyEnum.findByCode(setting.getSettingKey())
+                    .ifPresent(key -> overrides.put(key, setting.getSettingValue()));
         }
         return overrides;
     }

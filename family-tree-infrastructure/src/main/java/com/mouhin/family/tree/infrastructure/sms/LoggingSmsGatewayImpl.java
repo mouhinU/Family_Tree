@@ -2,8 +2,7 @@ package com.mouhin.family.tree.infrastructure.sms;
 
 import com.mouhin.family.tree.common.util.DesensitizeUtils;
 import com.mouhin.family.tree.domain.gateway.SmsGateway;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -17,15 +16,14 @@ import org.springframework.stereotype.Component;
  * @author Family-Tree
  * @date 2026-11-22
  */
+@Slf4j
 @Component
 @ConditionalOnProperty(name = "aliyun.sms.enabled", havingValue = "false", matchIfMissing = true)
 public class LoggingSmsGatewayImpl implements SmsGateway {
 
-    private static final Logger logger = LoggerFactory.getLogger(LoggingSmsGatewayImpl.class);
-
     @Override
     public void sendVerificationCode(String phone, String code) {
-        logger.info("SMS verification code issued without gateway [log mode, aliyun.sms.enabled=false]:"
+        log.info("SMS verification code issued without gateway [log mode, aliyun.sms.enabled=false]:"
                 + " phone={}, codeLength={}", DesensitizeUtils.maskPhone(phone), code.length());
     }
 }

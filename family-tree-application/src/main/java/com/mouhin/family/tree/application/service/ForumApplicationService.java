@@ -10,8 +10,7 @@ import com.mouhin.family.tree.domain.entity.ForumReply;
 import com.mouhin.family.tree.domain.entity.ForumTopic;
 import com.mouhin.family.tree.domain.event.OperationPerformedEvent;
 import com.mouhin.family.tree.domain.repository.ForumRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,10 +26,9 @@ import java.util.stream.Collectors;
  * @author Family-Tree
  * @date 2026-08-30
  */
+@Slf4j
 @Service
 public class ForumApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(ForumApplicationService.class);
 
     /**
      * 内容摘要最大长度
@@ -82,7 +80,7 @@ public class ForumApplicationService {
         topic.setUpdateTime(LocalDateTime.now());
         topic.validateForCreate();
         forumRepository.saveTopic(topic);
-        logger.info("用户 {} 在家族 {} 发布论坛主题: id={}", userId, familyId, topic.getId());
+        log.info("用户 {} 在家族 {} 发布论坛主题: id={}", userId, familyId, topic.getId());
         eventPublisher.publishEvent(OperationPerformedEvent.of(userId, username, "FORUM_POST",
                 "发布论坛主题: " + topic.getTitle(), "forum_topic", topic.getId(), familyId, null));
         return topic.getId();
@@ -167,7 +165,7 @@ public class ForumApplicationService {
         domain.validateContent();
         forumRepository.saveReply(domain);
         forumRepository.incrementReplyCount(topicId);
-        logger.info("用户 {} 回复主题 {}: replyId={}", userId, topicId, domain.getId());
+        log.info("用户 {} 回复主题 {}: replyId={}", userId, topicId, domain.getId());
         return toReplyVO(domain, userId);
     }
 
@@ -200,7 +198,7 @@ public class ForumApplicationService {
         }
         forumRepository.removeRepliesByTopicId(topicId);
         forumRepository.removeTopicById(topicId);
-        logger.info("用户 {} 删除主题: id={}", userId, topicId);
+        log.info("用户 {} 删除主题: id={}", userId, topicId);
         eventPublisher.publishEvent(OperationPerformedEvent.of(userId, topic.getUsername(), "FORUM_DELETE",
                 "删除论坛主题: " + topic.getTitle(), "forum_topic", topicId, familyId, null));
     }
@@ -223,7 +221,7 @@ public class ForumApplicationService {
         }
         forumRepository.removeReplyById(replyId);
         forumRepository.decrementReplyCount(reply.getTopicId());
-        logger.info("用户 {} 删除回复: id={}, topicId={}", userId, replyId, reply.getTopicId());
+        log.info("用户 {} 删除回复: id={}, topicId={}", userId, replyId, reply.getTopicId());
     }
 
     /**

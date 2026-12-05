@@ -3,13 +3,13 @@ package com.mouhin.family.tree.web.integration;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestConstructor;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,21 +39,27 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @ActiveProfiles("h2")
 @Transactional
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class PrometheusEndpointIntegrationTest {
 
     private static final long ADMIN_USER_ID = 920L;
     private static final long ORDINARY_USER_ID = 921L;
     private static final String SCRAPE_TOKEN = "metrics-test-token-0123456789abcdef0123456789abcdef";
 
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
-    @Autowired
-    private WebApplicationContext applicationContext;
-    @Autowired
-    @Qualifier("webMvcObservationFilter")
-    private FilterRegistrationBean<ServerHttpObservationFilter> observationFilter;
-
+    private final JdbcTemplate jdbcTemplate;
+    private final WebApplicationContext applicationContext;
+    private final FilterRegistrationBean<ServerHttpObservationFilter> observationFilter;
     private MockMvc mockMvc;
+
+    PrometheusEndpointIntegrationTest(
+            JdbcTemplate jdbcTemplate,
+            WebApplicationContext applicationContext,
+            @Qualifier("webMvcObservationFilter")
+            FilterRegistrationBean<ServerHttpObservationFilter> observationFilter) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.applicationContext = applicationContext;
+        this.observationFilter = observationFilter;
+    }
 
     @BeforeEach
     void setUp() {

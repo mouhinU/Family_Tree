@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -35,20 +36,20 @@ class PlatformSettingDomainServiceTest {
 
     @Test
     void mergeFillsEveryRegisteredKeyWithDefault() {
-        Map<String, String> effective = service.mergeWithDefaults(null);
+        Map<PlatformSettingKeyEnum, String> effective = service.mergeWithDefaults(null);
 
         assertEquals(PlatformSettingKeyEnum.listAll().size(), effective.size());
         assertEquals(PlatformSettingKeyEnum.MAX_FAMILY_COUNT.getDefaultValue(),
-                effective.get(PlatformSettingKeyEnum.MAX_FAMILY_COUNT.getCode()));
+                effective.get(PlatformSettingKeyEnum.MAX_FAMILY_COUNT));
     }
 
     @Test
     void mergeAppliesOverrideAndIgnoresBlank() {
-        Map<String, String> overrides = new HashMap<>(4);
-        overrides.put(PlatformSettingKeyEnum.REGISTER_ENABLED.getCode(), "false");
-        overrides.put(PlatformSettingKeyEnum.MAX_FAMILY_COUNT.getCode(), "   ");
+        Map<PlatformSettingKeyEnum, String> overrides = new HashMap<>(4);
+        overrides.put(PlatformSettingKeyEnum.REGISTER_ENABLED, "false");
+        overrides.put(PlatformSettingKeyEnum.MAX_FAMILY_COUNT, "   ");
 
-        Map<String, String> effective = service.mergeWithDefaults(overrides);
+        Map<PlatformSettingKeyEnum, String> effective = service.mergeWithDefaults(overrides);
 
         assertFalse(service.isEnabled(effective, PlatformSettingKeyEnum.REGISTER_ENABLED));
         assertEquals(Integer.parseInt(PlatformSettingKeyEnum.MAX_FAMILY_COUNT.getDefaultValue()),
@@ -57,21 +58,28 @@ class PlatformSettingDomainServiceTest {
 
     @Test
     void familyScopedDefaultsKeepsOnlyFamilyKeys() {
-        Map<String, String> effective = service.mergeWithDefaults(
-                Map.of(PlatformSettingKeyEnum.MAX_FAMILY_COUNT.getCode(), "5"));
+        Map<PlatformSettingKeyEnum, String> effective = service.mergeWithDefaults(
+                Map.of(PlatformSettingKeyEnum.MAX_FAMILY_COUNT, "5"));
 
-        Map<String, String> familyDefaults = service.familyScopedDefaults(effective);
+        Map<FamilySettingKeyEnum, String> familyDefaults = service.familyScopedDefaults(effective);
 
-        assertTrue(familyDefaults.containsKey(FamilySettingKeyEnum.MAX_NODE_COUNT.getCode()));
-        assertFalse(familyDefaults.containsKey(PlatformSettingKeyEnum.MAX_FAMILY_COUNT.getCode()));
-        assertFalse(familyDefaults.containsKey(PlatformSettingKeyEnum.INVITE_JOIN_ENABLED.getCode()));
-        assertEquals(effective.get(FamilySettingKeyEnum.AI_FEATURE_ENABLED.getCode()),
-                familyDefaults.get(FamilySettingKeyEnum.AI_FEATURE_ENABLED.getCode()));
+        assertEquals(FamilySettingKeyEnum.listAll().size(), familyDefaults.size());
+        assertTrue(familyDefaults.containsKey(FamilySettingKeyEnum.MAX_NODE_COUNT));
+        assertEquals(effective.get(PlatformSettingKeyEnum.AI_FEATURE_ENABLED),
+                familyDefaults.get(FamilySettingKeyEnum.AI_FEATURE_ENABLED));
     }
 
     @Test
     void familyScopedDefaultsOnMissingInputReturnsEmpty() {
         assertTrue(service.familyScopedDefaults(null).isEmpty());
+    }
+
+    @Test
+    void matchingFamilyKeyPairsSameCodeAndRejectsPlatformOnly() {
+        assertEquals(Optional.of(FamilySettingKeyEnum.MAX_NODE_COUNT),
+                PlatformSettingKeyEnum.MAX_NODE_COUNT.matchingFamilyKey());
+        assertTrue(PlatformSettingKeyEnum.MAX_FAMILY_COUNT.matchingFamilyKey().isEmpty());
+        assertFalse(PlatformSettingKeyEnum.MAX_FAMILY_COUNT.isFamilyScoped());
     }
 
     @Test
@@ -129,7 +137,7 @@ class PlatformSettingDomainServiceTest {
 
     @Test
     void getIntParsesOverrideAndTrimsWhitespace() {
-        assertEquals(7, service.getInt(Map.of(PlatformSettingKeyEnum.MAX_FAMILY_COUNT.getCode(), " 7 "),
+        assertEquals(7, service.getInt(Map.of(PlatformSettingKeyEnum.MAX_FAMILY_COUNT, " 7 "),
                 PlatformSettingKeyEnum.MAX_FAMILY_COUNT));
         assertEquals(Integer.parseInt(PlatformSettingKeyEnum.MAX_FAMILY_COUNT.getDefaultValue()),
                 service.getInt(Map.of(), PlatformSettingKeyEnum.MAX_FAMILY_COUNT));

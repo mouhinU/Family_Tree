@@ -29,7 +29,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * 家族级配置读取应用服务单元测试：覆盖无覆盖时按默认放行、开关关闭拒绝、
- * 节点配额达上限拦截与非法配额回落默认值，以及家族 → 平台 → 代码的三级生效链。
+ * 节点配额达上限拦截与非法配额回落默认值、库中未登记配置行被跳过，以及家族 → 平台 → 代码的三级生效链。
  *
  * @author Family-Tree
  * @date 2026-11-15
@@ -81,12 +81,12 @@ class FamilySettingApplicationServiceTest {
     void withoutOverridesEverySwitchFollowsItsDefault() {
         when(familySettingRepository.findByFamilyId(FAMILY_ID)).thenReturn(List.of());
 
-        Map<String, String> effective = newService().effectiveSettings(FAMILY_ID);
+        Map<FamilySettingKeyEnum, String> effective = newService().effectiveSettings(FAMILY_ID);
 
         assertEquals(FamilySettingKeyEnum.AI_FEATURE_ENABLED.getDefaultValue(),
-                effective.get(FamilySettingKeyEnum.AI_FEATURE_ENABLED.getCode()));
+                effective.get(FamilySettingKeyEnum.AI_FEATURE_ENABLED));
         assertEquals(FamilySettingKeyEnum.MAX_NODE_COUNT.getDefaultValue(),
-                effective.get(FamilySettingKeyEnum.MAX_NODE_COUNT.getCode()));
+                effective.get(FamilySettingKeyEnum.MAX_NODE_COUNT));
     }
 
     @Test
@@ -144,11 +144,11 @@ class FamilySettingApplicationServiceTest {
     void platformOverrideFormsTheFamilyDefaultLayer() {
         when(familySettingRepository.findByFamilyId(FAMILY_ID)).thenReturn(List.of());
 
-        Map<String, String> effective = newService(
+        Map<FamilySettingKeyEnum, String> effective = newService(
                 List.of(platformOverride(FamilySettingKeyEnum.MAX_NODE_COUNT.getCode(), "20")))
                 .effectiveSettings(FAMILY_ID);
 
-        assertEquals("20", effective.get(FamilySettingKeyEnum.MAX_NODE_COUNT.getCode()));
+        assertEquals("20", effective.get(FamilySettingKeyEnum.MAX_NODE_COUNT));
     }
 
     @Test
@@ -156,23 +156,37 @@ class FamilySettingApplicationServiceTest {
         when(familySettingRepository.findByFamilyId(FAMILY_ID)).thenReturn(
                 List.of(override(FamilySettingKeyEnum.DATA_EXPORT_ENABLED.getCode(), "true")));
 
-        Map<String, String> effective = newService(
+        Map<FamilySettingKeyEnum, String> effective = newService(
                 List.of(platformOverride(FamilySettingKeyEnum.DATA_EXPORT_ENABLED.getCode(), "false")))
                 .effectiveSettings(FAMILY_ID);
 
-        assertEquals("true", effective.get(FamilySettingKeyEnum.DATA_EXPORT_ENABLED.getCode()));
+        assertEquals("true", effective.get(FamilySettingKeyEnum.DATA_EXPORT_ENABLED));
     }
 
     @Test
     void platformOnlyKeysNeverLeakIntoFamilyLayer() {
         when(familySettingRepository.findByFamilyId(FAMILY_ID)).thenReturn(List.of());
 
-        Map<String, String> effective = newService(
+        Map<FamilySettingKeyEnum, String> effective = newService(
                 List.of(platformOverride(PlatformSettingKeyEnum.MAX_FAMILY_COUNT.getCode(), "3")))
                 .effectiveSettings(FAMILY_ID);
 
         assertEquals(FamilySettingKeyEnum.MAX_NODE_COUNT.getDefaultValue(),
-                effective.get(FamilySettingKeyEnum.MAX_NODE_COUNT.getCode()));
-        assertTrue(effective.keySet().stream().noneMatch(PlatformSettingKeyEnum.REGISTER_ENABLED.getCode()::equals));
+                effective.get(FamilySettingKeyEnum.MAX_NODE_COUNT));
+        assertEquals(FamilySettingKeyEnum.listAll().size(), effective.size());
+    }
+
+    @Test
+    void unregisteredOverrideRowsAreSkippedInsteadOfCrashing() {
+        when(familySettingRepository.findByFamilyId(FAMILY_ID)).thenReturn(
+                List.of(override("LEGACY_REMOVED_KEY", "true"),
+                        override(FamilySettingKeyEnum.DATA_EXPORT_ENABLED.getCode(), "false")));
+
+        Map<FamilySettingKeyEnum, String> effective = newService(
+                List.of(platformOverride("LEGACY_REMOVED_KEY", "true")))
+                .effectiveSettings(FAMILY_ID);
+
+        assertEquals("false", effective.get(FamilySettingKeyEnum.DATA_EXPORT_ENABLED));
+        assertEquals(FamilySettingKeyEnum.listAll().size(), effective.size());
     }
 }

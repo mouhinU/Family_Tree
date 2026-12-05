@@ -50,7 +50,7 @@
 | JDBC | `mysql-connector-j`（web :67）/ `h2`（web :62，test & 本地文件库） | `mysql-connector-j 9.7.0` / `h2 2.3.232`（根 pom 钉版） |
 | ORM 运行时 | 由 boot4 starter 带入 | `mybatis 3.5.19`、`mybatis-spring 4.0.0`、`mybatis-plus-* 3.5.17` |
 | Actuator | `spring-boot-starter-actuator`（web :32，仅暴露 `health,info`） | 随 parent |
-| JSON | **Jackson 2 与 3 同时在类路径**：源码 import 走 `tools.jackson.core:jackson-databind`（domain :38、application :42 → `3.1.5`），而 common :30 依赖 `com.fasterxml.jackson.core:jackson-annotations`（`2.21`），且 Spring AI 2.0.0 仍拉入 `jackson-databind 2.21.5` | 见下行命令 |
+| JSON | **Jackson 2 与 3 同时在类路径**：源码 import 走 `tools.jackson.core:jackson-databind`（domain :44、application :42 → `3.1.5`），而 common :30 依赖 `com.fasterxml.jackson.core:jackson-annotations`（`2.21`），且 Spring AI 2.0.0 仍拉入 `jackson-databind 2.21.5` | 见下行命令 |
 | LLM | `spring-ai-starter-model-openai`（infrastructure :38） | `2.0.0` |
 | 样板 | `lombok`（五模块 `provided`；`spring-boot-maven-plugin` 已把它 exclude 出 fat jar） | 随 parent |
 | 测试 | `spring-boot-starter-test`（五模块 test scope）+ `embedded-redis`（application test :78） | `1.4.3` |
@@ -74,7 +74,7 @@ family-tree-web             可执行 jar：controller / interceptor / filter / 
 | 模块 | 直接依赖（本仓库 pom 行号） | 关键约束 |
 |---|---|---|
 | common | lombok(:25)、jackson-annotations(:30)、jakarta.validation-api(:35)、jsoup(:40)、lunar(:45)（[pom.xml:25-51](../family-tree-common/pom.xml#L25)） | **不依赖任何业务模块**；`dto` / `result` 承担 client 角色 |
-| domain | common(:26)、`spring-boot-starter`(:32)、jackson-databind(:38)、lombok(:44) | 允许 `@Service` 装配（ADR-004）；禁止持久化 / Web 注解与 DO |
+| domain | common(:26)、spring-context(:32)、slf4j-api(:38)、jackson-databind(:44)、lombok(:50) | 允许 `@Service` 装配（ADR-004）；禁止持久化 / Web 注解与 DO。**2026-12-04 随台账 G19 把原 `spring-boot-starter` 收窄为 `spring-context` + `slf4j-api`**，domain 的 compile / runtime 面自此不含 `spring-boot*` 与 logback（Boot 仅经 test-scope 的 `spring-boot-starter-test` :57 进入）；domain 亦不再引用 `common.dto`（台账 G19 闭环，树形 / 详情视图改用 `domain.entity.FamilyTreeNode` / `FamilyNodeDetail`） |
 | infrastructure | domain(:26)、mybatis-plus-boot4-starter(:32)、`spring-ai-starter-model-openai`(:38)、data-redis(:44)、dypnsapi(:50) | DO 与 Mapper 只在此层；34 个手写转换器（EX-20261202-001） |
 | application | domain(:26)、infrastructure(:32)、jackson-databind(:42)、spring-security-crypto(:48)、data-redis(:54)、micrometer-core(:60)、embedded-redis(test :78) | 事务落在 `XxxApplicationService` 公开方法（ADR-005） |
 | web | application(:20)、`starter-webmvc`(:24)/`validation`(:28)/`actuator`(:32)/`websocket`(:41)/`aspectj`(:45)、`starter-session-data-redis`(:50)、caffeine(:56)、h2(:62)、mysql-connector-j(:67)、flyway(:74)+flyway-mysql(:78)、zxing `core`(:90)+`javase`(:94) | 只有 web 依赖数据库驱动与迁移脚本；不含业务逻辑；`spring-boot-maven-plugin`(:109) 在此打 fat jar |

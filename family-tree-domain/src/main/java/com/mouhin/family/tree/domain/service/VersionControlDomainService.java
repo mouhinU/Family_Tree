@@ -1,5 +1,6 @@
 package com.mouhin.family.tree.domain.service;
 
+import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import com.mouhin.family.tree.common.exception.BusinessException;
@@ -10,8 +11,6 @@ import com.mouhin.family.tree.domain.entity.NodeHistory;
 import com.mouhin.family.tree.domain.entity.RelationHistory;
 import com.mouhin.family.tree.domain.repository.HistoryRepository;
 import com.mouhin.family.tree.domain.repository.SnapshotRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
@@ -24,10 +23,10 @@ import java.util.*;
  * @author Family-Tree
  * @date 2026-08-28
  */
+@Slf4j
 @Service
 public class VersionControlDomainService {
 
-    private static final Logger logger = LoggerFactory.getLogger(VersionControlDomainService.class);
     private static final JsonMapper objectMapper = JsonMapper.builder().build();
 
     /**
@@ -135,7 +134,7 @@ public class VersionControlDomainService {
         try {
             return objectMapper.readValue(nodeData, FamilyNode.class);
         } catch (Exception e) {
-            logger.error("节点版本数据解析失败", e);
+            log.error("节点版本数据解析失败", e);
             throw new BusinessException("版本数据无法解析，无法回滚");
         }
     }
@@ -329,7 +328,7 @@ public class VersionControlDomainService {
                 }
             }
         } catch (Exception e) {
-            logger.error("版本对比失败", e);
+            log.error("版本对比失败", e);
             throw new BusinessException("版本对比失败: " + e.getMessage());
         }
 
@@ -372,7 +371,7 @@ public class VersionControlDomainService {
             snapshotData.put("relations", relations);
             snapshot.setSnapshotData(objectMapper.writeValueAsString(snapshotData));
         } catch (Exception e) {
-            logger.error("序列化快照数据失败", e);
+            log.error("序列化快照数据失败", e);
             throw new BusinessException("创建快照失败: " + e.getMessage());
         }
 
@@ -399,7 +398,7 @@ public class VersionControlDomainService {
         try {
             return objectMapper.writeValueAsString(obj);
         } catch (Exception e) {
-            logger.warn("对象序列化失败", e);
+            log.warn("对象序列化失败", e);
             return null;
         }
     }

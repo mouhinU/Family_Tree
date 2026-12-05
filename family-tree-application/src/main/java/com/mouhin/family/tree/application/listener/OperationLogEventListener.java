@@ -21,8 +21,7 @@ import com.mouhin.family.tree.domain.event.OperationPerformedEvent;
 import com.mouhin.family.tree.domain.event.RelationCreatedEvent;
 import com.mouhin.family.tree.domain.event.RelationDeletedEvent;
 import com.mouhin.family.tree.domain.event.RelationUpdatedEvent;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 
@@ -34,10 +33,9 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * @author Family-Tree
  * @date 2026-08-27
  */
+@Slf4j
 @Component
 public class OperationLogEventListener {
-
-    private static final Logger logger = LoggerFactory.getLogger(OperationLogEventListener.class);
 
     private final OperationLogApplicationService operationLogApplicationService;
 
@@ -64,7 +62,7 @@ public class OperationLogEventListener {
                     event.ipAddress()
             ));
         } catch (Exception e) {
-            logger.error("Failed to log NodeCreatedEvent for family={}, nodeId={}",
+            log.error("Failed to log NodeCreatedEvent for family={}, nodeId={}",
                     event.familyId(), event.nodeId(), e);
         }
     }
@@ -88,7 +86,7 @@ public class OperationLogEventListener {
                     event.ipAddress()
             ));
         } catch (Exception e) {
-            logger.error("Failed to log NodeUpdatedEvent for family={}, nodeId={}",
+            log.error("Failed to log NodeUpdatedEvent for family={}, nodeId={}",
                     event.familyId(), event.nodeId(), e);
         }
     }
@@ -112,7 +110,7 @@ public class OperationLogEventListener {
                     event.ipAddress()
             ));
         } catch (Exception e) {
-            logger.error("Failed to log NodeDeletedEvent for family={}, nodeId={}",
+            log.error("Failed to log NodeDeletedEvent for family={}, nodeId={}",
                     event.familyId(), event.nodeId(), e);
         }
     }
@@ -137,7 +135,7 @@ public class OperationLogEventListener {
                     event.ipAddress()
             ));
         } catch (Exception e) {
-            logger.error("Failed to log NodeColorUpdatedEvent for family={}",
+            log.error("Failed to log NodeColorUpdatedEvent for family={}",
                     event.familyId(), e);
         }
     }
@@ -162,7 +160,7 @@ public class OperationLogEventListener {
                     event.ipAddress()
             ));
         } catch (Exception e) {
-            logger.error("Failed to log RelationCreatedEvent for family={}, relationId={}",
+            log.error("Failed to log RelationCreatedEvent for family={}, relationId={}",
                     event.familyId(), event.relationId(), e);
         }
     }
@@ -187,7 +185,7 @@ public class OperationLogEventListener {
                     event.ipAddress()
             ));
         } catch (Exception e) {
-            logger.error("Failed to log RelationUpdatedEvent for family={}, relationId={}",
+            log.error("Failed to log RelationUpdatedEvent for family={}, relationId={}",
                     event.familyId(), event.relationId(), e);
         }
     }
@@ -212,7 +210,7 @@ public class OperationLogEventListener {
                     event.ipAddress()
             ));
         } catch (Exception e) {
-            logger.error("Failed to log RelationDeletedEvent for family={}, relationId={}",
+            log.error("Failed to log RelationDeletedEvent for family={}, relationId={}",
                     event.familyId(), event.relationId(), e);
         }
     }
@@ -238,7 +236,7 @@ public class OperationLogEventListener {
                     event.ipAddress()
             ));
         } catch (Exception e) {
-            logger.error("Failed to log GedcomImportedEvent for family={}",
+            log.error("Failed to log GedcomImportedEvent for family={}",
                     event.familyId(), e);
         }
     }
@@ -262,7 +260,7 @@ public class OperationLogEventListener {
                     null
             ));
         } catch (Exception e) {
-            logger.error("Failed to log MemberRemovedEvent for family={}, userId={}",
+            log.error("Failed to log MemberRemovedEvent for family={}, userId={}",
                     event.familyId(), event.userId(), e);
         }
     }
@@ -286,7 +284,7 @@ public class OperationLogEventListener {
                     null
             ));
         } catch (Exception e) {
-            logger.error("Failed to log MemberRoleChangedEvent for family={}, userId={}",
+            log.error("Failed to log MemberRoleChangedEvent for family={}, userId={}",
                     event.familyId(), event.userId(), e);
         }
     }
@@ -310,7 +308,7 @@ public class OperationLogEventListener {
                     null
             ));
         } catch (Exception e) {
-            logger.error("Failed to log FamilyMessageDeletedEvent for family={}, messageId={}",
+            log.error("Failed to log FamilyMessageDeletedEvent for family={}, messageId={}",
                     event.familyId(), event.messageId(), e);
         }
     }
@@ -334,7 +332,7 @@ public class OperationLogEventListener {
                     null
             ));
         } catch (Exception e) {
-            logger.error("Failed to log GenerationUpdatedEvent for family={}",
+            log.error("Failed to log GenerationUpdatedEvent for family={}",
                     event.familyId(), e);
         }
     }
@@ -358,7 +356,7 @@ public class OperationLogEventListener {
                     null
             ));
         } catch (Exception e) {
-            logger.error("Failed to log MemberJoinedEvent for family={}, userId={}",
+            log.error("Failed to log MemberJoinedEvent for family={}, userId={}",
                     event.familyId(), event.userId(), e);
         }
     }
@@ -382,7 +380,7 @@ public class OperationLogEventListener {
                     null
             ));
         } catch (Exception e) {
-            logger.error("Failed to log FamilyCreatedEvent for family={}",
+            log.error("Failed to log FamilyCreatedEvent for family={}",
                     event.familyId(), e);
         }
     }
@@ -406,7 +404,7 @@ public class OperationLogEventListener {
                     null
             ));
         } catch (Exception e) {
-            logger.error("Failed to log FamilyMessagePostedEvent for family={}, messageId={}",
+            log.error("Failed to log FamilyMessagePostedEvent for family={}, messageId={}",
                     event.familyId(), event.messageId(), e);
         }
     }
@@ -430,7 +428,7 @@ public class OperationLogEventListener {
                     null
             ));
         } catch (Exception e) {
-            logger.error("Failed to log FamilyOfferingMadeEvent for family={}, nodeId={}",
+            log.error("Failed to log FamilyOfferingMadeEvent for family={}, nodeId={}",
                     event.familyId(), event.nodeId(), e);
         }
     }
@@ -456,7 +454,7 @@ public class OperationLogEventListener {
                     event.ipAddress()
             ));
         } catch (Exception e) {
-            logger.error("Failed to log OperationPerformedEvent: type={}", event.operationType(), e);
+            log.error("Failed to log OperationPerformedEvent: type={}", event.operationType(), e);
         }
     }
 

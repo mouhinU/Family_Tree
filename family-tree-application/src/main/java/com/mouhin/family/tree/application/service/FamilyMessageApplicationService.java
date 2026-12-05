@@ -9,8 +9,7 @@ import com.mouhin.family.tree.domain.entity.FamilyMessage;
 import com.mouhin.family.tree.domain.event.FamilyMessageDeletedEvent;
 import com.mouhin.family.tree.domain.event.FamilyMessagePostedEvent;
 import com.mouhin.family.tree.domain.repository.FamilyMessageRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,10 +26,9 @@ import java.util.stream.Collectors;
  * @author Family-Tree
  * @date 2026-08-25
  */
+@Slf4j
 @Service
 public class FamilyMessageApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(FamilyMessageApplicationService.class);
 
     /**
      * 分页单页条数上限（C4：拼接进 LIMIT 的 size 必须受上限常量约束）
@@ -65,28 +63,11 @@ public class FamilyMessageApplicationService {
         }
 
         // 校验分类，默认普通留言
-        String category = dto.getCategory();
-        if (category != null && !category.isBlank()) {
-            MessageCategoryEnum.fromCode(category);
-        } else {
-            category = MessageCategoryEnum.GENERAL.getCode();
-        }
+        String category = resolveCategory(dto);
 
         // 回复校验：父留言必须存在且为顶级留言
         Long parentId = dto.getParentId();
-        if (parentId != null) {
-            FamilyMessage parent = familyMessageRepository.findById(parentId);
-            if (parent == null) {
-                throw new BusinessException("被回复的留言不存在");
-            }
-            if (!parent.isRootMessage()) {
-                throw new BusinessException("只能回复顶级留言");
-            }
-            // 回复必须属于当前会话家族，阻断跨家族刷回复
-            if (!Objects.equals(parent.getFamilyId(), familyId)) {
-                throw new BusinessException("无权回复该留言");
-            }
-        }
+        validateReplyTarget(familyId, parentId);
 
         FamilyMessage message = new FamilyMessage();
         message.setFamilyId(familyId);
@@ -107,8 +88,40 @@ public class FamilyMessageApplicationService {
             familyMessageRepository.incrementReplyCount(parentId);
         }
 
-        logger.info("用户 {} 在家族 {} 发布留言: id={}, parentId={}, category={}", userId, familyId, message.getId(), parentId, category);
+        log.info("用户 {} 在家族 {} 发布留言: id={}, parentId={}, category={}",
+                userId, familyId, message.getId(), parentId, category);
         eventPublisher.publishEvent(FamilyMessagePostedEvent.of(familyId, message.getId(), userId, parentId));
+    }
+
+    /**
+     * 解析留言分类：空白按普通留言处理，非法分类由枚举转换抛出校验错误。
+     */
+    private String resolveCategory(MessageCreateDTO dto) {
+        String category = dto.getCategory();
+        if (category != null && !category.isBlank()) {
+            MessageCategoryEnum.fromCode(category);
+            return category;
+        }
+        return MessageCategoryEnum.GENERAL.getCode();
+    }
+
+    /**
+     * 校验被回复的留言：必须存在、为顶级留言且属于当前家族，阻断跨家族刷回复。
+     */
+    private void validateReplyTarget(Long familyId, Long parentId) {
+        if (parentId == null) {
+            return;
+        }
+        FamilyMessage parent = familyMessageRepository.findById(parentId);
+        if (parent == null) {
+            throw new BusinessException("被回复的留言不存在");
+        }
+        if (!parent.isRootMessage()) {
+            throw new BusinessException("只能回复顶级留言");
+        }
+        if (!Objects.equals(parent.getFamilyId(), familyId)) {
+            throw new BusinessException("无权回复该留言");
+        }
     }
 
     /**
@@ -254,7 +267,7 @@ public class FamilyMessageApplicationService {
         }
 
         familyMessageRepository.removeById(messageId);
-        logger.info("用户 {} 删除留言: id={}", userId, messageId);
+        log.info("用户 {} 删除留言: id={}", userId, messageId);
         eventPublisher.publishEvent(FamilyMessageDeletedEvent.of(message.getFamilyId(), messageId, userId));
     }
 
@@ -280,7 +293,7 @@ public class FamilyMessageApplicationService {
 
         familyMessageRepository.saveLike(messageId, userId, familyId);
         familyMessageRepository.incrementLikeCount(messageId);
-        logger.info("用户 {} 点赞留言: id={}", userId, messageId);
+        log.info("用户 {} 点赞留言: id={}", userId, messageId);
     }
 
     /**
@@ -304,6 +317,6 @@ public class FamilyMessageApplicationService {
 
         familyMessageRepository.removeLike(messageId, userId);
         familyMessageRepository.decrementLikeCount(messageId);
-        logger.info("用户 {} 取消点赞留言: id={}", userId, messageId);
+        log.info("用户 {} 取消点赞留言: id={}", userId, messageId);
     }
 }

@@ -7,8 +7,7 @@ import com.mouhin.family.tree.domain.repository.FamilyMemberRepository;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
@@ -31,10 +30,9 @@ import java.time.Duration;
  * @author Family-Tree
  * @date 2026-08-27
  */
+@Slf4j
 @Component
 public class FamilyStatisticsEventListener {
-
-    private static final Logger logger = LoggerFactory.getLogger(FamilyStatisticsEventListener.class);
 
     /**
      * Redis Key 前缀
@@ -80,9 +78,9 @@ public class FamilyStatisticsEventListener {
             stringRedisTemplate.opsForValue().set(MEMBER_COUNT_KEY_PREFIX + event.familyId(),
                     String.valueOf(count), CACHE_EXPIRE_DURATION);
             memberJoinCounter.increment();
-            logger.debug("Refreshed member count for family={}, count={}", event.familyId(), count);
+            log.debug("Refreshed member count for family={}, count={}", event.familyId(), count);
         } catch (Exception e) {
-            logger.error("Failed to refresh member count for family={}", event.familyId(), e);
+            log.error("Failed to refresh member count for family={}", event.familyId(), e);
         }
     }
 
@@ -98,9 +96,9 @@ public class FamilyStatisticsEventListener {
             stringRedisTemplate.opsForValue().set(NODE_COUNT_KEY_PREFIX + event.familyId(),
                     String.valueOf(count), CACHE_EXPIRE_DURATION);
             nodeCreateCounter.increment();
-            logger.debug("Refreshed node count for family={}, count={}", event.familyId(), count);
+            log.debug("Refreshed node count for family={}, count={}", event.familyId(), count);
         } catch (Exception e) {
-            logger.error("Failed to refresh node count for family={}", event.familyId(), e);
+            log.error("Failed to refresh node count for family={}", event.familyId(), e);
         }
     }
 
@@ -115,7 +113,7 @@ public class FamilyStatisticsEventListener {
                 "1", CACHE_EXPIRE_DURATION);
         stringRedisTemplate.opsForValue().set(NODE_COUNT_KEY_PREFIX + event.familyId(),
                 "0", CACHE_EXPIRE_DURATION);
-        logger.debug("Initialized statistics cache for new family={}", event.familyId());
+        log.debug("Initialized statistics cache for new family={}", event.familyId());
     }
 
     /**

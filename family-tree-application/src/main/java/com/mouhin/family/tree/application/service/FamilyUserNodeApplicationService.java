@@ -22,8 +22,7 @@ import com.mouhin.family.tree.domain.repository.FamilyMemberRepository;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
 import com.mouhin.family.tree.domain.repository.FamilyUserNodeRepository;
 import com.mouhin.family.tree.domain.repository.UserRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -53,10 +52,9 @@ import java.util.regex.Pattern;
  * @author Family-Tree
  * @date 2026-11-05
  */
+@Slf4j
 @Service
 public class FamilyUserNodeApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(FamilyUserNodeApplicationService.class);
 
     /**
      * 脱敏姓名特征字符（隐私保护把姓名部分替换为 * 或 ?），此类姓名不宜作登录用户名
@@ -124,7 +122,7 @@ public class FamilyUserNodeApplicationService {
         } catch (DuplicateKeyException e) {
             // 用户名预检查无法覆盖并发写入，仅在账号创建冲突时以节点ID兜底重试一次
             String fallbackUsername = AccountConsts.NODE_ACCOUNT_USERNAME_PREFIX + nodeId;
-            logger.warn("Node account username collision, retrying with node-based username: nodeId={} username={}",
+            log.warn("Node account username collision, retrying with node-based username: nodeId={} username={}",
                     nodeId, username);
             userId = userAuthApplicationService.provisionAccount(
                     fallbackUsername, node.getName(), AccountConsts.NODE_ACCOUNT_INITIAL_PASSWORD);
@@ -186,16 +184,35 @@ public class FamilyUserNodeApplicationService {
             throw new AccessDeniedException("您已不属于该家族");
         }
         FamilyUserNode existing = familyUserNodeRepository.findByFamilyIdAndUserId(familyId, userId);
-
         if (nodeId == null) {
-            if (existing != null) {
-                familyUserNodeRepository.removeByFamilyIdAndUserId(familyId, userId);
-                eventPublisher.publishEvent(UserNodeUnboundEvent.of(familyId, userId, existing.getNodeId()));
-                logger.info("User unbound from node: familyId={} userId={}", familyId, userId);
-            }
+            unbindMyNode(familyId, userId, existing);
             return;
         }
 
+        FamilyNode node = requireBindableNode(familyId, userId, nodeId);
+        LocalDateTime now = LocalDateTime.now();
+        saveOrUpdateBinding(existing, familyId, userId, nodeId, now);
+        backfillProfileFromNode(userRepository.findById(userId), node);
+        eventPublisher.publishEvent(UserNodeBoundEvent.of(familyId, userId, nodeId));
+        log.info("User bound to node: familyId={} userId={} nodeId={}", familyId, userId, nodeId);
+    }
+
+    /**
+     * 解除标记：未绑定时为幂等空操作。
+     */
+    private void unbindMyNode(Long familyId, Long userId, FamilyUserNode existing) {
+        if (existing == null) {
+            return;
+        }
+        familyUserNodeRepository.removeByFamilyIdAndUserId(familyId, userId);
+        eventPublisher.publishEvent(UserNodeUnboundEvent.of(familyId, userId, existing.getNodeId()));
+        log.info("User unbound from node: familyId={} userId={}", familyId, userId);
+    }
+
+    /**
+     * 校验目标节点归属本家族且未被其他账号标记，返回该节点。
+     */
+    private FamilyNode requireBindableNode(Long familyId, Long userId, Long nodeId) {
         FamilyNode node = familyNodeRepository.findById(nodeId);
         if (node == null || !Objects.equals(node.getFamilyId(), familyId)) {
             throw new BusinessException("节点不存在或不属于当前家族");
@@ -204,8 +221,14 @@ public class FamilyUserNodeApplicationService {
         if (nodeBinding != null && !Objects.equals(nodeBinding.getUserId(), userId)) {
             throw new ConflictException("该节点已被其他账号标记，请先由该账号解除标记");
         }
+        return node;
+    }
 
-        LocalDateTime now = LocalDateTime.now();
+    /**
+     * 落库绑定关系：无记录则新建，已绑定其它节点则改指，已绑定同一节点则不写。
+     */
+    private void saveOrUpdateBinding(FamilyUserNode existing, Long familyId, Long userId,
+                                     Long nodeId, LocalDateTime now) {
         if (existing == null) {
             FamilyUserNode binding = new FamilyUserNode();
             binding.setFamilyId(familyId);
@@ -228,9 +251,6 @@ public class FamilyUserNodeApplicationService {
                 throw new ConflictException("节点或账号绑定发生冲突，请刷新后重试");
             }
         }
-        backfillProfileFromNode(userRepository.findById(userId), node);
-        eventPublisher.publishEvent(UserNodeBoundEvent.of(familyId, userId, nodeId));
-        logger.info("User bound to node: familyId={} userId={} nodeId={}", familyId, userId, nodeId);
     }
 
     /**
@@ -259,7 +279,7 @@ public class FamilyUserNodeApplicationService {
         user.setNickname(nodeName);
         user.setUpdateTime(LocalDateTime.now());
         userRepository.update(user);
-        logger.info("Synced nickname from renamed node: userId={} nodeId={} nickname={}",
+        log.info("Synced nickname from renamed node: userId={} nodeId={} nickname={}",
                 user.getId(), nodeId, nodeName);
     }
 
@@ -284,7 +304,7 @@ public class FamilyUserNodeApplicationService {
         familyUserNodeRepository.removeByFamilyIdAndUserId(familyId, binding.getUserId());
         removeMemberIfPresent(familyId, binding.getUserId());
         userRepository.deleteById(binding.getUserId());
-        logger.info("Reclaimed auto-provisioned account on node deletion: familyId={} nodeId={} userId={}",
+        log.info("Reclaimed auto-provisioned account on node deletion: familyId={} nodeId={} userId={}",
                 familyId, nodeId, binding.getUserId());
     }
 
@@ -296,7 +316,7 @@ public class FamilyUserNodeApplicationService {
     @Transactional(rollbackFor = Exception.class)
     public void clearFamilyBindings(Long familyId) {
         familyUserNodeRepository.removeByFamilyId(familyId);
-        logger.info("Cleared all user-node bindings for familyId={}", familyId);
+        log.info("Cleared all user-node bindings for familyId={}", familyId);
     }
 
     /**
@@ -357,7 +377,7 @@ public class FamilyUserNodeApplicationService {
         member.setCreateTime(now);
         member.setUpdateTime(now);
         familyMemberRepository.save(member);
-        logger.info("Ensured family membership for provisioned node account: familyId={} userId={}", familyId, userId);
+        log.info("Ensured family membership for provisioned node account: familyId={} userId={}", familyId, userId);
     }
 
     /**
@@ -408,7 +428,7 @@ public class FamilyUserNodeApplicationService {
         }
         user.setUpdateTime(LocalDateTime.now());
         userRepository.update(user);
-        logger.info("Backfilled user profile from bound node: userId={} nodeId={}", user.getId(), node.getId());
+        log.info("Backfilled user profile from bound node: userId={} nodeId={}", user.getId(), node.getId());
     }
 
     /**
@@ -488,7 +508,7 @@ public class FamilyUserNodeApplicationService {
                             OperationLogConsts.OP_NODE_UNLINK, "解除账号自动亲族链接",
                             OperationLogConsts.TARGET_NODE_LINK, link.getId(),
                             link.getSrcFamilyId(), null));
-                    logger.info("Released account-derived cross-family link: linkId={} userId={} {}<->{}",
+                    log.info("Released account-derived cross-family link: linkId={} userId={} {}<->{}",
                             link.getId(), userId, link.getSrcNodeId(), link.getDstNodeId());
                 }
             }
@@ -523,7 +543,7 @@ public class FamilyUserNodeApplicationService {
                 existing.setConfirmedBy(null);
                 existing.setUpdateTime(now);
                 crossFamilyLinkRepository.update(existing);
-                logger.info("Upgraded suggested link to account link: linkId={} userId={}",
+                log.info("Upgraded suggested link to account link: linkId={} userId={}",
                         existing.getId(), user.getId());
             }
             return;
@@ -543,7 +563,7 @@ public class FamilyUserNodeApplicationService {
         eventPublisher.publishEvent(OperationPerformedEvent.of(user.getId(), user.getUsername(),
                 OperationLogConsts.OP_NODE_LINK, "账号多族绑定自动建立亲族链接",
                 OperationLogConsts.TARGET_NODE_LINK, link.getId(), link.getSrcFamilyId(), null));
-        logger.info("Created account-derived cross-family link: linkId={} userId={} {}<->{}",
+        log.info("Created account-derived cross-family link: linkId={} userId={} {}<->{}",
                 link.getId(), user.getId(), link.getSrcNodeId(), link.getDstNodeId());
     }
 

@@ -2,8 +2,7 @@ package com.mouhin.family.tree.domain.service;
 
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import lombok.Getter;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -21,10 +20,9 @@ import java.util.List;
  * @author Family-Tree
  * @date 2026-08-30
  */
+@Slf4j
 @Service
 public class BirthdayReminderDomainService {
-
-    private static final Logger logger = LoggerFactory.getLogger(BirthdayReminderDomainService.class);
 
     /**
      * 计算未来 N 天内即将到来的生日列表
@@ -63,7 +61,7 @@ public class BirthdayReminderDomainService {
                 }
             } catch (Exception e) {
                 // 2月29日等特殊日期 withYear 会抛异常，跳过该节点
-                logger.warn("Failed to calculate birthday for node {}: {}", node.getId(), e.getMessage());
+                log.warn("Failed to calculate birthday for node {}: {}", node.getId(), e.getMessage());
             }
         }
 

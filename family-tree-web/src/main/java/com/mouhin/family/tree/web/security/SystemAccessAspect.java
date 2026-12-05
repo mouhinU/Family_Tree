@@ -5,12 +5,11 @@ import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.exception.AccessDeniedException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.security.MessageDigest;
@@ -28,11 +27,10 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  * @author Family-Tree
  * @date 2026-11-15
  */
+@Slf4j
 @Aspect
 @Component
 public class SystemAccessAspect {
-
-    private static final Logger logger = LoggerFactory.getLogger(SystemAccessAspect.class);
 
     /**
      * 会话缺失（未登录）时的统一提示
@@ -68,7 +66,7 @@ public class SystemAccessAspect {
             throw new AccessDeniedException(NO_SESSION_MESSAGE);
         }
         if (!platformAdminService.isPlatformAdmin(userId)) {
-            logger.warn("Blocked platform admin endpoint for userId: {}", userId);
+            log.warn("Blocked platform admin endpoint for userId: {}", userId);
             throw new AccessDeniedException("无系统管理权限");
         }
         return joinPoint.proceed();
@@ -95,7 +93,7 @@ public class SystemAccessAspect {
     private Long currentUserId() {
         RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
         if (!(attributes instanceof ServletRequestAttributes servletAttributes)) {
-            logger.debug("No servlet request bound to current thread while enforcing platform admin access");
+            log.debug("No servlet request bound to current thread while enforcing platform admin access");
             return null;
         }
         HttpSession session = servletAttributes.getRequest().getSession(false);

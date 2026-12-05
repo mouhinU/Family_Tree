@@ -11,8 +11,7 @@ import com.mouhin.family.tree.domain.entity.Menu;
 import com.mouhin.family.tree.domain.entity.RoleMenu;
 import com.mouhin.family.tree.domain.repository.MenuRepository;
 import com.mouhin.family.tree.domain.repository.RoleMenuRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -27,10 +26,9 @@ import java.util.Set;
  * @author Family-Tree
  * @date 2026-11-29
  */
+@Slf4j
 @Service
 public class MenuApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(MenuApplicationService.class);
 
     private final MenuRepository menuRepository;
     private final RoleMenuRepository roleMenuRepository;
@@ -70,19 +68,19 @@ public class MenuApplicationService {
         for (Menu menu : menuRepository.findAllEnabled()) {
             MenuKeyEnum menuKey = MenuKeyEnum.findByCode(menu.getMenuKey()).orElse(null);
             if (menuKey == null) {
-                logger.warn("Skip menu with unknown key: {}", menu.getMenuKey());
+                log.warn("Skip menu with unknown key: {}", menu.getMenuKey());
                 continue;
             }
             if (!grantedMenuKeys.contains(menuKey.getCode())) {
                 continue;
             }
             if (!menuKey.getCapability().getCode().equals(menu.getRequiredCapability())) {
-                logger.warn("Skip menu with mismatched capability, key: {}, database: {}, code: {}",
+                log.warn("Skip menu with mismatched capability, key: {}, database: {}, code: {}",
                         menuKey.getCode(), menu.getRequiredCapability(), menuKey.getCapability().getCode());
                 continue;
             }
             if (!isAllowedByAnyRole(menuKey.getCapability(), roles)) {
-                logger.warn("Skip menu without capable role grant, key: {}", menuKey.getCode());
+                log.warn("Skip menu without capable role grant, key: {}", menuKey.getCode());
                 continue;
             }
             if (!isFamilyMenu(menuKey) || family == null || family.getId() == null) {
@@ -113,12 +111,12 @@ public class MenuApplicationService {
             roles.add(RoleKeyEnum.FAMILY_GUEST);
         } else {
             if (family.getCurrentRole() == null || family.getCurrentRole().isBlank()) {
-                logger.warn("Missing family role for current menu, userId: {}", userId);
+                log.warn("Missing family role for current menu, userId: {}", userId);
             } else {
                 try {
                     roles.add(RoleKeyEnum.fromFamilyRole(family.getCurrentRole()));
                 } catch (IllegalArgumentException ex) {
-                    logger.warn("Unknown family role for current menu, userId: {}, role: {}",
+                    log.warn("Unknown family role for current menu, userId: {}, role: {}",
                             userId, family.getCurrentRole());
                 }
             }
@@ -138,16 +136,16 @@ public class MenuApplicationService {
         for (RoleMenu grant : roleMenuRepository.findByRoleKeys(roleKeys)) {
             RoleKeyEnum role = RoleKeyEnum.findByCode(grant.getRoleKey()).orElse(null);
             if (role == null) {
-                logger.warn("Skip role menu grant with unknown role: {}", grant.getRoleKey());
+                log.warn("Skip role menu grant with unknown role: {}", grant.getRoleKey());
                 continue;
             }
             MenuKeyEnum menu = MenuKeyEnum.findByCode(grant.getMenuKey()).orElse(null);
             if (menu == null) {
-                logger.warn("Skip role menu grant with unknown menu, role: {}", grant.getRoleKey());
+                log.warn("Skip role menu grant with unknown menu, role: {}", grant.getRoleKey());
                 continue;
             }
             if (!menu.getCapability().allows(role)) {
-                logger.warn("Skip over-privileged role menu grant, role: {}, menu: {}",
+                log.warn("Skip over-privileged role menu grant, role: {}, menu: {}",
                         role.getCode(), menu.getCode());
                 continue;
             }

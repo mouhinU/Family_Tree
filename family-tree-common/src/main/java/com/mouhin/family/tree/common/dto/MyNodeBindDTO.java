@@ -1,5 +1,6 @@
 package com.mouhin.family.tree.common.dto;
 
+import jakarta.validation.constraints.Positive;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -16,5 +17,6 @@ public class MyNodeBindDTO {
     /**
      * 本人节点ID；为空表示取消标记
      */
+    @Positive(message = "族人编号无效")
     private Long nodeId;
 }

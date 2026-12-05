@@ -113,7 +113,7 @@ class CrossFamilyLinkProposalApplicationServiceTest {
         bindVoter(FAMILY_ID, FIRST_VOTER_ID, NODE_ID);
         bindVoter(OTHER_FAMILY_ID, SECOND_VOTER_ID, OTHER_NODE_ID);
         when(platformSettingService.familyScopedDefaults()).thenReturn(Map.of(
-                FamilySettingKeyEnum.CROSS_FAMILY_LINK_MIN_AGREEMENTS.getCode(), "1"));
+                FamilySettingKeyEnum.CROSS_FAMILY_LINK_MIN_AGREEMENTS, "1"));
         when(platformSettingService.getInt(any())).thenReturn(30);
         when(familySettingRepository.findByFamilyId(anyLong())).thenReturn(List.of());
         when(proposalRepository.findByIdForUpdate(PROPOSAL_ID)).thenReturn(proposal);

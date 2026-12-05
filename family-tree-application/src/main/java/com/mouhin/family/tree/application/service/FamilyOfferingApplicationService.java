@@ -12,8 +12,7 @@ import com.mouhin.family.tree.domain.event.FamilyOfferingMadeEvent;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
 import com.mouhin.family.tree.domain.repository.FamilyOfferingRepository;
 import com.mouhin.family.tree.domain.repository.UserRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,10 +28,9 @@ import java.util.stream.Collectors;
  * @author Family-Tree
  * @date 2026-08-25
  */
+@Slf4j
 @Service
 public class FamilyOfferingApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(FamilyOfferingApplicationService.class);
 
     /**
      * 最近祭奠时间展示格式
@@ -101,7 +99,8 @@ public class FamilyOfferingApplicationService {
         record.setUpdateTime(LocalDateTime.now());
         familyOfferingRepository.save(record);
 
-        logger.info("Offering recorded id={} type={} user={} node={} family={}", record.getId(), type.getDescription(), userId, dto.getNodeId(), familyId);
+        log.info("Offering recorded id={} type={} user={} node={} family={}",
+                record.getId(), type.getDescription(), userId, dto.getNodeId(), familyId);
         eventPublisher.publishEvent(FamilyOfferingMadeEvent.of(familyId, dto.getNodeId(), userId));
     }
 

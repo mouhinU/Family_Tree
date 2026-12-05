@@ -7,8 +7,7 @@ import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.entity.MemorialMessage;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
 import com.mouhin.family.tree.domain.repository.MemorialMessageRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,10 +22,9 @@ import java.util.stream.Collectors;
  * @author Family-Tree
  * @date 2026-08-30
  */
+@Slf4j
 @Service
 public class MemorialApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(MemorialApplicationService.class);
 
     private final MemorialMessageRepository memorialMessageRepository;
     private final FamilyNodeRepository familyNodeRepository;
@@ -80,7 +78,7 @@ public class MemorialApplicationService {
         message.setCreateTime(LocalDateTime.now());
         message.validateContent();
         memorialMessageRepository.save(message);
-        logger.info("用户 {} 为节点 {} 发布缅怀留言: id={}", userId, nodeId, message.getId());
+        log.info("用户 {} 为节点 {} 发布缅怀留言: id={}", userId, nodeId, message.getId());
         return toVO(message, userId);
     }
 
@@ -101,7 +99,7 @@ public class MemorialApplicationService {
             throw new BusinessException("只能删除自己的留言");
         }
         memorialMessageRepository.removeById(id);
-        logger.info("用户 {} 删除缅怀留言: id={}", userId, id);
+        log.info("用户 {} 删除缅怀留言: id={}", userId, id);
     }
 
     /**

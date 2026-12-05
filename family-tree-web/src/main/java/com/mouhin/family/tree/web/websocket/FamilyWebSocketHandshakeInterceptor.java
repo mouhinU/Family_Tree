@@ -2,8 +2,7 @@ package com.mouhin.family.tree.web.websocket;
 
 import com.mouhin.family.tree.application.service.FamilyStatusGuardApplicationService;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.http.server.ServletServerHttpRequest;
@@ -27,10 +26,9 @@ import java.util.Map;
  * @author Family-Tree
  * @date 2026-11-10
  */
+@Slf4j
 @Component
 public class FamilyWebSocketHandshakeInterceptor implements HandshakeInterceptor {
-
-    private static final Logger logger = LoggerFactory.getLogger(FamilyWebSocketHandshakeInterceptor.class);
 
     /** WebSocket 会话属性键：用户ID */
     public static final String ATTR_USER_ID = "userId";
@@ -44,6 +42,12 @@ public class FamilyWebSocketHandshakeInterceptor implements HandshakeInterceptor
         this.familyStatusGuardService = familyStatusGuardService;
     }
 
+    /**
+     * 握手前置校验：同源 + 已登录 + 实时成员关系，通过后把服务端会话身份写入握手属性。
+     *
+     * @param attributes Spring {@link HandshakeInterceptor} 强制的属性容器签名，
+     *                   非本层返回类型，不属红线 #17 射程
+     */
     @Override
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
                                    WebSocketHandler wsHandler, Map<String, Object> attributes) {
@@ -53,24 +57,24 @@ public class FamilyWebSocketHandshakeInterceptor implements HandshakeInterceptor
         HttpServletRequest httpRequest = servletRequest.getServletRequest();
 
         if (!isSameOrigin(request)) {
-            logger.warn("WebSocket handshake rejected: cross-origin request from {}", request.getURI());
+            log.warn("WebSocket handshake rejected: cross-origin request from {}", request.getURI());
             return false;
         }
 
         HttpSession session = httpRequest.getSession(false);
         if (session == null) {
-            logger.warn("WebSocket handshake rejected: no HTTP session");
+            log.warn("WebSocket handshake rejected: no HTTP session");
             return false;
         }
         Long userId = (Long) session.getAttribute(FamilyTreeConsts.SESSION_USER_ID);
         if (userId == null) {
-            logger.warn("WebSocket handshake rejected: unauthenticated session {}", session.getId());
+            log.warn("WebSocket handshake rejected: unauthenticated session {}", session.getId());
             return false;
         }
 
         Long familyId = (Long) session.getAttribute(FamilyTreeConsts.SESSION_FAMILY_ID);
         if (familyId == null || !familyStatusGuardService.isMember(familyId, userId)) {
-            logger.warn("WebSocket handshake rejected: user {} is not a member of family {}", userId, familyId);
+            log.warn("WebSocket handshake rejected: user {} is not a member of family {}", userId, familyId);
             return false;
         }
         attributes.put(ATTR_USER_ID, userId);

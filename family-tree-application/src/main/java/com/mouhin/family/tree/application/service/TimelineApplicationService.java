@@ -10,8 +10,7 @@ import com.mouhin.family.tree.domain.repository.FamilyEventRepository;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
 import com.mouhin.family.tree.domain.repository.FamilyRelationRepository;
 import com.mouhin.family.tree.domain.repository.TimelineEventRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,10 +27,9 @@ import java.util.stream.Collectors;
  * @author Family-Tree
  * @date 2026-09-12
  */
+@Slf4j
 @Service
 public class TimelineApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(TimelineApplicationService.class);
 
     private final TimelineEventRepository timelineEventRepository;
     private final FamilyNodeRepository familyNodeRepository;
@@ -138,7 +136,7 @@ public class TimelineApplicationService {
         TimelineEvent existing = timelineEventRepository.findBySourceAndType(sourceType, sourceId, eventType);
         if (existing != null) {
             timelineEventRepository.removeById(existing.getId());
-            logger.info("Removed timeline event: sourceType={}, sourceId={}, eventType={}",
+            log.info("Removed timeline event: sourceType={}, sourceId={}, eventType={}",
                     sourceType, sourceId, eventType);
         }
     }
@@ -237,7 +235,7 @@ public class TimelineApplicationService {
             existing.setNodeId(draft.nodeId());
             existing.setRelationId(draft.relationId());
             timelineEventRepository.update(existing);
-            logger.debug("Updated timeline event: sourceType={}, sourceId={}, eventType={}",
+            log.debug("Updated timeline event: sourceType={}, sourceId={}, eventType={}",
                     draft.sourceType(), draft.sourceId(), draft.eventType());
         } else {
             TimelineEvent event = new TimelineEvent();
@@ -252,7 +250,7 @@ public class TimelineApplicationService {
             event.setNewlyAdded(isNew);
             event.validateForCreate();
             timelineEventRepository.save(event);
-            logger.debug("Created timeline event: sourceType={}, sourceId={}, eventType={}, isNew={}",
+            log.debug("Created timeline event: sourceType={}, sourceId={}, eventType={}, isNew={}",
                     draft.sourceType(), draft.sourceId(), draft.eventType(), isNew);
         }
     }
@@ -313,7 +311,7 @@ public class TimelineApplicationService {
             }
         }
 
-        logger.info("Backfilled {} timeline events for family {}", count, familyId);
+        log.info("Backfilled {} timeline events for family {}", count, familyId);
         return count;
     }
 

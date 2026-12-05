@@ -7,9 +7,8 @@ import com.mouhin.family.tree.web.util.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.stereotype.Component;
 import org.springframework.web.method.HandlerMethod;
@@ -31,10 +30,9 @@ import java.util.Set;
  * @author Family-Tree
  * @date 2026-08-09
  */
+@Slf4j
 @Component
 public class RateLimitInterceptor implements HandlerInterceptor {
-
-    private static final Logger logger = LoggerFactory.getLogger(RateLimitInterceptor.class);
 
     /**
      * 默认写限流的计数命名空间
@@ -131,7 +129,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
 
     private boolean reject(HttpServletResponse response, HttpServletRequest request, Rule rule,
                            RateLimiter.Decision decision) throws Exception {
-        logger.warn("限流命中: rule={}, dimension={}, path={}, count={}, windowSeconds={}",
+        log.warn("限流命中: rule={}, dimension={}, path={}, count={}, windowSeconds={}",
                 rule.name(), rule.dimension(), request.getRequestURI(), decision.count(), rule.windowSeconds());
         response.setStatus(429);
         response.setContentType("application/json;charset=UTF-8");

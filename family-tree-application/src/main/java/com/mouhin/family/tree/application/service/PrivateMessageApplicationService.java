@@ -11,8 +11,7 @@ import com.mouhin.family.tree.domain.entity.User;
 import com.mouhin.family.tree.domain.repository.FamilyMemberRepository;
 import com.mouhin.family.tree.domain.repository.PrivateMessageRepository;
 import com.mouhin.family.tree.domain.repository.UserRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,10 +30,9 @@ import java.util.stream.Collectors;
  * @author Family-Tree
  * @date 2026-08-30
  */
+@Slf4j
 @Service
 public class PrivateMessageApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(PrivateMessageApplicationService.class);
 
     /**
      * 会话聚合时拉取的最近消息条数上限
@@ -96,7 +94,7 @@ public class PrivateMessageApplicationService {
         message.setCreateTime(LocalDateTime.now());
         message.validateContent();
         privateMessageRepository.save(message);
-        logger.info("用户 {} 向用户 {} 发送私信: id={}", senderId, dto.getReceiverId(), message.getId());
+        log.info("用户 {} 向用户 {} 发送私信: id={}", senderId, dto.getReceiverId(), message.getId());
         return toVO(message, senderId);
     }
 

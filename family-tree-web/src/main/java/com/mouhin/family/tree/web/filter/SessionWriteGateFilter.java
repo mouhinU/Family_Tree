@@ -2,10 +2,9 @@ package com.mouhin.family.tree.web.filter;
 
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.result.Result;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import tools.jackson.databind.json.JsonMapper;
 
 import jakarta.servlet.Filter;
@@ -33,9 +32,9 @@ import java.util.concurrent.TimeUnit;
  * @author Family-Tree
  * @date 2026-11-30
  */
+@Slf4j
 public class SessionWriteGateFilter implements Filter {
 
-    private static final Logger logger = LoggerFactory.getLogger(SessionWriteGateFilter.class);
     private static final int FILTER_ORDER = 3;
     private static final Duration WRITE_LEASE = Duration.ofMinutes(30);
     private static final String LOCK_SESSION_ID_ATTRIBUTE = SessionWriteGateFilter.class.getName() + ".sessionId";
@@ -114,7 +113,7 @@ public class SessionWriteGateFilter implements Filter {
         try {
             redisTemplate.execute(RELEASE_SCRIPT, List.of(key), (String) owner);
         } catch (RuntimeException e) {
-            logger.warn("Failed to release session write lock for sessionId: {}", sessionId, e);
+            log.warn("Failed to release session write lock for sessionId: {}", sessionId, e);
         }
     }
 
@@ -140,7 +139,7 @@ public class SessionWriteGateFilter implements Filter {
             Long ttl = redisTemplate.getExpire(key, TimeUnit.SECONDS);
             return ttl == null || ttl < 0L ? 0L : ttl;
         } catch (RuntimeException e) {
-            logger.warn("Failed to read session write lock TTL for key: {}", key, e);
+            log.warn("Failed to read session write lock TTL for key: {}", key, e);
             return 0L;
         }
     }

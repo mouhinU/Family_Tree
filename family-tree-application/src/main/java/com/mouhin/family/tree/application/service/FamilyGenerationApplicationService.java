@@ -6,8 +6,7 @@ import com.mouhin.family.tree.common.exception.BusinessException;
 import com.mouhin.family.tree.domain.entity.FamilyGeneration;
 import com.mouhin.family.tree.domain.event.GenerationUpdatedEvent;
 import com.mouhin.family.tree.domain.repository.FamilyGenerationRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,10 +21,9 @@ import java.util.stream.Collectors;
  * @author Family-Tree
  * @date 2026-08-25
  */
+@Slf4j
 @Service
 public class FamilyGenerationApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(FamilyGenerationApplicationService.class);
 
     private final FamilyGenerationRepository familyGenerationRepository;
     private final ApplicationEventPublisher eventPublisher;
@@ -72,7 +70,7 @@ public class FamilyGenerationApplicationService {
             }
             saveSingleGeneration(familyId, dto);
         }
-        logger.info("Saved {} generation names for family={}", dtos.size(), familyId);
+        log.info("Saved {} generation names for family={}", dtos.size(), familyId);
         eventPublisher.publishEvent(GenerationUpdatedEvent.of(familyId));
     }
 

@@ -4,8 +4,7 @@ import com.mouhin.family.tree.application.service.FamilyUserNodeApplicationServi
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.event.NodeCreatedEvent;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -20,10 +19,9 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * @author Family-Tree
  * @date 2026-11-05
  */
+@Slf4j
 @Component
 public class NodeAccountProvisioningEventListener {
-
-    private static final Logger logger = LoggerFactory.getLogger(NodeAccountProvisioningEventListener.class);
 
     private final FamilyNodeRepository familyNodeRepository;
     private final FamilyUserNodeApplicationService familyUserNodeApplicationService;
@@ -44,21 +42,21 @@ public class NodeAccountProvisioningEventListener {
         try {
             FamilyNode node = familyNodeRepository.findById(event.nodeId());
             if (node == null) {
-                logger.warn("Cannot provision account: node not found, familyId={}, nodeId={}",
+                log.warn("Cannot provision account: node not found, familyId={}, nodeId={}",
                         event.familyId(), event.nodeId());
                 return;
             }
             if (node.isDeceased()) {
-                logger.info("Skip account provisioning for deceased node, familyId={}, nodeId={}",
+                log.info("Skip account provisioning for deceased node, familyId={}, nodeId={}",
                         event.familyId(), node.getId());
                 return;
             }
 
             Long userId = familyUserNodeApplicationService.provisionAndBindNodeAccount(node);
-            logger.info("Account provisioned and bound for family node: userId={}, familyId={}, nodeId={}",
+            log.info("Account provisioned and bound for family node: userId={}, familyId={}, nodeId={}",
                     userId, event.familyId(), node.getId());
         } catch (Exception e) {
-            logger.error("Failed to provision account for NodeCreatedEvent, familyId={}, nodeId={}",
+            log.error("Failed to provision account for NodeCreatedEvent, familyId={}, nodeId={}",
                     event.familyId(), event.nodeId(), e);
         }
     }

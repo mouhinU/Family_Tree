@@ -5,8 +5,6 @@ import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
 import com.mouhin.family.tree.domain.service.DeathAnniversaryDomainService;
 import lombok.Getter;
 import lombok.Setter;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -20,8 +18,6 @@ import java.util.Set;
  */
 @Service
 public class DeathAnniversaryApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(DeathAnniversaryApplicationService.class);
 
     private final FamilyNodeRepository familyNodeRepository;
     private final DeathAnniversaryDomainService deathAnniversaryDomainService;

@@ -214,6 +214,18 @@ public enum PlatformSettingKeyEnum {
      * @return 存在同名家族配置键时返回 true
      */
     public boolean isFamilyScoped() {
-        return FamilySettingKeyEnum.findByCode(code).isPresent();
+        return matchingFamilyKey().isPresent();
+    }
+
+    /**
+     * 解析该平台配置键对应的家族配置键。
+     * <p>
+     * 家族生效链的默认层以家族配置键为键域，故从平台层挑默认值时需一次把平台键翻译成家族键，
+     * 避免调用方先判 {@link #isFamilyScoped()} 再按编码二次查找而把两个键域混在字符串上。
+     *
+     * @return 同名家族配置键；平台独有键返回空
+     */
+    public Optional<FamilySettingKeyEnum> matchingFamilyKey() {
+        return FamilySettingKeyEnum.findByCode(code);
     }
 }

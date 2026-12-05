@@ -252,13 +252,16 @@ public class ConflictException extends BusinessException {
 
 ## 九、日志规约
 
-- **目标口径（AGENTS.md 红线 #5）**：新增类统一用 Lombok `@Slf4j`——类上加注解，编译期自动生成名为 **`log`** 的静态字段，
-  直接 `log.debug(...)`，无需 import `Logger` / `LoggerFactory`。
-- **现状实测（2026-12-02，勿凭记忆改口径）**：`family-tree-*/src/main` 内 `@Slf4j` 命中 **0** 个，显式
-  `LoggerFactory.getLogger` 命中 **68** 个文件（字段名统一为 `logger`），已按包级例外登记在
-  [exceptions/EX-20261202-002.yml](exceptions/EX-20261202-002.yml)。据此：
-  - **修改存量类时保持该类既有形态**，不得为把 `logger` 改名成 `log` 而整文件改写（纯 churn，且会掩盖真实改动）；
-  - **新建类按红线用 `@Slf4j`**（本仓库首个先例即确立口径），不得再新增手写 `LoggerFactory` 声明。
+- **口径（AGENTS.md 红线 #5）**：类上加 Lombok `@Slf4j`——编译期自动生成名为 **`log`** 的静态字段，直接
+  `log.debug(...)`，无需 import `Logger` / `LoggerFactory`；**不得**再新增手写 `LoggerFactory` 声明。
+- **现状实测（2026-12-05 复跑，取代 2026-12-02 的双轨口径）**：`family-tree-*/src/main` 内显式
+  `LoggerFactory.getLogger` 命中 **0**、`org.slf4j` 显式 import 命中 **0**、`@Slf4j` 命中 **62** 个类
+  （`src/main` 共 538 个 Java 文件，其余类无日志需求）。演进链：2026-12-02 登记 68 个文件并走
+  [exceptions/EX-20261202-002.yml](exceptions/EX-20261202-002.yml) 包级豁免 → 2026-12-05 随台账 G14 余项删死类
+  降至 67 → **同日经用户点名授权随台账 G09 全量改写归零，该例外记录已 `status: revoked`**。
+  因此本仓库**不再有"保持该类既有形态"的分支**：任何类需要日志即加 `@Slf4j`，字段名一律 `log`。
+- 改写为纯样板替换：未改任何日志语句、级别或参数；其中 5 个类的 `logger` 字段零调用（死字段），
+  按红线 #5 直接删除而未加 `@Slf4j`，故 `@Slf4j` 类数（62）少于原声明数（67）。
 - `@Slf4j` 底层仍是 SLF4J API，故仍**不得**直接依赖 Log4j / Logback API。
 
 ```java
@@ -312,7 +315,7 @@ public class XxxApplicationService {
 
 | 反模式                                                   | 危害                                | 正解                                                                              |
 |-------------------------------------------------------|-----------------------------------|---------------------------------------------------------------------------------|
-| 字段 `@Autowired` 注入                                    | 隐藏依赖、难以测试、启动期 NPE                 | 构造器注入 + `final`，面向接口（AGENTS.md 红线 #1 / D10） |
+| 字段 `@Autowired` 注入                                    | 隐藏依赖、难以测试、启动期 NPE                 | 构造器注入 + `final`，面向接口（AGENTS.md 红线 #1 / D10）；**测试类同口径**，集成测试用类级 `@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)` 装配（[testing-guideline.md](testing-guideline.md) §3，2026-12-05 随台账 G24 收口） |
 | `Executors.newXxxThreadPool` / 循环内 `new Thread`       | 无界队列 / OOM、线程失控                   | `ThreadPoolExecutor` 显式参数（§六）                                                   |
 | `foreach` 里 `remove` / `add`                          | `ConcurrentModificationException` | `Iterator.remove()` 或 `removeIf`（§五）                                            |
 | SQL 用 `${}` 拼接、`SELECT *`                             | 注入 + 无谓 IO                        | 一律 `#{}`，动态列走白名单，显式列字段（[data-and-migration-guideline.md](data-and-migration-guideline.md) §二、[security-guideline.md](security-guideline.md) §9）                        |

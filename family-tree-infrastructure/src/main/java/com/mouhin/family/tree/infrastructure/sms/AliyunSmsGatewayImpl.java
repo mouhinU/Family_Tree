@@ -9,8 +9,7 @@ import com.mouhin.family.tree.common.constant.SmsConsts;
 import com.mouhin.family.tree.common.exception.BusinessException;
 import com.mouhin.family.tree.common.util.DesensitizeUtils;
 import com.mouhin.family.tree.domain.gateway.SmsGateway;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -29,11 +28,10 @@ import java.util.Map;
  * @author Family-Tree
  * @date 2026-11-23
  */
+@Slf4j
 @Component
 @ConditionalOnProperty(name = "aliyun.sms.enabled", havingValue = "true")
 public class AliyunSmsGatewayImpl implements SmsGateway {
-
-    private static final Logger logger = LoggerFactory.getLogger(AliyunSmsGatewayImpl.class);
 
     /**
      * 短信认证服务发送成功返回码
@@ -88,16 +86,16 @@ public class AliyunSmsGatewayImpl implements SmsGateway {
             if (body == null || !SMS_OK.equals(body.getCode())) {
                 String bizCode = body == null ? "null" : body.getCode();
                 String bizMessage = body == null ? "空响应" : body.getMessage();
-                logger.error("Aliyun SMS verify code send rejected: phone={}, bizCode={}, bizMessage={}, requestId={}",
+                log.error("Aliyun SMS verify code send rejected: phone={}, bizCode={}, bizMessage={}, requestId={}",
                         DesensitizeUtils.maskPhone(phone), bizCode, bizMessage, requestId(response));
                 throw new BusinessException("验证码发送失败，请稍后重试");
             }
-            logger.info("Aliyun SMS verify code sent: phone={}, requestId={}", DesensitizeUtils.maskPhone(phone),
+            log.info("Aliyun SMS verify code sent: phone={}, requestId={}", DesensitizeUtils.maskPhone(phone),
                     requestId(response));
         } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
-            logger.error("Aliyun SMS verify code call failed: phone={}, err={}",
+            log.error("Aliyun SMS verify code call failed: phone={}, err={}",
                     DesensitizeUtils.maskPhone(phone), e.getMessage(), e);
             throw new BusinessException("验证码发送失败，请稍后重试");
         }
@@ -132,7 +130,7 @@ public class AliyunSmsGatewayImpl implements SmsGateway {
                     try {
                         local = new Client(config);
                     } catch (Exception e) {
-                        logger.error("Aliyun SMS client init failed: {}", e.getMessage(), e);
+                        log.error("Aliyun SMS client init failed: {}", e.getMessage(), e);
                         throw new BusinessException("短信服务未就绪，请联系管理员");
                     }
                     client = local;

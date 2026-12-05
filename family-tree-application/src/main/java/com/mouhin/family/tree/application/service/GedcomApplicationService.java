@@ -21,8 +21,7 @@ import com.mouhin.family.tree.domain.repository.FamilyRepository;
 import com.mouhin.family.tree.domain.repository.FamilyUserNodeRepository;
 import com.mouhin.family.tree.domain.service.GedcomGeneratorDomainService;
 import com.mouhin.family.tree.domain.service.GedcomParserDomainService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,10 +43,9 @@ import java.util.Map;
  * @author Family-Tree
  * @date 2026-08-28
  */
+@Slf4j
 @Service
 public class GedcomApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(GedcomApplicationService.class);
 
     private static final DateTimeFormatter ISO_DATE_FORMAT = DateTimeFormatter.ISO_LOCAL_DATE;
 
@@ -132,7 +130,7 @@ public class GedcomApplicationService {
         Family family = familyRepository.findById(familyId);
         String familyName = family != null ? family.getName() : "Family";
 
-        logger.info("Exporting GEDCOM for family={}, nodes={}, relations={}",
+        log.info("Exporting GEDCOM for family={}, nodes={}, relations={}",
                 familyId, nodes.size(), relations.size());
         eventPublisher.publishEvent(OperationPerformedEvent.of(userId, username, "GEDCOM_EXPORT",
                 "导出族谱数据(GEDCOM): " + nodes.size() + " 个节点, " + relations.size() + " 条关系",
@@ -175,21 +173,10 @@ public class GedcomApplicationService {
 
         // 覆盖模式：清空现有数据
         if (overwrite) {
-            familyRelationRepository.findByFamilyId(familyId)
-                    .forEach(r -> familyRelationRepository.removeById(r.getId()));
-            familyNodeRepository.removeByFamilyId(familyId);
-            // 节点已整体重建，旧的用户绑定一律失效
-            familyUserNodeRepository.removeByFamilyId(familyId);
-            logger.info("Cleared existing data for family={} before import", familyId);
+            clearFamilyData(familyId);
         }
 
-        // 创建节点
-        Map<String, Long> xrefToNodeId = new HashMap<>(data.getIndividuals().size());
-        for (GedcomIndividual individual : data.getIndividuals()) {
-            FamilyNode node = convertToFamilyNode(individual, familyId, userId);
-            familyNodeRepository.save(node);
-            xrefToNodeId.put(individual.getXref(), node.getId());
-        }
+        Map<String, Long> xrefToNodeId = importIndividuals(familyId, userId, data);
 
         // 创建关系
         int relationCount = createRelationsFromGedcom(data, familyId, userId, xrefToNodeId);
@@ -202,17 +189,48 @@ public class GedcomApplicationService {
         eventPublisher.publishEvent(GedcomImportedEvent.of(familyId, xrefToNodeId.size(),
                 relationCount, overwrite, userId, operator.getUsername(), operator.getIpAddress()));
 
-        // 构建结果
+        return buildImportResult(familyId, data, xrefToNodeId.size(), relationCount);
+    }
+
+    /**
+     * 覆盖式导入前清空家族的节点、关系与用户绑定。
+     */
+    private void clearFamilyData(Long familyId) {
+        familyRelationRepository.findByFamilyId(familyId)
+                .forEach(r -> familyRelationRepository.removeById(r.getId()));
+        familyNodeRepository.removeByFamilyId(familyId);
+        // 节点已整体重建，旧的用户绑定一律失效
+        familyUserNodeRepository.removeByFamilyId(familyId);
+        log.info("Cleared existing data for family={} before import", familyId);
+    }
+
+    /**
+     * 逐个写入 GEDCOM 个人记录，返回 xref → 新节点ID 的映射。
+     */
+    private Map<String, Long> importIndividuals(Long familyId, Long userId, GedcomData data) {
+        Map<String, Long> xrefToNodeId = new HashMap<>(data.getIndividuals().size());
+        for (GedcomIndividual individual : data.getIndividuals()) {
+            FamilyNode node = convertToFamilyNode(individual, familyId, userId);
+            familyNodeRepository.save(node);
+            xrefToNodeId.put(individual.getXref(), node.getId());
+        }
+        return xrefToNodeId;
+    }
+
+    /**
+     * 组装导入结果（含用户可读摘要）。
+     */
+    private GedcomImportResultVO buildImportResult(Long familyId, GedcomData data,
+                                                   int importedNodes, int importedRelations) {
         GedcomImportResultVO result = new GedcomImportResultVO();
-        result.setImportedNodeCount(xrefToNodeId.size());
-        result.setImportedRelationCount(relationCount);
+        result.setImportedNodeCount(importedNodes);
+        result.setImportedRelationCount(importedRelations);
         result.setParsedIndividualCount(data.getIndividuals().size());
         result.setParsedFamilyCount(data.getFamilies().size());
-        result.setMessage(String.format("成功导入 %d 个节点、%d 条关系",
-                xrefToNodeId.size(), relationCount));
+        result.setMessage(String.format("成功导入 %d 个节点、%d 条关系", importedNodes, importedRelations));
 
-        logger.info("GEDCOM import completed for family={}: {} nodes, {} relations",
-                familyId, xrefToNodeId.size(), relationCount);
+        log.info("GEDCOM import completed for family={}: {} nodes, {} relations",
+                familyId, importedNodes, importedRelations);
         return result;
     }
 

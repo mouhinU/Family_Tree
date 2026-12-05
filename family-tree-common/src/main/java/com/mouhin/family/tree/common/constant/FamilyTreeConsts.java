@@ -57,9 +57,17 @@ public final class FamilyTreeConsts {
      */
     public static final int DEFAULT_PAGE = 1;
     /**
-     * 默认分页大小
+     * 列表类接口的默认每页大小
      */
-    public static final int DEFAULT_PAGE_SIZE = 50;
+    public static final int DEFAULT_PAGE_SIZE = 20;
+    /**
+     * 时间线接口的默认每页大小：事件按年铺陈，取 20 会截断单年记录
+     */
+    public static final int TIMELINE_DEFAULT_PAGE_SIZE = 50;
+    /**
+     * 生日 / 忌日提醒接口的默认提前天数
+     */
+    public static final int DEFAULT_REMINDER_DAYS = 30;
     /**
      * 批量接口的单次入参上限（标色节点列表、辈分批量保存等）
      */

@@ -59,7 +59,8 @@ public class FamilyStatusInterceptor implements HandlerInterceptor {
     }
 
     @Override
-    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
+    public boolean preHandle(HttpServletRequest request, HttpServletResponse response,
+                             Object handler) throws Exception {
         String path = request.getRequestURI();
         if (path == null || isAlwaysAllowed(path) || isEscapePath(request, path)) {
             return true;

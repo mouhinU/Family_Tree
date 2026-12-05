@@ -22,8 +22,7 @@ import com.mouhin.family.tree.domain.repository.FamilyRepository;
 import com.mouhin.family.tree.domain.repository.FamilyUserNodeRepository;
 import com.mouhin.family.tree.domain.repository.UserRepository;
 import com.mouhin.family.tree.domain.service.AffinityFamilyDomainService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,10 +47,9 @@ import java.util.Objects;
  * @author Family-Tree
  * @date 2026-11-20
  */
+@Slf4j
 @Service
 public class AffinityFamilyApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(AffinityFamilyApplicationService.class);
 
     /**
      * 候选清单返回条数上限（防大族谱同名爆炸拖垮详情弹窗）
@@ -213,7 +211,7 @@ public class AffinityFamilyApplicationService {
         eventPublisher.publishEvent(OperationPerformedEvent.of(userId, operator.getUsername(),
                 OperationLogConsts.OP_NODE_UNLINK, "解除亲族关联",
                 OperationLogConsts.TARGET_NODE_LINK, linkId, familyId, operator.getIpAddress()));
-        logger.info("Cross-family link removed: linkId={} by userId={}", linkId, userId);
+        log.info("Cross-family link removed: linkId={} by userId={}", linkId, userId);
     }
 
     /**

@@ -1,6 +1,7 @@
 package com.mouhin.family.tree.infrastructure.ai;
 
 import com.mouhin.family.tree.common.exception.BusinessException;
+import com.mouhin.family.tree.domain.entity.AiEntryDraft;
 import com.mouhin.family.tree.domain.gateway.AiChatGateway;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -24,7 +25,7 @@ public class DisabledAiChatGatewayImpl implements AiChatGateway {
     }
 
     @Override
-    public <T> T chatForEntity(String systemPrompt, String userPrompt, Class<T> targetType) {
+    public AiEntryDraft chatForEntryDraft(String systemPrompt, String userPrompt) {
         throw new BusinessException("AI 功能未启用，请在配置中设置 ai.llm.enabled=true");
     }
 }

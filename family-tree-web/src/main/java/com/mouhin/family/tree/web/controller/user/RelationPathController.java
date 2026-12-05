@@ -12,8 +12,6 @@ import com.mouhin.family.tree.common.result.Result;
 import com.mouhin.family.tree.domain.event.OperationPerformedEvent;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -33,8 +31,6 @@ import java.util.*;
 @RestController
 @RequestMapping("/api/relation-path")
 public class RelationPathController extends BaseController {
-
-    private static final Logger logger = LoggerFactory.getLogger(RelationPathController.class);
 
     private final FamilyRelationApplicationService familyRelationService;
     private final FamilyNodeApplicationService familyNodeService;
@@ -70,54 +66,12 @@ public class RelationPathController extends BaseController {
 
         // 仅使用两端节点均可见的关系构建邻接表，BFS 不会经过不可见节点
         var allRelations = familyRelationService.listAllRelations(familyId, userId);
-
-        // 构建邻接表
-        Map<Long, List<long[]>> adjacency = new HashMap<>();
-        for (var rel : allRelations) {
-            adjacency.computeIfAbsent(rel.getFromNodeId(), k -> new ArrayList<>())
-                    .add(new long[]{rel.getToNodeId(), rel.getRelationType(), rel.getId()});
-            adjacency.computeIfAbsent(rel.getToNodeId(), k -> new ArrayList<>())
-                    .add(new long[]{rel.getFromNodeId(), rel.getRelationType(), rel.getId()});
-        }
-
-        // BFS 找最短路径
-        Queue<Long> queue = new LinkedList<>();
-        Map<Long, Long> parentMap = new HashMap<>();
-        Set<Long> visited = new HashSet<>();
-
-        queue.offer(fromNodeId);
-        visited.add(fromNodeId);
-        parentMap.put(fromNodeId, -1L);
-
-        boolean found = false;
-        while (!queue.isEmpty() && !found) {
-            Long current = queue.poll();
-            List<long[]> neighbors = adjacency.getOrDefault(current, List.of());
-            for (long[] neighbor : neighbors) {
-                long nextId = neighbor[0];
-                if (!visited.contains(nextId)) {
-                    visited.add(nextId);
-                    parentMap.put(nextId, current);
-                    queue.offer(nextId);
-                    if (nextId == toNodeId) {
-                        found = true;
-                        break;
-                    }
-                }
-            }
-        }
-
-        if (!found) {
+        Map<Long, Long> parentMap = bfsParents(buildAdjacency(allRelations), fromNodeId, toNodeId);
+        if (parentMap == null) {
             return Result.success(new RelationPathVO(false, "两个节点之间没有关系路径", null, null));
         }
 
-        // 回溯路径
-        List<Long> path = new ArrayList<>();
-        Long current = toNodeId;
-        while (current != -1L) {
-            path.add(0, current);
-            current = parentMap.get(current);
-        }
+        List<Long> path = tracePath(parentMap, toNodeId);
 
         // 获取节点名称
         var allNodes = familyNodeService.listNodes(familyId);
@@ -136,6 +90,77 @@ public class RelationPathController extends BaseController {
                 "关系路径分析: " + fromName + " → " + toName, "node", fromNodeId, familyId, getClientIp(request)));
 
         return Result.success(result);
+    }
+
+    /**
+     * 构建双向邻接表：节点ID → [邻居ID, 关系类型, 关系ID]。
+     *
+     * @param relations 两端均可见的关系列表
+     * @return 邻接表
+     */
+    private static Map<Long, List<long[]>> buildAdjacency(List<FamilyRelationDTO> relations) {
+        Map<Long, List<long[]>> adjacency = new HashMap<>();
+        for (FamilyRelationDTO rel : relations) {
+            adjacency.computeIfAbsent(rel.getFromNodeId(), k -> new ArrayList<>())
+                    .add(new long[]{rel.getToNodeId(), rel.getRelationType(), rel.getId()});
+            adjacency.computeIfAbsent(rel.getToNodeId(), k -> new ArrayList<>())
+                    .add(new long[]{rel.getFromNodeId(), rel.getRelationType(), rel.getId()});
+        }
+        return adjacency;
+    }
+
+    /**
+     * 从起始节点 BFS 到目标节点，返回「节点 → 前驱节点」表。
+     *
+     * @param adjacency  双向邻接表
+     * @param fromNodeId 起始节点ID
+     * @param toNodeId   目标节点ID
+     * @return 前驱表（起始节点前驱为 -1）；两节点不连通时返回 null
+     */
+    private static Map<Long, Long> bfsParents(Map<Long, List<long[]>> adjacency,
+                                              long fromNodeId, long toNodeId) {
+        Queue<Long> queue = new LinkedList<>();
+        Map<Long, Long> parentMap = new HashMap<>();
+        Set<Long> visited = new HashSet<>();
+
+        queue.offer(fromNodeId);
+        visited.add(fromNodeId);
+        parentMap.put(fromNodeId, -1L);
+
+        boolean found = false;
+        while (!queue.isEmpty() && !found) {
+            Long current = queue.poll();
+            for (long[] neighbor : adjacency.getOrDefault(current, List.of())) {
+                long nextId = neighbor[0];
+                if (visited.contains(nextId)) {
+                    continue;
+                }
+                visited.add(nextId);
+                parentMap.put(nextId, current);
+                queue.offer(nextId);
+                if (nextId == toNodeId) {
+                    return parentMap;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 按前驱表回溯出从起始节点到目标节点的节点ID序列。
+     *
+     * @param parentMap 前驱表
+     * @param toNodeId  目标节点ID
+     * @return 路径上的节点ID，起始节点在首
+     */
+    private static List<Long> tracePath(Map<Long, Long> parentMap, long toNodeId) {
+        List<Long> path = new ArrayList<>();
+        Long current = toNodeId;
+        while (current != -1L) {
+            path.add(0, current);
+            current = parentMap.get(current);
+        }
+        return path;
     }
 
     /**

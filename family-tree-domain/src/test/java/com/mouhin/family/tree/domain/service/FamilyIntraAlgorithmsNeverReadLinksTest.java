@@ -29,7 +29,6 @@ class FamilyIntraAlgorithmsNeverReadLinksTest {
             "com.mouhin.family.tree.domain.service.FamilyTreeDomainService",
             "com.mouhin.family.tree.domain.service.FamilyNodeDomainService",
             "com.mouhin.family.tree.domain.service.GenerationRepairDomainService",
-            "com.mouhin.family.tree.domain.service.RelationPathDomainService",
             "com.mouhin.family.tree.domain.service.RelationValidationDomainService",
             "com.mouhin.family.tree.domain.service.GedcomParserDomainService",
             "com.mouhin.family.tree.domain.service.GedcomGeneratorDomainService",

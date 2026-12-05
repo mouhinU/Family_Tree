@@ -2,6 +2,7 @@ package com.mouhin.family.tree.application.service;
 
 import com.mouhin.family.tree.common.dto.*;
 import com.mouhin.family.tree.common.exception.BusinessException;
+import com.mouhin.family.tree.domain.entity.AiEntryDraft;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.entity.FamilyRelation;
 import com.mouhin.family.tree.domain.gateway.AiChatGateway;
@@ -17,9 +18,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
@@ -55,9 +54,8 @@ class AiApplicationServiceTest {
 
     @Test
     void smartEntry_returnsStructuredResult() {
-        AiSmartEntryVO expected = buildSmartEntryVO("张三", "张小五");
-        when(aiChatGateway.chatForEntity(anyString(), anyString(), eq(AiSmartEntryVO.class)))
-                .thenReturn(expected);
+        when(aiChatGateway.chatForEntryDraft(anyString(), anyString()))
+                .thenReturn(buildDraft("张三", "张小五"));
 
         AiSmartEntryDTO dto = new AiSmartEntryDTO();
         dto.setDescription("张三是张小五的父亲，张三生于1950年");
@@ -69,13 +67,13 @@ class AiApplicationServiceTest {
         assertEquals(1, result.getRelations().size());
 
         ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
-        verify(aiChatGateway).chatForEntity(anyString(), promptCaptor.capture(), eq(AiSmartEntryVO.class));
+        verify(aiChatGateway).chatForEntryDraft(anyString(), promptCaptor.capture());
         assertTrue(promptCaptor.getValue().contains("张三是张小五的父亲"));
     }
 
     @Test
     void smartEntry_propagatesGatewayBusinessException() {
-        when(aiChatGateway.chatForEntity(anyString(), anyString(), eq(AiSmartEntryVO.class)))
+        when(aiChatGateway.chatForEntryDraft(anyString(), anyString()))
                 .thenThrow(new BusinessException("AI 功能未启用，请在配置中设置 ai.llm.enabled=true"));
 
         AiSmartEntryDTO dto = new AiSmartEntryDTO();
@@ -179,9 +177,8 @@ class AiApplicationServiceTest {
 
     @Test
     void ocrParse_returnsStructuredResult() {
-        AiSmartEntryVO expected = buildSmartEntryVO("李四", "李小明");
-        when(aiChatGateway.chatForEntity(anyString(), anyString(), eq(AiSmartEntryVO.class)))
-                .thenReturn(expected);
+        when(aiChatGateway.chatForEntryDraft(anyString(), anyString()))
+                .thenReturn(buildDraft("李四", "李小明"));
 
         AiOcrParseDTO dto = new AiOcrParseDTO();
         dto.setRecognizedText("四公李四，生于一九三二年，子小明");
@@ -191,28 +188,71 @@ class AiApplicationServiceTest {
         assertEquals("李四", result.getNodes().get(0).getName());
 
         ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
-        verify(aiChatGateway).chatForEntity(anyString(), promptCaptor.capture(), eq(AiSmartEntryVO.class));
+        verify(aiChatGateway).chatForEntryDraft(anyString(), promptCaptor.capture());
         assertTrue(promptCaptor.getValue().contains("四公李四"));
+    }
+
+    // ========== 草稿到 VO 的字段映射（台账 G28 验收） ==========
+
+    @Test
+    void smartEntry_mapsEveryDraftFieldToVo() {
+        AiEntryDraft.AiDraftNode node = new AiEntryDraft.AiDraftNode("张三", 1, "1950-01-01",
+                "2020-03-04", "1949年腊月初一", "2020年二月初六", "字择成", "号松斋", "讳明",
+                "村东祖坟", "李氏", "邻村李家", "少年过继");
+        AiEntryDraft.AiDraftRelation relation = new AiEntryDraft.AiDraftRelation(
+                "张三", "张小五", 2, "1970-05-06");
+        when(aiChatGateway.chatForEntryDraft(anyString(), anyString()))
+                .thenReturn(new AiEntryDraft(List.of(node), List.of(relation)));
+
+        AiSmartEntryDTO dto = new AiSmartEntryDTO();
+        dto.setDescription("张三");
+        AiSmartEntryVO result = aiApplicationService.smartEntry(FAMILY_ID, dto);
+
+        AiSmartEntryVO.AiNodeDTO mapped = result.getNodes().getFirst();
+        assertEquals("张三", mapped.getName());
+        assertEquals(1, mapped.getGender());
+        assertEquals("1950-01-01", mapped.getBirthDate());
+        assertEquals("2020-03-04", mapped.getDeathDate());
+        assertEquals("1949年腊月初一", mapped.getLunarBirthDate());
+        assertEquals("2020年二月初六", mapped.getLunarDeathDate());
+        assertEquals("字择成", mapped.getZi());
+        assertEquals("号松斋", mapped.getHao());
+        assertEquals("讳明", mapped.getHui());
+        assertEquals("村东祖坟", mapped.getGraveLocation());
+        assertEquals("李氏", mapped.getSpouseName());
+        assertEquals("邻村李家", mapped.getSpouseOriginFamily());
+        assertEquals("少年过继", mapped.getRemark());
+
+        AiSmartEntryVO.AiRelationDTO mappedRelation = result.getRelations().getFirst();
+        assertEquals("张三", mappedRelation.getFromName());
+        assertEquals("张小五", mappedRelation.getToName());
+        assertEquals(2, mappedRelation.getRelationType());
+        assertEquals("1970-05-06", mappedRelation.getMarriageDate());
+    }
+
+    @Test
+    void smartEntry_keepsAbsentListsNull() {
+        when(aiChatGateway.chatForEntryDraft(anyString(), anyString()))
+                .thenReturn(new AiEntryDraft(null, null));
+
+        AiSmartEntryDTO dto = new AiSmartEntryDTO();
+        dto.setDescription("仅有一句描述");
+        AiSmartEntryVO result = aiApplicationService.smartEntry(FAMILY_ID, dto);
+
+        assertNull(result.getNodes());
+        assertNull(result.getRelations());
     }
 
     // ========== 辅助方法 ==========
 
-    private AiSmartEntryVO buildSmartEntryVO(String parentName, String childName) {
-        AiSmartEntryVO vo = new AiSmartEntryVO();
-        AiSmartEntryVO.AiNodeDTO parent = new AiSmartEntryVO.AiNodeDTO();
-        parent.setName(parentName);
-        parent.setGender(1);
-        AiSmartEntryVO.AiNodeDTO child = new AiSmartEntryVO.AiNodeDTO();
-        child.setName(childName);
-        child.setGender(1);
-        vo.setNodes(List.of(parent, child));
-
-        AiSmartEntryVO.AiRelationDTO relation = new AiSmartEntryVO.AiRelationDTO();
-        relation.setFromName(parentName);
-        relation.setToName(childName);
-        relation.setRelationType(1);
-        vo.setRelations(List.of(relation));
-        return vo;
+    private AiEntryDraft buildDraft(String parentName, String childName) {
+        AiEntryDraft.AiDraftNode parent = new AiEntryDraft.AiDraftNode(parentName, 1, null, null,
+                null, null, null, null, null, null, null, null, null);
+        AiEntryDraft.AiDraftNode child = new AiEntryDraft.AiDraftNode(childName, 1, null, null,
+                null, null, null, null, null, null, null, null, null);
+        AiEntryDraft.AiDraftRelation relation = new AiEntryDraft.AiDraftRelation(
+                parentName, childName, 1, null);
+        return new AiEntryDraft(List.of(parent, child), List.of(relation));
     }
 
     private FamilyNode buildNode(Long id, Long familyId, String name) {

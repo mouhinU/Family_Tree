@@ -8,8 +8,7 @@ import com.mouhin.family.tree.common.util.HtmlSanitizeUtils;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.event.OperationPerformedEvent;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,10 +22,9 @@ import java.util.Objects;
  * @author Family-Tree
  * @date 2026-08-30
  */
+@Slf4j
 @Service
 public class BiographyApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(BiographyApplicationService.class);
 
     private final FamilyNodeRepository familyNodeRepository;
     private final ApplicationEventPublisher eventPublisher;
@@ -88,7 +86,7 @@ public class BiographyApplicationService {
         if (familyNodeRepository.update(node) == 0) {
             throw new ConflictException(FamilyTreeConsts.OPTIMISTIC_LOCK_CONFLICT_MESSAGE);
         }
-        logger.info("用户 {} 更新节点 {} 的人物传记", userId, nodeId);
+        log.info("用户 {} 更新节点 {} 的人物传记", userId, nodeId);
         eventPublisher.publishEvent(OperationPerformedEvent.of(userId, username, "BIOGRAPHY_UPDATE",
                 "更新人物传记: " + node.getName(), "node", nodeId, familyId, null));
     }

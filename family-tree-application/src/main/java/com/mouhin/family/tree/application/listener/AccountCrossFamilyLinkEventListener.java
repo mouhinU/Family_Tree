@@ -3,8 +3,7 @@ package com.mouhin.family.tree.application.listener;
 import com.mouhin.family.tree.application.service.FamilyUserNodeApplicationService;
 import com.mouhin.family.tree.domain.event.UserNodeBoundEvent;
 import com.mouhin.family.tree.domain.event.UserNodeUnboundEvent;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -19,10 +18,9 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * @author Family-Tree
  * @date 2026-11-21
  */
+@Slf4j
 @Component
 public class AccountCrossFamilyLinkEventListener {
-
-    private static final Logger logger = LoggerFactory.getLogger(AccountCrossFamilyLinkEventListener.class);
 
     private final FamilyUserNodeApplicationService familyUserNodeApplicationService;
 
@@ -53,10 +51,11 @@ public class AccountCrossFamilyLinkEventListener {
     private void syncLinks(Long userId, Long nodeId, Long familyId, String action) {
         try {
             familyUserNodeApplicationService.syncAccountLinksForUser(userId, nodeId);
-            logger.info("Account cross-family links synced after user node {}: userId={}, familyId={}, nodeId={}",
+            log.info("Account cross-family links synced after user node {}: userId={}, familyId={}, nodeId={}",
                     action, userId, familyId, nodeId);
         } catch (Exception e) {
-            logger.error("Failed to sync account cross-family links after user node {}, userId={}, familyId={}, nodeId={}",
+            log.error("Failed to sync account cross-family links after user node {},"
+                    + " userId={}, familyId={}, nodeId={}",
                     action, userId, familyId, nodeId, e);
         }
     }

@@ -1,5 +1,6 @@
 package com.mouhin.family.tree.common.dto;
 
+import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -41,5 +42,6 @@ public class FamilyRelationDTO {
     /**
      * 婚姻终止方式：DIVORCED / WIDOWED / ALIVE
      */
+    @Size(max = 20, message = "婚姻终止方式长度超出上限")
     private String endType;
 }

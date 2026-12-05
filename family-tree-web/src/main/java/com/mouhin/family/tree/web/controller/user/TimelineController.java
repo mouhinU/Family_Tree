@@ -10,8 +10,7 @@ import com.mouhin.family.tree.domain.entity.TimelineEvent;
 import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.web.security.RequireFamilyManager;
 import jakarta.servlet.http.HttpSession;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -28,11 +27,10 @@ import java.util.Set;
  * @author Family-Tree
  * @date 2026-08-09
  */
+@Slf4j
 @RestController
 @RequestMapping("/api/timeline")
 public class TimelineController extends BaseController {
-
-    private static final Logger logger = LoggerFactory.getLogger(TimelineController.class);
 
     private final TimelineApplicationService timelineApplicationService;
     private final FamilyNodeVisibilityApplicationService visibilityService;
@@ -58,26 +56,14 @@ public class TimelineController extends BaseController {
             @RequestParam(required = false) Integer year,
             @RequestParam(required = false) String eventType,
             @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE) int page,
-            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE_SIZE) int size,
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.TIMELINE_DEFAULT_PAGE_SIZE) int size,
             HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
         Long userId = getCurrentUserId(session);
         Set<Long> visibleNodeIds = visibilityService.resolveDetailVisibleNodeIds(familyId, userId);
         Set<Long> visibleRelationIds = visibilityService.resolveVisibleRelationIds(familyId, visibleNodeIds);
 
-        List<TimelineEvent> events;
-        if (eventType != null && !eventType.isBlank()) {
-            events = timelineApplicationService.listEvents(familyId, eventType);
-        } else {
-            events = timelineApplicationService.listEventsByYear(familyId, year);
-        }
-
-        // 年份过滤（当按 eventType 查询时仍需过滤年份）
-        if (year != null && eventType != null && !eventType.isBlank()) {
-            events = events.stream()
-                    .filter(e -> e.getEventDate() != null && e.getEventDate().getYear() == year)
-                    .toList();
-        }
+        List<TimelineEvent> events = loadEvents(familyId, year, eventType);
 
         // 节点事件按可见节点过滤；关系事件要求关系仍存在且两端均可见
         List<TimelineEvent> visibleEvents = events.stream()
@@ -101,11 +87,32 @@ public class TimelineController extends BaseController {
             pageRecords = new ArrayList<>(eventVOs.subList(fromIndex, toIndex));
         }
 
-        logger.info("Timeline query: familyId={}, year={}, eventType={}, page={}, size={}, totalEvents={}",
+        log.info("Timeline query: familyId={}, year={}, eventType={}, page={}, size={}, totalEvents={}",
                 familyId, year, eventType, page, size, total);
 
         PageResult<TimelineEventVO> pageResult = new PageResult<>(pageRecords, total, page, size);
         return Result.success(pageResult);
+    }
+
+    /**
+     * 按事件类型或年份取事件列表，并在两者同时给定时补上按 eventType 查询缺省的年份过滤。
+     *
+     * @param familyId  家族ID
+     * @param year      指定年份，可为空
+     * @param eventType 事件类型，可为空
+     * @return 待可见性过滤的原始事件
+     */
+    private List<TimelineEvent> loadEvents(Long familyId, Integer year, String eventType) {
+        if (eventType == null || eventType.isBlank()) {
+            return timelineApplicationService.listEventsByYear(familyId, year);
+        }
+        List<TimelineEvent> events = timelineApplicationService.listEvents(familyId, eventType);
+        if (year == null) {
+            return events;
+        }
+        return events.stream()
+                .filter(e -> e.getEventDate() != null && e.getEventDate().getYear() == year)
+                .toList();
     }
 
     private static TimelineEventVO toTimelineEventVO(TimelineEvent event) {
@@ -141,7 +148,7 @@ public class TimelineController extends BaseController {
     public Result<Integer> backfill(HttpSession session) {
         Long familyId = getCurrentFamilyId(session);
         int count = timelineApplicationService.backfill(familyId);
-        logger.info("Timeline backfill: familyId={}, count={}", familyId, count);
+        log.info("Timeline backfill: familyId={}, count={}", familyId, count);
         return Result.success(count);
     }
 }

@@ -2,6 +2,11 @@
  * 族谱前端 - WebSocket 实时推送模块
  * 连接服务端 WebSocket，接收家族成员变动、节点创建等实时通知。
  *
+ * 重连策略：断开后按指数退避（1s 起倍增，60s 封顶）加等量抖动重试，封顶后仍按该间隔
+ * 持续低频重试而非放弃；服务端以 POLICY_VIOLATION（1008）关闭时终止，等下次登录重新初始化。
+ * 心跳策略：连接期每 30s 发送 "ping"，10s 内未收到 "pong" 即判定链路半开并主动断开走退避重连。
+ * 兜底退化：本通道不可用时，站内信仍由 60s 轮询（message-carousel.js）刷新。
+ *
  * @author Family-Tree
  * @date 2026-08-27
  */
@@ -16,13 +21,31 @@
     /** 重连定时器 */
     var reconnectTimer = null;
 
-    /** 重连间隔（毫秒） */
-    var RECONNECT_INTERVAL = 5000;
+    /** 心跳定时器 */
+    var heartbeatTimer = null;
 
-    /** 最大重连次数 */
-    var MAX_RECONNECT = 10;
+    /** pong 超时定时器 */
+    var pongTimer = null;
 
-    /** 当前重连次数 */
+    /** 重连退避基数（毫秒），第 n 次重连等待 min(上限, 基数 × 2^(n-1)) */
+    var RECONNECT_BASE_INTERVAL = 1000;
+
+    /** 重连退避上限（毫秒），退避到该值后按此间隔持续低频重试 */
+    var RECONNECT_MAX_INTERVAL = 60000;
+
+    /** 心跳发送间隔（毫秒） */
+    var HEARTBEAT_INTERVAL = 30000;
+
+    /** pong 等待超时（毫秒），超时视为半开连接 */
+    var PONG_TIMEOUT = 10000;
+
+    /** 服务端 CloseStatus.POLICY_VIOLATION 的关闭码，成员关系或家族绑定失效 */
+    var POLICY_VIOLATION_CODE = 1008;
+
+    /** 是否终止重连（显式关闭或策略拒绝） */
+    var stopped = false;
+
+    /** 当前重连轮次 */
     var reconnectCount = 0;
 
     /**
@@ -34,6 +57,8 @@
         if (!familyId) {
             return;
         }
+        stopped = false;
+        reconnectCount = 0;
         connect(familyId);
     }
 
@@ -59,6 +84,7 @@
             reconnectCount = 0;
             // 注册家族
             ws.send(JSON.stringify({ type: 'register', familyId: familyId }));
+            startHeartbeat();
         };
 
         ws.onmessage = function (event) {
@@ -70,7 +96,15 @@
             }
         };
 
-        ws.onclose = function () {
+        ws.onclose = function (event) {
+            stopHeartbeat();
+            ws = null;
+            if (event && event.code === POLICY_VIOLATION_CODE) {
+                // 家族未绑定或成员关系已撤销：重连必然再次被拒，终止到下次登录初始化
+                stopped = true;
+                cancelPendingReconnect();
+                return;
+            }
             scheduleReconnect(familyId);
         };
 
@@ -84,6 +118,10 @@
      */
     function handleMessage(msg) {
         switch (msg.type) {
+            case 'pong':
+                // 心跳应答，仅用于撤销 pong 超时定时器
+                clearPongTimeout();
+                break;
             case 'registered':
                 // 注册成功，加载未读通知数
                 loadUnreadCount();
@@ -93,6 +131,8 @@
                 break;
             case 'MEMBER_JOINED':
                 handleMemberJoined(msg.data);
+                break;
+            default:
                 break;
         }
     }
@@ -123,18 +163,94 @@
 
     /**
      * 定时重连
+     *
+     * 按 reconnectDelay 的退避结果排队，退避封顶后仍按该间隔持续重试，不再静默放弃。
      */
     function scheduleReconnect(familyId) {
-        if (reconnectCount >= MAX_RECONNECT) {
+        if (stopped) {
             return;
         }
-        if (reconnectTimer) {
-            clearTimeout(reconnectTimer);
-        }
+        cancelPendingReconnect();
         reconnectCount++;
         reconnectTimer = setTimeout(function () {
+            reconnectTimer = null;
             connect(familyId);
-        }, RECONNECT_INTERVAL);
+        }, reconnectDelay(reconnectCount));
+    }
+
+    /**
+     * 撤销排队中的重连
+     */
+    function cancelPendingReconnect() {
+        if (reconnectTimer) {
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+        }
+    }
+
+    /**
+     * 第 round 次重连应等待的毫秒数
+     *
+     * 基数按 2 的幂倍增后夹到上限，再取一半做等量抖动，避免同批掉线的客户端同时重连。
+     */
+    function reconnectDelay(round) {
+        var growth = RECONNECT_BASE_INTERVAL * Math.pow(2, round - 1);
+        var ceiling = Math.min(RECONNECT_MAX_INTERVAL, growth);
+        return ceiling / 2 + Math.random() * (ceiling / 2);
+    }
+
+    /**
+     * 启动应用层心跳
+     *
+     * 浏览器无法探测半开连接（本地 readyState 仍为 OPEN 但链路已断），故定时发送 ping，
+     * 在 PONG_TIMEOUT 内未收到 pong 即主动断开，由 onclose 走退避重连。
+     */
+    function startHeartbeat() {
+        stopHeartbeat();
+        heartbeatTimer = setInterval(function () {
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                return;
+            }
+            try {
+                ws.send(JSON.stringify({ type: 'ping' }));
+            } catch (e) {
+                dropHalfOpenSocket();
+                return;
+            }
+            clearPongTimeout();
+            pongTimer = setTimeout(dropHalfOpenSocket, PONG_TIMEOUT);
+        }, HEARTBEAT_INTERVAL);
+    }
+
+    /**
+     * 停止心跳与 pong 超时定时器
+     */
+    function stopHeartbeat() {
+        if (heartbeatTimer) {
+            clearInterval(heartbeatTimer);
+            heartbeatTimer = null;
+        }
+        clearPongTimeout();
+    }
+
+    /**
+     * 撤销 pong 超时定时器
+     */
+    function clearPongTimeout() {
+        if (pongTimer) {
+            clearTimeout(pongTimer);
+            pongTimer = null;
+        }
+    }
+
+    /**
+     * 断开疑似半开的连接
+     */
+    function dropHalfOpenSocket() {
+        clearPongTimeout();
+        if (ws) {
+            ws.close();
+        }
     }
 
     /**
@@ -171,10 +287,9 @@
      * 关闭 WebSocket 连接
      */
     function close() {
-        if (reconnectTimer) {
-            clearTimeout(reconnectTimer);
-            reconnectTimer = null;
-        }
+        stopped = true;
+        stopHeartbeat();
+        cancelPendingReconnect();
         if (ws) {
             ws.close();
             ws = null;

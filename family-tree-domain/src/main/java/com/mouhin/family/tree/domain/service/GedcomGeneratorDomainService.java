@@ -6,8 +6,7 @@ import com.mouhin.family.tree.domain.entity.FamilyRelation;
 import com.mouhin.family.tree.domain.gedcom.GedcomData;
 import com.mouhin.family.tree.domain.gedcom.GedcomFamily;
 import com.mouhin.family.tree.domain.gedcom.GedcomIndividual;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -24,10 +23,9 @@ import java.util.Map;
  * @author Family-Tree
  * @date 2026-08-28
  */
+@Slf4j
 @Service
 public class GedcomGeneratorDomainService {
-
-    private static final Logger logger = LoggerFactory.getLogger(GedcomGeneratorDomainService.class);
 
     private static final DateTimeFormatter GEDCOM_DATE_FORMAT =
             DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
@@ -67,7 +65,7 @@ public class GedcomGeneratorDomainService {
         // 尾部
         sb.append("0 TRLR\n");
 
-        logger.info("Generated GEDCOM: {} individuals, {} families",
+        log.info("Generated GEDCOM: {} individuals, {} families",
                 nodes.size(), familyMap.size());
         return sb.toString();
     }
@@ -146,8 +144,18 @@ public class GedcomGeneratorDomainService {
                                                      List<FamilyRelation> relations,
                                                      Map<Long, String> nodeIdToXref) {
         Map<String, GedcomFamily> familyMap = new HashMap<>();
+        attachSpouseFamilies(nodes, relations, nodeIdToXref, familyMap);
+        attachChildrenToFamilies(relations, nodeIdToXref, familyMap);
+        return familyMap;
+    }
 
-        // 为每个夫妻关系创建 FAM 记录
+    /**
+     * 为每个夫妻关系创建 FAM 记录，按性别校正 HUSB / WIFE 方位。
+     */
+    private void attachSpouseFamilies(List<FamilyNode> nodes,
+                                      List<FamilyRelation> relations,
+                                      Map<Long, String> nodeIdToXref,
+                                      Map<String, GedcomFamily> familyMap) {
         for (FamilyRelation relation : relations) {
             if (relation.getRelationType() != RelationTypeEnum.SPOUSE.getCode()) {
                 continue;
@@ -157,7 +165,6 @@ public class GedcomGeneratorDomainService {
 
             // 确定丈夫和妻子（根据性别）
             FamilyNode fromNode = findNodeById(nodes, relation.getFromNodeId());
-            FamilyNode toNode = findNodeById(nodes, relation.getToNodeId());
             if (fromNode != null && fromNode.getGender() != null
                     && fromNode.getGender() == 2) {
                 // fromNode 是女性，交换
@@ -178,21 +185,25 @@ public class GedcomGeneratorDomainService {
                 family.setDivorceDate(formatGedcomDate(relation.getDivorceDate()));
             }
         }
+    }
 
-        // 为每个亲子关系分配子女到对应家庭
+    /**
+     * 为每个亲子关系把子女 xref 归入父/母所在的家庭记录。
+     */
+    private void attachChildrenToFamilies(List<FamilyRelation> relations,
+                                          Map<Long, String> nodeIdToXref,
+                                          Map<String, GedcomFamily> familyMap) {
         for (FamilyRelation relation : relations) {
             if (relation.getRelationType() != RelationTypeEnum.PARENT_CHILD.getCode()) {
                 continue;
             }
-            Long parentId = relation.getFromNodeId();
-            Long childId = relation.getToNodeId();
-            String childXref = nodeIdToXref.get(childId);
+            String childXref = nodeIdToXref.get(relation.getToNodeId());
             if (childXref == null) {
                 continue;
             }
 
             // 查找父/母的配偶关系，确定所属家庭
-            String parentXref = nodeIdToXref.get(parentId);
+            String parentXref = nodeIdToXref.get(relation.getFromNodeId());
             for (GedcomFamily family : familyMap.values()) {
                 if (parentXref.equals(family.getHusbXref())
                         || parentXref.equals(family.getWifeXref())) {
@@ -202,8 +213,6 @@ public class GedcomGeneratorDomainService {
                 }
             }
         }
-
-        return familyMap;
     }
 
     /**

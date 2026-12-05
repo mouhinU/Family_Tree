@@ -1,8 +1,7 @@
 package com.mouhin.family.tree.application.service;
 
 import com.mouhin.family.tree.common.constant.LoginSecurityConsts;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -21,10 +20,9 @@ import java.time.Duration;
  * @author Family-Tree
  * @date 2026-08-25
  */
+@Slf4j
 @Service
 public class LoginAttemptService {
-
-    private static final Logger logger = LoggerFactory.getLogger(LoginAttemptService.class);
 
     /**
      * Redis Key 前缀
@@ -53,7 +51,7 @@ public class LoginAttemptService {
                 stringRedisTemplate.expire(key, Duration.ofMinutes(LoginSecurityConsts.LOCK_MINUTES));
             }
         } catch (RuntimeException e) {
-            logger.warn("登录失败计数写入跳过（Redis 不可用），改由 IP 限流兜底: user={}, cause={}",
+            log.warn("登录失败计数写入跳过（Redis 不可用），改由 IP 限流兜底: user={}, cause={}",
                     username, e.getMessage());
         }
     }
@@ -79,7 +77,7 @@ public class LoginAttemptService {
         try {
             stringRedisTemplate.delete(LOGIN_ATTEMPT_KEY_PREFIX + username);
         } catch (RuntimeException e) {
-            logger.warn("登录失败计数清除跳过（Redis 不可用）: user={}, cause={}", username, e.getMessage());
+            log.warn("登录失败计数清除跳过（Redis 不可用）: user={}, cause={}", username, e.getMessage());
         }
     }
 
@@ -97,7 +95,7 @@ public class LoginAttemptService {
         try {
             value = stringRedisTemplate.opsForValue().get(LOGIN_ATTEMPT_KEY_PREFIX + username);
         } catch (RuntimeException e) {
-            logger.warn("登录失败次数查询失败（Redis 不可用），本次不锁定: user={}, cause={}",
+            log.warn("登录失败次数查询失败（Redis 不可用），本次不锁定: user={}, cause={}",
                     username, e.getMessage());
             return 0;
         }
@@ -107,7 +105,7 @@ public class LoginAttemptService {
         try {
             return Integer.parseInt(value);
         } catch (NumberFormatException e) {
-            logger.warn("Invalid login attempt count for user={}: {}", username, value);
+            log.warn("Invalid login attempt count for user={}: {}", username, value);
             return 0;
         }
     }

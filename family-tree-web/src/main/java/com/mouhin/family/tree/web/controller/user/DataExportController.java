@@ -17,8 +17,7 @@ import com.mouhin.family.tree.web.security.RequireFamilyManager;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -39,11 +38,10 @@ import java.util.List;
  * @author Family-Tree
  * @date 2026-08-04
  */
+@Slf4j
 @RestController
 @RequestMapping("/api/data")
 public class DataExportController extends BaseController {
-
-    private static final Logger logger = LoggerFactory.getLogger(DataExportController.class);
 
     private final FamilyNodeApplicationService familyNodeService;
     private final FamilyRelationApplicationService familyRelationService;
@@ -106,7 +104,7 @@ public class DataExportController extends BaseController {
                 "attachment; filename=" + URLEncoder.encode(fileName, StandardCharsets.UTF_8));
         response.getWriter().write(gedcomContent);
 
-        logger.info("Exported GEDCOM for family={}", familyId);
+        log.info("Exported GEDCOM for family={}", familyId);
     }
 
     /**
@@ -129,7 +127,7 @@ public class DataExportController extends BaseController {
 
         GedcomImportResultVO result = gedcomApplicationService.importGedcom(
                 familyId, userId, username, getClientIp(request), content);
-        logger.info("GEDCOM import completed for family={}: {} nodes imported",
+        log.info("GEDCOM import completed for family={}: {} nodes imported",
                 familyId, result.getImportedNodeCount());
         return Result.success(result);
     }
@@ -154,7 +152,7 @@ public class DataExportController extends BaseController {
 
         GedcomImportResultVO result = gedcomApplicationService.appendImportGedcom(
                 familyId, userId, username, getClientIp(request), content);
-        logger.info("GEDCOM append import completed for family={}: {} nodes imported",
+        log.info("GEDCOM append import completed for family={}: {} nodes imported",
                 familyId, result.getImportedNodeCount());
         return Result.success(result);
     }

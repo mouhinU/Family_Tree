@@ -3,8 +3,7 @@ package com.mouhin.family.tree.domain.service;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.entity.FamilyRelation;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayDeque;
@@ -31,10 +30,9 @@ import java.util.Set;
  * @author Family-Tree
  * @date 2026-11-19
  */
+@Slf4j
 @Service
 public class GenerationRepairDomainService {
-
-    private static final Logger logger = LoggerFactory.getLogger(GenerationRepairDomainService.class);
 
     /**
      * 按树结构重算世代，回写差异节点的 generation 与内存值
@@ -49,6 +47,35 @@ public class GenerationRepairDomainService {
             return changed;
         }
 
+        Adjacency adjacency = buildAdjacency(nodes, relations);
+
+        // 0/1 权重最短路松弛：配偶边同层（权重 0），亲子边加一层（权重 1），取可达最浅值
+        Map<Long, Integer> levelMap = new HashMap<>((int) (nodes.size() / 0.75) + 1);
+        PriorityQueue<long[]> queue =
+                new PriorityQueue<>(Comparator.comparingInt(entry -> (int) entry[1]));
+        seedAnchors(nodes, adjacency, levelMap, queue);
+        propagateLevels(adjacency, levelMap, queue);
+
+        for (FamilyNode node : nodes) {
+            Integer target = levelMap.get(node.getId());
+            if (target == null || target > FamilyTreeConsts.MAX_GENERATION_DEPTH) {
+                continue;
+            }
+            if (!Objects.equals(node.getGeneration(), target)) {
+                node.setGeneration(target);
+                changed.add(node);
+            }
+        }
+        if (!changed.isEmpty()) {
+            log.info("Generation repair computed {} node(s) to update", changed.size());
+        }
+        return changed;
+    }
+
+    /**
+     * 构建亲子/配偶邻接索引，忽略端点缺失的悬挂边。
+     */
+    private Adjacency buildAdjacency(List<FamilyNode> nodes, List<FamilyRelation> relations) {
         Map<Long, FamilyNode> nodeIndex = new HashMap<>((int) (nodes.size() / 0.75) + 1);
         for (FamilyNode node : nodes) {
             nodeIndex.put(node.getId(), node);
@@ -76,15 +103,20 @@ public class GenerationRepairDomainService {
                         .add(relation.getFromNodeId());
             }
         }
+        return new Adjacency(parentToChildren, nodesWithParent, spouseAdj);
+    }
 
-        // 种子层：无父辈边、且不是"嫁给/娶了有父辈边节点"的入嫁配偶；根节点保留现存世代作锚点
-        Map<Long, Integer> levelMap = new HashMap<>((int) (nodes.size() / 0.75) + 1);
-        PriorityQueue<long[]> queue = new PriorityQueue<>(Comparator.comparingInt(entry -> (int) entry[1]));
+    /**
+     * 种子层：无父辈边、且不是"嫁给/娶了有父辈边节点"的入嫁配偶；根节点保留现存世代作锚点。
+     */
+    private void seedAnchors(List<FamilyNode> nodes, Adjacency adjacency,
+                             Map<Long, Integer> levelMap, PriorityQueue<long[]> queue) {
         for (FamilyNode node : nodes) {
-            if (nodesWithParent.contains(node.getId())) {
+            if (adjacency.nodesWithParent().contains(node.getId())) {
                 continue;
             }
-            if (isMarriedIntoLineage(node.getId(), spouseAdj, nodesWithParent)) {
+            if (isMarriedIntoLineage(node.getId(), adjacency.spouseAdj(),
+                    adjacency.nodesWithParent())) {
                 continue;
             }
             int anchor = node.getGeneration() == null || node.getGeneration() < 1
@@ -92,8 +124,13 @@ public class GenerationRepairDomainService {
             levelMap.put(node.getId(), anchor);
             queue.offer(new long[]{node.getId(), anchor});
         }
+    }
 
-        // 0/1 权重最短路松弛：配偶边同层（权重 0），亲子边加一层（权重 1），取可达最浅值
+    /**
+     * 沿配偶边（权重 0）与亲子边（权重 1）松弛扩散锚点世代。
+     */
+    private void propagateLevels(Adjacency adjacency, Map<Long, Integer> levelMap,
+                                 PriorityQueue<long[]> queue) {
         while (!queue.isEmpty()) {
             long[] current = queue.poll();
             long currentId = current[0];
@@ -101,24 +138,22 @@ public class GenerationRepairDomainService {
             if (currentGen > levelMap.getOrDefault(currentId, Integer.MAX_VALUE)) {
                 continue;
             }
-            relaxChildren(parentToChildren.get(currentId), currentGen + 1, levelMap, queue);
-            relaxSameLevel(spouseAdj.get(currentId), currentGen, levelMap, queue);
+            relaxChildren(adjacency.parentToChildren().get(currentId), currentGen + 1,
+                    levelMap, queue);
+            relaxSameLevel(adjacency.spouseAdj().get(currentId), currentGen, levelMap, queue);
         }
+    }
 
-        for (FamilyNode node : nodes) {
-            Integer target = levelMap.get(node.getId());
-            if (target == null || target > FamilyTreeConsts.MAX_GENERATION_DEPTH) {
-                continue;
-            }
-            if (!Objects.equals(node.getGeneration(), target)) {
-                node.setGeneration(target);
-                changed.add(node);
-            }
-        }
-        if (!changed.isEmpty()) {
-            logger.info("Generation repair computed {} node(s) to update", changed.size());
-        }
-        return changed;
+    /**
+     * 世代重算使用的邻接索引集合。
+     *
+     * @param parentToChildren  父节点到子女ID列表的邻接表
+     * @param nodesWithParent   存在父辈边的节点ID集合
+     * @param spouseAdj         配偶双向邻接表
+     */
+    private record Adjacency(Map<Long, List<Long>> parentToChildren,
+                             Set<Long> nodesWithParent,
+                             Map<Long, List<Long>> spouseAdj) {
     }
 
     /**

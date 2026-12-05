@@ -23,10 +23,9 @@ import com.mouhin.family.tree.domain.repository.FamilyRelationRepository;
 import com.mouhin.family.tree.domain.repository.HistoryRepository;
 import com.mouhin.family.tree.domain.repository.SnapshotRepository;
 import com.mouhin.family.tree.domain.service.VersionControlDomainService;
+import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,10 +41,10 @@ import java.util.*;
  * @author Family-Tree
  * @date 2026-08-28
  */
+@Slf4j
 @Service
 public class VersionControlApplicationService {
 
-    private static final Logger logger = LoggerFactory.getLogger(VersionControlApplicationService.class);
     private static final JsonMapper objectMapper = JsonMapper.builder().build();
     /**
      * 关系历史两端可见性校验时单次扫描的历史记录条数上限
@@ -218,7 +217,7 @@ public class VersionControlApplicationService {
         } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
-            logger.warn("Failed to parse relation history endpoints: familyId={}", familyId, e);
+            log.warn("Failed to parse relation history endpoints: familyId={}", familyId, e);
             throw new BusinessException("版本数据无法解析，无法访问");
         }
     }

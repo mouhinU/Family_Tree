@@ -24,9 +24,9 @@ class DisabledAiChatGatewayImplTest {
     }
 
     @Test
-    void chatForEntity_throwsBusinessException() {
+    void chatForEntryDraft_throwsBusinessException() {
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> gateway.chatForEntity("system", "user", Object.class));
+                () -> gateway.chatForEntryDraft("system", "user"));
         assertTrue(ex.getMessage().contains("AI 功能未启用"));
     }
 }

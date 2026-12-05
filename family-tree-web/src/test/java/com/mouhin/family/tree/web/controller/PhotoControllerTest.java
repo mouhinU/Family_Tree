@@ -81,11 +81,11 @@ class PhotoControllerTest {
     void getPhoto_sameFamily_returnsBytes() throws IOException {
         String fileName = photoStorage.store(FAMILY_ID, USER_ID, image());
 
-        ResponseEntity<?> response = photoController.getPhoto(FAMILY_ID, fileName, session(FAMILY_ID));
+        ResponseEntity<byte[]> response = photoController.getPhoto(FAMILY_ID, fileName, session(FAMILY_ID));
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertEquals("image/jpeg", response.getHeaders().getContentType().toString());
-        assertEquals(JPEG_BYTES.length, ((byte[]) response.getBody()).length);
+        assertEquals(JPEG_BYTES.length, response.getBody().length);
     }
 
     @Test
@@ -94,7 +94,7 @@ class PhotoControllerTest {
         doThrow(new BusinessException("无权查看该照片")).when(photoApplicationService)
                 .assertPhotoFileVisible(FAMILY_ID, USER_ID, photoStorage.urlOf(FAMILY_ID, fileName));
 
-        ResponseEntity<?> response = photoController.getPhoto(FAMILY_ID, fileName, session(FAMILY_ID));
+        ResponseEntity<byte[]> response = photoController.getPhoto(FAMILY_ID, fileName, session(FAMILY_ID));
 
         assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
         assertNull(response.getBody());
@@ -111,7 +111,7 @@ class PhotoControllerTest {
     void getPhoto_otherFamily_forbidden() throws IOException {
         String fileName = photoStorage.store(FAMILY_ID, USER_ID, image());
 
-        ResponseEntity<?> response = photoController.getPhoto(FAMILY_ID, fileName, session(OTHER_FAMILY_ID));
+        ResponseEntity<byte[]> response = photoController.getPhoto(FAMILY_ID, fileName, session(OTHER_FAMILY_ID));
 
         assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
     }
@@ -120,14 +120,14 @@ class PhotoControllerTest {
     void getPhoto_withoutFamilyInSession_forbidden() throws IOException {
         String fileName = photoStorage.store(FAMILY_ID, USER_ID, image());
 
-        ResponseEntity<?> response = photoController.getPhoto(FAMILY_ID, fileName, new MockHttpSession());
+        ResponseEntity<byte[]> response = photoController.getPhoto(FAMILY_ID, fileName, new MockHttpSession());
 
         assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
     }
 
     @Test
     void getPhoto_crossFamilyFileName_badRequest() {
-        ResponseEntity<?> response = photoController.getPhoto(FAMILY_ID,
+        ResponseEntity<byte[]> response = photoController.getPhoto(FAMILY_ID,
                 "../" + OTHER_FAMILY_ID + "/100_x.jpg", session(FAMILY_ID));
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
@@ -135,7 +135,7 @@ class PhotoControllerTest {
 
     @Test
     void getPhoto_missingFile_notFound() {
-        ResponseEntity<?> response = photoController.getPhoto(FAMILY_ID, "100_not_exists.jpg", session(FAMILY_ID));
+        ResponseEntity<byte[]> response = photoController.getPhoto(FAMILY_ID, "100_not_exists.jpg", session(FAMILY_ID));
 
         assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
     }

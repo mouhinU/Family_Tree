@@ -2,13 +2,12 @@ package com.mouhin.family.tree.application.service;
 
 import com.mouhin.family.tree.common.dto.*;
 import com.mouhin.family.tree.common.exception.BusinessException;
+import com.mouhin.family.tree.domain.entity.AiEntryDraft;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.entity.FamilyRelation;
 import com.mouhin.family.tree.domain.gateway.AiChatGateway;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
 import com.mouhin.family.tree.domain.repository.FamilyRelationRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -24,8 +23,6 @@ import java.util.List;
  */
 @Service
 public class AiApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(AiApplicationService.class);
 
     private static final String SYSTEM_PROMPT = "你是一个专业的族谱管理助手，精通中国家族文化和族谱编撰。请用中文回答。";
 
@@ -53,7 +50,7 @@ public class AiApplicationService {
      */
     public AiSmartEntryVO smartEntry(Long familyId, AiSmartEntryDTO dto) {
         String prompt = buildSmartEntryPrompt(dto.getDescription());
-        return aiChatGateway.chatForEntity(SYSTEM_PROMPT, prompt, AiSmartEntryVO.class);
+        return toSmartEntryVO(aiChatGateway.chatForEntryDraft(SYSTEM_PROMPT, prompt));
     }
 
     /**
@@ -107,7 +104,49 @@ public class AiApplicationService {
      */
     public AiSmartEntryVO ocrParse(Long familyId, AiOcrParseDTO dto) {
         String prompt = buildOcrParsePrompt(dto.getRecognizedText());
-        return aiChatGateway.chatForEntity(SYSTEM_PROMPT, prompt, AiSmartEntryVO.class);
+        return toSmartEntryVO(aiChatGateway.chatForEntryDraft(SYSTEM_PROMPT, prompt));
+    }
+
+    /**
+     * AI 录入草稿 → 智能录入响应 VO：字段一一对应，草稿缺失的字段在 VO 上保持 null，
+     * 响应 JSON 形态与端口收窄前一致。
+     */
+    private AiSmartEntryVO toSmartEntryVO(AiEntryDraft draft) {
+        AiSmartEntryVO vo = new AiSmartEntryVO();
+        if (draft.nodes() != null) {
+            vo.setNodes(draft.nodes().stream().map(this::toAiNodeVO).toList());
+        }
+        if (draft.relations() != null) {
+            vo.setRelations(draft.relations().stream().map(this::toAiRelationVO).toList());
+        }
+        return vo;
+    }
+
+    private AiSmartEntryVO.AiNodeDTO toAiNodeVO(AiEntryDraft.AiDraftNode node) {
+        AiSmartEntryVO.AiNodeDTO dto = new AiSmartEntryVO.AiNodeDTO();
+        dto.setName(node.name());
+        dto.setGender(node.gender());
+        dto.setBirthDate(node.birthDate());
+        dto.setDeathDate(node.deathDate());
+        dto.setLunarBirthDate(node.lunarBirthDate());
+        dto.setLunarDeathDate(node.lunarDeathDate());
+        dto.setZi(node.zi());
+        dto.setHao(node.hao());
+        dto.setHui(node.hui());
+        dto.setGraveLocation(node.graveLocation());
+        dto.setSpouseName(node.spouseName());
+        dto.setSpouseOriginFamily(node.spouseOriginFamily());
+        dto.setRemark(node.remark());
+        return dto;
+    }
+
+    private AiSmartEntryVO.AiRelationDTO toAiRelationVO(AiEntryDraft.AiDraftRelation relation) {
+        AiSmartEntryVO.AiRelationDTO dto = new AiSmartEntryVO.AiRelationDTO();
+        dto.setFromName(relation.fromName());
+        dto.setToName(relation.toName());
+        dto.setRelationType(relation.relationType());
+        dto.setMarriageDate(relation.marriageDate());
+        return dto;
     }
 
     // ==================== 提示词工程 ====================
@@ -116,11 +155,16 @@ public class AiApplicationService {
         return "请将以下族谱人物描述解析为结构化的 JSON 数据。\n\n"
                 + "描述内容：\n" + description + "\n\n"
                 + "要求：\n"
-                + "1. 提取所有提到的人物，每个人物包含：name（姓名）、gender（性别：1=男,2=女,0=未知）、birthDate（出生日期，YYYY-MM-DD格式，如果只有年份则用YYYY-01-01）、deathDate（逝世日期，同上）、zi（字）、hao（号）、graveLocation（墓地位置）、remark（备注）\n"
+                + "1. 提取所有提到的人物，每个人物包含：name（姓名）、gender（性别：1=男,2=女,0=未知）"
+                + "、birthDate（出生日期，YYYY-MM-DD格式，如果只有年份则用YYYY-01-01）"
+                + "、deathDate（逝世日期，同上）、zi（字）、hao（号）"
+                + "、graveLocation（墓地位置）、remark（备注）\n"
                 + "2. 提取人物之间的关系，关系类型：relationType（1=亲子关系from是to的父亲/母亲, 2=夫妻关系, 3=收养关系）\n"
                 + "3. 只返回 JSON，不要其他文字说明\n\n"
                 + "返回格式：\n"
-                + "{\"nodes\":[{\"name\":\"张三\",\"gender\":1,\"birthDate\":\"1950-01-01\",\"deathDate\":null,\"zi\":\"\",\"hao\":\"\",\"graveLocation\":\"\",\"remark\":\"\"}],\"relations\":[{\"fromName\":\"张三\",\"toName\":\"张小五\",\"relationType\":1}]}\n\n"
+                + "{\"nodes\":[{\"name\":\"张三\",\"gender\":1,\"birthDate\":\"1950-01-01\","
+                + "\"deathDate\":null,\"zi\":\"\",\"hao\":\"\",\"graveLocation\":\"\",\"remark\":\"\"}],"
+                + "\"relations\":[{\"fromName\":\"张三\",\"toName\":\"张小五\",\"relationType\":1}]}\n\n"
                 + "注意：\n"
                 + "- 如果某个字段信息未提及，设为 null\n"
                 + "- 亲子关系中 fromName 是父母，toName 是子女\n"
@@ -150,12 +194,16 @@ public class AiApplicationService {
         return "以下是从老族谱图片中通过 OCR 识别出的文字内容。请将其解析为结构化的 JSON 数据。\n\n"
                 + "OCR 识别文本：\n" + recognizedText + "\n\n"
                 + "要求：\n"
-                + "1. 从文字中提取所有人物信息，包括：name（姓名）、gender（性别：1=男,2=女,0=未知）、birthDate（出生日期）、deathDate（逝世日期）、zi（字）、hao（号）、graveLocation（墓地位置）、remark（备注）\n"
+                + "1. 从文字中提取所有人物信息，包括：name（姓名）、gender（性别：1=男,2=女,0=未知）"
+                + "、birthDate（出生日期）、deathDate（逝世日期）、zi（字）、hao（号）"
+                + "、graveLocation（墓地位置）、remark（备注）\n"
                 + "2. 提取人物之间的关系：relationType（1=亲子关系, 2=夫妻关系, 3=收养关系）\n"
                 + "3. 老族谱文字可能不完整或有识别错误，请尽量合理推断\n"
                 + "4. 只返回 JSON，不要其他文字说明\n\n"
                 + "返回格式：\n"
-                + "{\"nodes\":[{\"name\":\"张三\",\"gender\":1,\"birthDate\":\"1950-01-01\",\"deathDate\":null,\"zi\":\"\",\"hao\":\"\",\"graveLocation\":\"\",\"remark\":\"\"}],\"relations\":[{\"fromName\":\"张三\",\"toName\":\"张小五\",\"relationType\":1}]}\n\n"
+                + "{\"nodes\":[{\"name\":\"张三\",\"gender\":1,\"birthDate\":\"1950-01-01\","
+                + "\"deathDate\":null,\"zi\":\"\",\"hao\":\"\",\"graveLocation\":\"\",\"remark\":\"\"}],"
+                + "\"relations\":[{\"fromName\":\"张三\",\"toName\":\"张小五\",\"relationType\":1}]}\n\n"
                 + "注意：\n"
                 + "- 如果某个字段信息未提及或无法识别，设为 null\n"
                 + "- 亲子关系中 fromName 是父母，toName 是子女\n"
@@ -203,6 +251,15 @@ public class AiApplicationService {
 
     private String buildNodeDetailInfo(FamilyNode node, List<FamilyNode> allNodes, List<FamilyRelation> allRelations) {
         StringBuilder sb = new StringBuilder();
+        appendProfileFields(sb, node);
+        appendFamilyRelations(sb, node, allNodes, allRelations);
+        return sb.toString();
+    }
+
+    /**
+     * 输出人物基本信息行，空白字段一律跳过。
+     */
+    private void appendProfileFields(StringBuilder sb, FamilyNode node) {
         sb.append("人物基本信息：\n");
         sb.append("- 姓名：").append(node.getName()).append("\n");
         sb.append("- 性别：").append(switch (node.getGender()) {
@@ -228,36 +285,39 @@ public class AiApplicationService {
         if (node.getRemark() != null && !node.getRemark().isBlank()) {
             sb.append("- 备注：").append(node.getRemark()).append("\n");
         }
+    }
 
-        // 查找关系
+    /**
+     * 按关系的两个朝向输出该人物的亲族描述。
+     */
+    private void appendFamilyRelations(StringBuilder sb, FamilyNode node,
+                                       List<FamilyNode> allNodes, List<FamilyRelation> allRelations) {
         sb.append("\n家族关系：\n");
         for (FamilyRelation rel : allRelations) {
             if (rel.getFromNodeId().equals(node.getId())) {
-                FamilyNode other = findNodeById(allNodes, rel.getToNodeId());
-                if (other != null) {
-                    String relDesc = switch (rel.getRelationType()) {
-                        case 1 -> "是...的父亲/母亲";
-                        case 2 -> "是...的配偶";
-                        case 3 -> "是...的养父/养母";
-                        default -> "与...有关系";
-                    };
-                    sb.append("- ").append(node.getName()).append(relDesc).append("：").append(other.getName()).append("\n");
-                }
+                appendRelationLine(sb, node, findNodeById(allNodes, rel.getToNodeId()), rel.getRelationType(), false);
             } else if (rel.getToNodeId().equals(node.getId())) {
-                FamilyNode other = findNodeById(allNodes, rel.getFromNodeId());
-                if (other != null) {
-                    String relDesc = switch (rel.getRelationType()) {
-                        case 1 -> "是...的子女";
-                        case 2 -> "是...的配偶";
-                        case 3 -> "是...的养子女";
-                        default -> "与...有关系";
-                    };
-                    sb.append("- ").append(node.getName()).append(relDesc).append("：").append(other.getName()).append("\n");
-                }
+                appendRelationLine(sb, node, findNodeById(allNodes, rel.getFromNodeId()), rel.getRelationType(), true);
             }
         }
+    }
 
-        return sb.toString();
+    /**
+     * 拼接单条关系描述：{@code reversed} 表示当前人物处于关系的另一端（子/被收养方）。
+     */
+    private void appendRelationLine(StringBuilder sb, FamilyNode node, FamilyNode other,
+                                    Integer relationType, boolean reversed) {
+        if (other == null) {
+            return;
+        }
+        String relDesc = switch (relationType) {
+            case 1 -> reversed ? "是...的子女" : "是...的父亲/母亲";
+            case 2 -> "是...的配偶";
+            case 3 -> reversed ? "是...的养子女" : "是...的养父/养母";
+            default -> "与...有关系";
+        };
+        sb.append("- ").append(node.getName()).append(relDesc).append("：")
+                .append(other.getName()).append("\n");
     }
 
     private FamilyNode findNodeById(List<FamilyNode> nodes, Long id) {

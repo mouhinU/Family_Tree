@@ -2,11 +2,11 @@ package com.mouhin.family.tree.web.integration;
 
 import com.mouhin.family.tree.domain.repository.NotificationRepository;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestConstructor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -23,16 +23,21 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
         "spring.datasource.url=jdbc:h2:mem:node_binding_test;MODE=MySQL;DB_CLOSE_DELAY=-1"
 })
 @ActiveProfiles("h2")
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class NodeBindingMigrationTest {
 
     private static final long FAMILY_ID = 910L;
     private static final long NODE_ID = 910L;
 
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
+    private final JdbcTemplate jdbcTemplate;
+    private final NotificationRepository notificationRepository;
 
-    @Autowired
-    private NotificationRepository notificationRepository;
+    NodeBindingMigrationTest(
+            JdbcTemplate jdbcTemplate,
+            NotificationRepository notificationRepository) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.notificationRepository = notificationRepository;
+    }
 
     @Test
     void markAsReadRequiresNotificationOwner() {

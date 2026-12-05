@@ -6,6 +6,7 @@ import com.mouhin.family.tree.application.service.FamilyGenerationApplicationSer
 import com.mouhin.family.tree.application.service.FamilyMessageApplicationService;
 import com.mouhin.family.tree.application.service.FamilyNodeApplicationService;
 import com.mouhin.family.tree.application.service.FamilyOfferingApplicationService;
+import com.mouhin.family.tree.application.service.FamilyRelationApplicationService;
 import com.mouhin.family.tree.application.service.FamilySettingApplicationService;
 import com.mouhin.family.tree.application.service.FamilyTreeApplicationService;
 import com.mouhin.family.tree.application.service.FamilyUserNodeApplicationService;
@@ -18,6 +19,7 @@ import com.mouhin.family.tree.application.service.UserAuthApplicationService;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.ColorUpdateDTO;
 import com.mouhin.family.tree.common.dto.FamilyNodeDTO;
+import com.mouhin.family.tree.common.dto.FamilyRelationDTO;
 import com.mouhin.family.tree.common.dto.OperatorContextDTO;
 import com.mouhin.family.tree.web.config.GlobalExceptionHandler;
 import com.mouhin.family.tree.web.controller.admin.AdminSettingController;
@@ -111,6 +113,9 @@ class RequestBodyValidationTest {
     @Mock
     private RegistrationApplicationService registrationApplicationService;
 
+    @Mock
+    private FamilyRelationApplicationService familyRelationApplicationService;
+
     private MockMvc nodeMockMvc;
     private MockMvc photoMockMvc;
     private MockMvc messageMockMvc;
@@ -119,6 +124,7 @@ class RequestBodyValidationTest {
     private MockMvc generationMockMvc;
     private MockMvc adminSettingMockMvc;
     private MockMvc authMockMvc;
+    private MockMvc relationMockMvc;
 
     @BeforeEach
     void setUp() {
@@ -141,6 +147,7 @@ class RequestBodyValidationTest {
         authMockMvc = standalone(new AuthController(userAuthApplicationService, familyApplicationService,
                 familyUserNodeApplicationService, familySettingApplicationService, platformAdminApplicationService,
                 smsCodeApplicationService, registrationApplicationService, eventPublisher));
+        relationMockMvc = standalone(new FamilyRelationController(familyRelationApplicationService));
     }
 
     private MockMvc standalone(Object controller) {
@@ -380,6 +387,64 @@ class RequestBodyValidationTest {
         verify(familyUserNodeApplicationService).bindMyNode(FAMILY_ID, USER_ID, null);
     }
 
+    // ========== 第三批：残余三处 @Valid 的 null 容忍契约 ==========
+    // 三处 DTO 刻意不声明 @NotNull（PUT 为部分更新、nodeId 为空即解绑），故用例须同时锁住
+    // "缺字段仍放行"与"越界值被拦"两侧，否则任何日后补 @NotNull 的改动都会静默破坏前端。
+
+    @Test
+    void myNodeZeroIdRejectedBeforeService() throws Exception {
+        authMockMvc.perform(put("/api/auth/my-node").session(loggedInSession())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nodeId\":0}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.message").value(containsString("族人编号无效")));
+
+        verifyNoInteractions(familyUserNodeApplicationService);
+    }
+
+    @Test
+    void relationOverLongEndTypeRejectedBeforeService() throws Exception {
+        relationMockMvc.perform(put("/api/relation").session(loggedInSession())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"id\":9,\"version\":1,\"endType\":\"" + "X".repeat(21) + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.message").value(containsString("婚姻终止方式长度超出上限")));
+
+        verifyNoInteractions(familyRelationApplicationService);
+    }
+
+    @Test
+    void relationPartialUpdateWithoutEndTypeReachesService() throws Exception {
+        FamilyRelationDTO updated = new FamilyRelationDTO();
+        updated.setId(9L);
+        updated.setVersion(2);
+        when(familyRelationApplicationService.updateRelation(eq(FAMILY_ID), eq(USER_ID), any(), any(),
+                any(FamilyRelationDTO.class))).thenReturn(updated);
+
+        relationMockMvc.perform(put("/api/relation").session(loggedInSession())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"id\":9,\"version\":1,\"divorced\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.version").value(2));
+    }
+
+    @Test
+    void relationCreateWithValidBodyReachesService() throws Exception {
+        when(familyRelationApplicationService.createRelation(eq(FAMILY_ID), eq(USER_ID), any(), any(),
+                any(FamilyRelationDTO.class))).thenReturn(77L);
+
+        relationMockMvc.perform(post("/api/relation").session(loggedInSession())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fromNodeId\":40,\"toNodeId\":41,\"relationType\":1,"
+                                + "\"endType\":\"DIVORCED\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.relationId").value(77));
+    }
+
     private String nodeIdsBatch(int count) {
         StringBuilder sb = new StringBuilder("{\"nodeIds\":[");
         for (int i = 0; i < count; i++) {
@@ -388,7 +453,8 @@ class RequestBodyValidationTest {
         return sb.append("],\"colorLabel\":\"paternal\"}").toString();
     }
 
-    private MockHttpSession loggedInSession() {        MockHttpSession session = new MockHttpSession();
+    private MockHttpSession loggedInSession() {
+        MockHttpSession session = new MockHttpSession();
         session.setAttribute(FamilyTreeConsts.SESSION_USER_ID, USER_ID);
         session.setAttribute(FamilyTreeConsts.SESSION_FAMILY_ID, FAMILY_ID);
         session.setAttribute(FamilyTreeConsts.SESSION_USERNAME, "testUser");

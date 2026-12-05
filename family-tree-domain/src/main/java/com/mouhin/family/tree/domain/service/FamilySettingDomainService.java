@@ -29,18 +29,20 @@ public class FamilySettingDomainService {
      * @param platformDefaults 平台层生效值（{@code PlatformSettingDomainService} 产出），可为 null
      * @return 全部已登记配置键的生效值，按枚举声明顺序排列
      */
-    public Map<String, String> mergeWithDefaults(Map<String, String> overrides, Map<String, String> platformDefaults) {
-        Map<String, String> effective = new LinkedHashMap<>(FamilySettingKeyEnum.listAll().size() * 2);
+    public Map<FamilySettingKeyEnum, String> mergeWithDefaults(Map<FamilySettingKeyEnum, String> overrides,
+                                                              Map<FamilySettingKeyEnum, String> platformDefaults) {
+        Map<FamilySettingKeyEnum, String> effective =
+                new LinkedHashMap<>(FamilySettingKeyEnum.listAll().size() * 2);
         for (FamilySettingKeyEnum key : FamilySettingKeyEnum.listAll()) {
-            String familyValue = overrides == null ? null : overrides.get(key.getCode());
-            String platformValue = platformDefaults == null ? null : platformDefaults.get(key.getCode());
+            String familyValue = overrides == null ? null : overrides.get(key);
+            String platformValue = platformDefaults == null ? null : platformDefaults.get(key);
             if (key == FamilySettingKeyEnum.CROSS_FAMILY_LINK_MIN_AGREEMENTS) {
                 int platformFloor = positiveInt(platformValue, Integer.parseInt(key.getDefaultValue()));
                 int familyRequirement = positiveInt(familyValue, platformFloor);
-                effective.put(key.getCode(), String.valueOf(Math.max(platformFloor, familyRequirement)));
+                effective.put(key, String.valueOf(Math.max(platformFloor, familyRequirement)));
                 continue;
             }
-            effective.put(key.getCode(), firstNotBlank(familyValue, platformValue, key.getDefaultValue()));
+            effective.put(key, firstNotBlank(familyValue, platformValue, key.getDefaultValue()));
         }
         return effective;
     }
@@ -66,7 +68,7 @@ public class FamilySettingDomainService {
             throw new BusinessException("单次最多提交" + maxItems + "项配置");
         }
 
-        Map<String, FamilySetting> byKey = new LinkedHashMap<>(maxItems * 2);
+        Map<FamilySettingKeyEnum, FamilySetting> byKey = new LinkedHashMap<>(maxItems * 2);
         for (Map.Entry<String, String> entry : rawInput.entrySet()) {
             FamilySettingKeyEnum keyEnum = resolveKey(entry.getKey());
             FamilySetting setting = new FamilySetting();
@@ -74,7 +76,7 @@ public class FamilySettingDomainService {
             setting.setSettingKey(keyEnum.getCode());
             setting.setSettingValue(normalize(keyEnum, entry.getValue()));
             setting.validate();
-            byKey.put(keyEnum.getCode(), setting);
+            byKey.put(keyEnum, setting);
         }
         return List.copyOf(byKey.values());
     }
@@ -86,11 +88,11 @@ public class FamilySettingDomainService {
      * @param key       配置键
      * @return 是否开启
      */
-    public boolean isEnabled(Map<String, String> effective, FamilySettingKeyEnum key) {
+    public boolean isEnabled(Map<FamilySettingKeyEnum, String> effective, FamilySettingKeyEnum key) {
         if (effective == null) {
             return Boolean.parseBoolean(key.getDefaultValue());
         }
-        return Boolean.parseBoolean(effective.getOrDefault(key.getCode(), key.getDefaultValue()));
+        return Boolean.parseBoolean(effective.getOrDefault(key, key.getDefaultValue()));
     }
 
     /**
@@ -100,8 +102,8 @@ public class FamilySettingDomainService {
      * @param key       配置键
      * @return 生效数值；取值非法时回落默认值
      */
-    public int getInt(Map<String, String> effective, FamilySettingKeyEnum key) {
-        String raw = effective == null ? null : effective.get(key.getCode());
+    public int getInt(Map<FamilySettingKeyEnum, String> effective, FamilySettingKeyEnum key) {
+        String raw = effective == null ? null : effective.get(key);
         if (raw == null || raw.isBlank()) {
             raw = key.getDefaultValue();
         }
@@ -122,9 +124,9 @@ public class FamilySettingDomainService {
      * @param platformDefaults 平台层生效值，可为 null
      * @return 是否与上层默认值一致
      */
-    public boolean isDefaultValue(FamilySetting setting, Map<String, String> platformDefaults) {
+    public boolean isDefaultValue(FamilySetting setting, Map<FamilySettingKeyEnum, String> platformDefaults) {
         FamilySettingKeyEnum keyEnum = resolveKey(setting.getSettingKey());
-        String inherited = platformDefaults == null ? null : platformDefaults.get(keyEnum.getCode());
+        String inherited = platformDefaults == null ? null : platformDefaults.get(keyEnum);
         String parentDefault = firstNotBlank(inherited, keyEnum.getDefaultValue());
         return parentDefault != null && parentDefault.equals(setting.getSettingValue());
     }

@@ -6,8 +6,7 @@ import com.mouhin.family.tree.domain.event.MemberJoinedEvent;
 import com.mouhin.family.tree.domain.event.NodeCreatedEvent;
 import com.mouhin.family.tree.domain.repository.FamilyRepository;
 import com.mouhin.family.tree.domain.repository.NotificationRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -22,10 +21,9 @@ import java.time.LocalDateTime;
  * @author Family-Tree
  * @date 2026-08-27
  */
+@Slf4j
 @Component
 public class NotificationEventListener {
-
-    private static final Logger logger = LoggerFactory.getLogger(NotificationEventListener.class);
 
     private final NotificationRepository notificationRepository;
     private final FamilyRepository familyRepository;
@@ -46,7 +44,7 @@ public class NotificationEventListener {
         try {
             Family family = familyRepository.findById(event.familyId());
             if (family == null) {
-                logger.warn("Cannot create notification: family not found, familyId={}", event.familyId());
+                log.warn("Cannot create notification: family not found, familyId={}", event.familyId());
                 return;
             }
 
@@ -62,10 +60,10 @@ public class NotificationEventListener {
             notification.setUpdateTime(LocalDateTime.now());
 
             notificationRepository.save(notification);
-            logger.info("Created MEMBER_JOIN notification for family={}, creator={}",
+            log.info("Created MEMBER_JOIN notification for family={}, creator={}",
                     event.familyId(), family.getCreatorId());
         } catch (Exception e) {
-            logger.error("Failed to create notification for MemberJoinedEvent, familyId={}",
+            log.error("Failed to create notification for MemberJoinedEvent, familyId={}",
                     event.familyId(), e);
         }
     }
@@ -80,7 +78,7 @@ public class NotificationEventListener {
         try {
             Family family = familyRepository.findById(event.familyId());
             if (family == null) {
-                logger.warn("Cannot create notification: family not found, familyId={}", event.familyId());
+                log.warn("Cannot create notification: family not found, familyId={}", event.familyId());
                 return;
             }
 
@@ -96,10 +94,10 @@ public class NotificationEventListener {
             notification.setUpdateTime(LocalDateTime.now());
 
             notificationRepository.save(notification);
-            logger.info("Created NODE_CREATE notification for family={}, creator={}",
+            log.info("Created NODE_CREATE notification for family={}, creator={}",
                     event.familyId(), family.getCreatorId());
         } catch (Exception e) {
-            logger.error("Failed to create notification for NodeCreatedEvent, familyId={}",
+            log.error("Failed to create notification for NodeCreatedEvent, familyId={}",
                     event.familyId(), e);
         }
     }

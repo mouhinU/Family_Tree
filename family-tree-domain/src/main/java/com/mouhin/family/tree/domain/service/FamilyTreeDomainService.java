@@ -1,10 +1,10 @@
 package com.mouhin.family.tree.domain.service;
 
-import com.mouhin.family.tree.common.dto.NodeDetailVO;
-import com.mouhin.family.tree.common.dto.TreeNodeVO;
 import com.mouhin.family.tree.common.util.LunarSolarUtil;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
+import com.mouhin.family.tree.domain.entity.FamilyNodeDetail;
 import com.mouhin.family.tree.domain.entity.FamilyRelation;
+import com.mouhin.family.tree.domain.entity.FamilyTreeNode;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
@@ -13,7 +13,8 @@ import java.util.stream.Collectors;
 /**
  * 族谱树构建领域服务。
  * <p>
- * 核心算法：从领域对象（节点 + 关系）构建前端展示所需的树形结构。
+ * 核心算法：从节点与关系构建族谱树形视图（领域视图对象 {@link FamilyTreeNode}），
+ * 前端展示所需的树由应用层从该视图转换生成。
  * 包含血亲配偶识别、卫星配偶挂载、改嫁/续弦优先级等复杂业务规则。
  *
  * @author Family-Tree
@@ -29,17 +30,13 @@ public class FamilyTreeDomainService {
      * @param relations 家族所有关系
      * @return 树形节点列表（可能有多个根节点）
      */
-    public List<TreeNodeVO> buildTree(List<FamilyNode> nodes,
+    public List<FamilyTreeNode> buildTree(List<FamilyNode> nodes,
                                       List<FamilyRelation> relations) {
         if (nodes.isEmpty()) {
             return new ArrayList<>();
         }
 
-        // 找出有父节点的节点（非根，含过继/收养）
-        Set<Long> childIds = relations.stream()
-                .filter(r -> r.isParentChild() || r.isAdoption())
-                .map(FamilyRelation::getToNodeId)
-                .collect(Collectors.toSet());
+        TreeContext context = buildContext(nodes, relations);
 
         // 预标记所有配偶关系中的"被添加方"（toNodeId），这些节点不作为独立根
         Set<Long> spouseAttachedIds = relations.stream()
@@ -48,38 +45,16 @@ public class FamilyTreeDomainService {
                 .collect(Collectors.toSet());
 
         List<FamilyNode> roots = nodes.stream()
-                .filter(n -> !childIds.contains(n.getId()))
+                .filter(n -> !context.childIds().contains(n.getId()))
                 .filter(n -> !spouseAttachedIds.contains(n.getId()))
                 .toList();
 
-        Map<Long, FamilyNode> nodeMap = nodes.stream()
-                .collect(Collectors.toMap(FamilyNode::getId, n -> n, (a, b) -> a));
-
-        // 预构建索引
-        Map<Long, List<FamilyRelation>> spouseRelByNode = new HashMap<>();
-        Map<Long, List<Long>> childIdsByParent = new HashMap<>();
-        Map<Long, List<Long>> parentIdsByChild = new HashMap<>();
-        buildRelationIndexes(relations, spouseRelByNode, childIdsByParent, parentIdsByChild);
-
-        // 预计算：改嫁/续弦配偶的卫星挂载优先级
-        Set<Long> contestedSpouseSet = new HashSet<>();
-        Map<Long, Long> contestedPreferredHusband = new HashMap<>();
-        calculateContestedSpouses(spouseRelByNode, contestedSpouseSet,
-                contestedPreferredHusband);
-
-        Set<Long> visited = new HashSet<>();
-        Set<Long> globalSatelliteSpouseIds = new HashSet<>();
-        TreeContext context = new TreeContext(spouseRelByNode, childIdsByParent, parentIdsByChild,
-                nodeMap, childIds, visited, globalSatelliteSpouseIds, contestedSpouseSet,
-                contestedPreferredHusband);
-        List<TreeNodeVO> tree = new ArrayList<>();
-
+        List<FamilyTreeNode> tree = new ArrayList<>();
         for (FamilyNode root : roots) {
-            if (visited.contains(root.getId())) {
+            if (context.visited().contains(root.getId())) {
                 continue;
             }
-            TreeNodeVO vo = buildSubTree(root, context);
-            tree.add(vo);
+            tree.add(buildSubTree(root, context));
         }
 
         return tree;
@@ -91,32 +66,12 @@ public class FamilyTreeDomainService {
      * @param rootNode     子树根节点
      * @param allNodes     家族所有节点
      * @param allRelations 家族所有关系
-     * @return 子树形视图对象
+     * @return 子树形视图（领域对象，由应用层转成响应 VO）
      */
-    public TreeNodeVO buildSubTreeForNode(FamilyNode rootNode,
+    public FamilyTreeNode buildSubTreeForNode(FamilyNode rootNode,
                                           List<FamilyNode> allNodes,
                                           List<FamilyRelation> allRelations) {
-        Map<Long, FamilyNode> nodeMap = allNodes.stream()
-                .collect(Collectors.toMap(FamilyNode::getId, n -> n, (a, b) -> a));
-
-        Map<Long, List<FamilyRelation>> spouseRelByNode = new HashMap<>();
-        Map<Long, List<Long>> childIdsByParent = new HashMap<>();
-        Map<Long, List<Long>> parentIdsByChild = new HashMap<>();
-        buildRelationIndexes(allRelations, spouseRelByNode, childIdsByParent, parentIdsByChild);
-
-        Set<Long> childIds = allRelations.stream()
-                .filter(r -> r.isParentChild() || r.isAdoption())
-                .map(FamilyRelation::getToNodeId)
-                .collect(Collectors.toSet());
-
-        Set<Long> contestedSpouseSet = new HashSet<>();
-        Map<Long, Long> contestedPreferredHusband = new HashMap<>();
-        calculateContestedSpouses(spouseRelByNode, contestedSpouseSet,
-                contestedPreferredHusband);
-
-        return buildSubTree(rootNode, new TreeContext(spouseRelByNode, childIdsByParent,
-                parentIdsByChild, nodeMap, childIds, new HashSet<>(), new HashSet<>(),
-                contestedSpouseSet, contestedPreferredHusband));
+        return buildSubTree(rootNode, buildContext(allNodes, allRelations));
     }
 
     /**
@@ -131,26 +86,76 @@ public class FamilyTreeDomainService {
      * @param allRelations 家族所有关系
      * @return 节点详情视图对象
      */
-    public NodeDetailVO buildNodeDetail(FamilyNode node,
+    public FamilyNodeDetail buildNodeDetail(FamilyNode node,
                                         List<FamilyNode> allNodes,
                                         List<FamilyRelation> allRelations) {
+        TreeContext context = buildContext(allNodes, allRelations);
+        // 所查看节点本身是否本支血亲（在亲子/过继链上）。仅当双方都是本支成员时，
+        // 该配偶关系才是"血亲配偶·各留本支"（双血亲婚姻）；一方娶/嫁进门则为普通婚姻。
+        boolean viewedNodeIsNative = context.childIds().contains(node.getId());
+
+        FamilyNodeDetail detail = new FamilyNodeDetail();
+        copyBaseFields(detail, node);
+
+        for (FamilyRelation rel : context.spouseRelByNode().getOrDefault(node.getId(), List.of())) {
+            Long spouseId = rel.getSpouseId(node.getId());
+            FamilyNode spouseNode = context.nodeMap().get(spouseId);
+            if (spouseNode == null) {
+                continue;
+            }
+            FamilyNodeDetail.SpouseRelation row = toSpouseRow(rel, spouseNode);
+            if (viewedNodeIsNative && context.childIds().contains(spouseId)) {
+                row.setBloodRelationLabel(
+                        bloodRelationLabel(node.getId(), spouseId, context.parentIdsByChild()));
+                detail.getBloodSpouses().add(row);
+            } else if (Boolean.TRUE.equals(row.getDivorced())) {
+                // 离异（改嫁/再婚至他处）→ 前配偶；丧偶但未离异仍计入在婚组，由前端展示"丧偶"
+                detail.getFormerSpouses().add(row);
+            } else {
+                detail.getSpouses().add(row);
+            }
+        }
+        return detail;
+    }
+
+    /**
+     * 构建一次建树/详情所需的只读索引与遍历状态（各入口共用，避免三份同构代码漂移）。
+     *
+     * @param allNodes     家族所有节点
+     * @param allRelations 家族所有关系
+     * @return 建树上下文
+     */
+    private TreeContext buildContext(List<FamilyNode> allNodes,
+                                     List<FamilyRelation> allRelations) {
         Map<Long, FamilyNode> nodeMap = allNodes.stream()
                 .collect(Collectors.toMap(FamilyNode::getId, n -> n, (a, b) -> a));
 
+        // 预构建索引
         Map<Long, List<FamilyRelation>> spouseRelByNode = new HashMap<>();
         Map<Long, List<Long>> childIdsByParent = new HashMap<>();
         Map<Long, List<Long>> parentIdsByChild = new HashMap<>();
         buildRelationIndexes(allRelations, spouseRelByNode, childIdsByParent, parentIdsByChild);
 
+        // 找出有父节点的节点（非根，含过继/收养）
         Set<Long> childIds = allRelations.stream()
                 .filter(r -> r.isParentChild() || r.isAdoption())
                 .map(FamilyRelation::getToNodeId)
                 .collect(Collectors.toSet());
-        // 所查看节点本身是否本支血亲（在亲子/过继链上）。仅当双方都是本支成员时，
-        // 该配偶关系才是"血亲配偶·各留本支"（双血亲婚姻）；一方娶/嫁进门则为普通婚姻。
-        boolean viewedNodeIsNative = childIds.contains(node.getId());
 
-        NodeDetailVO detail = new NodeDetailVO();
+        // 预计算：改嫁/续弦配偶的卫星挂载优先级
+        Set<Long> contestedSpouseSet = new HashSet<>();
+        Map<Long, Long> contestedPreferredHusband = new HashMap<>();
+        calculateContestedSpouses(spouseRelByNode, contestedSpouseSet, contestedPreferredHusband);
+
+        return new TreeContext(spouseRelByNode, childIdsByParent, parentIdsByChild, nodeMap,
+                childIds, new HashSet<>(), new HashSet<>(), contestedSpouseSet,
+                contestedPreferredHusband);
+    }
+
+    /**
+     * 回填详情的基础字段与扩展字段（纯字段搬运，不含配偶分组规则）。
+     */
+    private void copyBaseFields(FamilyNodeDetail detail, FamilyNode node) {
         detail.setId(node.getId());
         detail.setVersion(node.getVersion());
         detail.setName(node.getName());
@@ -170,177 +175,167 @@ public class FamilyTreeDomainService {
         detail.setGraveLocation(node.getGraveLocation());
         detail.setSpouseName(node.getSpouseName());
         detail.setSpouseOriginFamily(node.getSpouseOriginFamily());
+    }
 
-        for (FamilyRelation rel : spouseRelByNode.getOrDefault(node.getId(), List.of())) {
-            Long spouseId = rel.getSpouseId(node.getId());
-            FamilyNode spouseNode = nodeMap.get(spouseId);
-            if (spouseNode == null) {
-                continue;
-            }
-            boolean divorced = Boolean.TRUE.equals(rel.getDivorced())
-                    || rel.getDivorceDate() != null;
-            boolean widowed = Boolean.TRUE.equals(rel.getWidowed());
-
-            NodeDetailVO.SpouseRelation row = new NodeDetailVO.SpouseRelation();
-            row.setNodeId(spouseId);
-            row.setName(spouseNode.getName());
-            row.setRelationId(rel.getId());
-            row.setVersion(rel.getVersion());
-            row.setDivorced(divorced);
-            row.setWidowed(widowed);
-            row.setMarriageDate(rel.getMarriageDate() != null
-                    ? rel.getMarriageDate().toString() : null);
-            row.setDivorceDate(rel.getDivorceDate() != null
-                    ? rel.getDivorceDate().toString() : null);
-
-            if (viewedNodeIsNative && childIds.contains(spouseId)) {
-                row.setBloodRelationLabel(
-                        bloodRelationLabel(node.getId(), spouseId, parentIdsByChild));
-                detail.getBloodSpouses().add(row);
-            } else if (divorced) {
-                // 离异（改嫁/再婚至他处）→ 前配偶；丧偶但未离异仍计入在婚组，由前端展示"丧偶"
-                detail.getFormerSpouses().add(row);
-            } else {
-                detail.getSpouses().add(row);
-            }
-        }
-        return detail;
+    /**
+     * 由婚姻关系边与配偶节点生成详情配偶行；日期统一转为 ISO 文本，与树形视图口径一致。
+     */
+    private FamilyNodeDetail.SpouseRelation toSpouseRow(FamilyRelation rel, FamilyNode spouseNode) {
+        FamilyNodeDetail.SpouseRelation row = new FamilyNodeDetail.SpouseRelation();
+        row.setNodeId(spouseNode.getId());
+        row.setName(spouseNode.getName());
+        row.setRelationId(rel.getId());
+        row.setVersion(rel.getVersion());
+        row.setDivorced(isDivorced(rel));
+        row.setWidowed(Boolean.TRUE.equals(rel.getWidowed()));
+        row.setMarriageDate(rel.getMarriageDate() != null ? rel.getMarriageDate().toString() : null);
+        row.setDivorceDate(rel.getDivorceDate() != null ? rel.getDivorceDate().toString() : null);
+        return row;
     }
 
     /**
      * 构建子树（递归）
      */
-    private TreeNodeVO buildSubTree(FamilyNode node, TreeContext context) {
-        Map<Long, List<FamilyRelation>> spouseRelByNode = context.spouseRelByNode();
-        Map<Long, List<Long>> childIdsByParent = context.childIdsByParent();
-        Map<Long, List<Long>> parentIdsByChild = context.parentIdsByChild();
-        Map<Long, FamilyNode> nodeMap = context.nodeMap();
-        Set<Long> visited = context.visited();
-        Set<Long> childIds = context.childIds();
-        Set<Long> globalSatelliteSpouseIds = context.globalSatelliteSpouseIds();
-        Set<Long> contestedSpouseSet = context.contestedSpouseSet();
-        Map<Long, Long> contestedPreferredHusband = context.contestedPreferredHusband();
-        if (visited.contains(node.getId())) {
-            return toVO(node);
+    private FamilyTreeNode buildSubTree(FamilyNode node, TreeContext context) {
+        if (context.visited().contains(node.getId())) {
+            return toTreeNode(node);
         }
-        visited.add(node.getId());
+        context.visited().add(node.getId());
 
-        TreeNodeVO vo = toVO(node);
-
+        FamilyTreeNode treeNode = toTreeNode(node);
         List<FamilyRelation> spouseRelations =
-                spouseRelByNode.getOrDefault(node.getId(), List.of());
-
+                context.spouseRelByNode().getOrDefault(node.getId(), List.of());
         Set<Long> satelliteSpouseIds = new HashSet<>();
 
-        // 血亲配偶：双方均为族谱成员，各自保留本支
+        attachBloodSpouses(treeNode, node, spouseRelations, context);
+        attachSatelliteSpouses(treeNode, node, spouseRelations, context, satelliteSpouseIds);
+        attachFormerSpouses(treeNode, node, spouseRelations, context, satelliteSpouseIds);
+
+        for (FamilyNode childNode : collectChildNodes(node, satelliteSpouseIds, context)) {
+            treeNode.getChildren().add(buildSubTree(childNode, context));
+        }
+
+        return treeNode;
+    }
+
+    /**
+     * 血亲配偶：双方均为族谱成员，各自保留本支，此处仅登记跨支引用。
+     */
+    private void attachBloodSpouses(FamilyTreeNode treeNode, FamilyNode node,
+                                    List<FamilyRelation> spouseRelations, TreeContext context) {
         for (FamilyRelation rel : spouseRelations) {
             Long spouseId = rel.getSpouseId(node.getId());
-            if (!childIds.contains(spouseId)) {
+            if (!context.childIds().contains(spouseId)) {
                 continue;
             }
-            FamilyNode spouseNode = nodeMap.get(spouseId);
+            FamilyNode spouseNode = context.nodeMap().get(spouseId);
             if (spouseNode == null) {
                 continue;
             }
-            boolean divorced = Boolean.TRUE.equals(rel.getDivorced())
-                    || rel.getDivorceDate() != null;
-            TreeNodeVO refVO = toVO(spouseNode);
-            refVO.setRelationId(rel.getId());
-            refVO.setDivorced(divorced);
-            vo.getBloodSpouses().add(refVO);
+            FamilyTreeNode bloodRef = toTreeNode(spouseNode);
+            bloodRef.setRelationId(rel.getId());
+            bloodRef.setDivorced(isDivorced(rel));
+            treeNode.getBloodSpouses().add(bloodRef);
         }
+    }
 
-        // 第一遍：非离异（在婚 + 丧偶）→ 卫星配偶
+    /**
+     * 第一遍挂载：非本支且未离异（在婚 + 丧偶）的配偶作为卫星节点随本节点渲染，并写反向引用。
+     */
+    private void attachSatelliteSpouses(FamilyTreeNode treeNode, FamilyNode node,
+                                        List<FamilyRelation> spouseRelations, TreeContext context,
+                                        Set<Long> satelliteSpouseIds) {
         for (FamilyRelation rel : spouseRelations) {
             Long spouseId = rel.getSpouseId(node.getId());
-            if (childIds.contains(spouseId)) {
+            if (context.childIds().contains(spouseId) || isDivorced(rel)) {
                 continue;
             }
-            boolean divorced = Boolean.TRUE.equals(rel.getDivorced())
-                    || rel.getDivorceDate() != null;
-            if (divorced) {
+            FamilyNode spouseNode = context.nodeMap().get(spouseId);
+            if (spouseNode == null || context.visited().contains(spouseId)) {
                 continue;
             }
-            FamilyNode spouseNode = nodeMap.get(spouseId);
-            if (spouseNode == null || visited.contains(spouseId)) {
-                continue;
-            }
-            if (globalSatelliteSpouseIds.contains(spouseId)) {
+            if (context.globalSatelliteSpouseIds().contains(spouseId)) {
                 continue;
             }
             // 改嫁/续弦争议：只有优先丈夫才能挂载为卫星配偶
-            if (contestedSpouseSet.contains(spouseId)
+            if (context.contestedSpouseSet().contains(spouseId)
                     && !Objects.equals(
-                    contestedPreferredHusband.get(spouseId), node.getId())) {
+                    context.contestedPreferredHusband().get(spouseId), node.getId())) {
                 continue;
             }
-            visited.add(spouseId);
+            context.visited().add(spouseId);
             satelliteSpouseIds.add(spouseId);
-            globalSatelliteSpouseIds.add(spouseId);
-            TreeNodeVO spouseVO = toVO(spouseNode);
-            spouseVO.setRelationId(rel.getId());
+            context.globalSatelliteSpouseIds().add(spouseId);
+            FamilyTreeNode satellite = toTreeNode(spouseNode);
+            satellite.setRelationId(rel.getId());
             // 反向引用
-            TreeNodeVO reverseRef = toVO(node);
+            FamilyTreeNode reverseRef = toTreeNode(node);
             reverseRef.setRelationId(rel.getId());
-            spouseVO.getSpouses().add(reverseRef);
-            vo.getSpouses().add(spouseVO);
+            satellite.getSpouses().add(reverseRef);
+            treeNode.getSpouses().add(satellite);
         }
+    }
 
-        // 第二遍：离异/丧偶 → 前配偶
+    /**
+     * 第二遍挂载：离异/丧偶且未在本节点作卫星挂载的配偶进入前配偶引用组。
+     */
+    private void attachFormerSpouses(FamilyTreeNode treeNode, FamilyNode node,
+                                     List<FamilyRelation> spouseRelations, TreeContext context,
+                                     Set<Long> satelliteSpouseIds) {
         for (FamilyRelation rel : spouseRelations) {
             Long spouseId = rel.getSpouseId(node.getId());
-            if (childIds.contains(spouseId)) {
+            boolean divorced = isDivorced(rel);
+            if (context.childIds().contains(spouseId) || satelliteSpouseIds.contains(spouseId)) {
                 continue;
             }
-            boolean divorced = Boolean.TRUE.equals(rel.getDivorced())
-                    || rel.getDivorceDate() != null;
-            boolean widowed = Boolean.TRUE.equals(rel.getWidowed());
-            if (!divorced && !widowed) {
+            if (!divorced && !Boolean.TRUE.equals(rel.getWidowed())) {
                 continue;
             }
-            FamilyNode spouseNode = nodeMap.get(spouseId);
+            FamilyNode spouseNode = context.nodeMap().get(spouseId);
             if (spouseNode == null) {
                 continue;
             }
-            if (satelliteSpouseIds.contains(spouseId)) {
+            if (divorced && context.globalSatelliteSpouseIds().contains(spouseId)) {
                 continue;
             }
-            if (divorced && globalSatelliteSpouseIds.contains(spouseId)) {
-                continue;
-            }
-            TreeNodeVO formerVO = toVO(spouseNode);
-            formerVO.setRelationId(rel.getId());
-            formerVO.setDivorced(divorced);
-            TreeNodeVO reverseRef = toVO(node);
+            FamilyTreeNode former = toTreeNode(spouseNode);
+            former.setRelationId(rel.getId());
+            former.setDivorced(divorced);
+            FamilyTreeNode reverseRef = toTreeNode(node);
             reverseRef.setRelationId(rel.getId());
             reverseRef.setDivorced(divorced);
-            formerVO.getSpouses().add(reverseRef);
-            vo.getFormerSpouses().add(formerVO);
+            former.getSpouses().add(reverseRef);
+            treeNode.getFormerSpouses().add(former);
         }
+    }
 
-        // 收集子节点（本节点 + 卫星配偶的子女）
+    /**
+     * 收集待递归的子节点：本节点与其卫星配偶的子女，按同胞排次（未设置者末位）排序。
+     */
+    private List<FamilyNode> collectChildNodes(FamilyNode node, Set<Long> satelliteSpouseIds,
+                                               TreeContext context) {
         Set<Long> parentIds = new HashSet<>();
         parentIds.add(node.getId());
         parentIds.addAll(satelliteSpouseIds);
 
         List<Long> childrenIds = parentIds.stream()
-                .flatMap(pid -> childIdsByParent.getOrDefault(pid, List.of()).stream())
+                .flatMap(pid -> context.childIdsByParent().getOrDefault(pid, List.of()).stream())
                 .distinct()
                 .collect(Collectors.toList());
 
-        List<FamilyNode> childNodes = childrenIds.stream()
-                .map(nodeMap::get)
+        return childrenIds.stream()
+                .map(context.nodeMap()::get)
                 .filter(Objects::nonNull)
                 .sorted(Comparator.comparing(FamilyNode::getBirthOrder,
                         Comparator.nullsLast(Comparator.naturalOrder())))
                 .collect(Collectors.toList());
+    }
 
-        for (FamilyNode childNode : childNodes) {
-            TreeNodeVO childVO = buildSubTree(childNode, context);
-            vo.getChildren().add(childVO);
-        }
-
-        return vo;
+    /**
+     * 婚姻边是否已离异：显式标记离异，或记录了离异日期。
+     */
+    private static boolean isDivorced(FamilyRelation rel) {
+        return Boolean.TRUE.equals(rel.getDivorced()) || rel.getDivorceDate() != null;
     }
 
     /**
@@ -380,9 +375,7 @@ public class FamilyTreeDomainService {
             Long bestRelId = null;
             int nonDivCount = 0;
             for (FamilyRelation rel : entry.getValue()) {
-                boolean divorced = Boolean.TRUE.equals(rel.getDivorced())
-                        || rel.getDivorceDate() != null;
-                if (divorced) {
+                if (isDivorced(rel)) {
                     continue;
                 }
                 nonDivCount++;
@@ -463,23 +456,23 @@ public class FamilyTreeDomainService {
     }
 
     /**
-     * 将领域节点转换为树形视图对象
+     * 将领域节点转换为树形视图（仅搬运展示所需字段，不含挂载规则）
      */
-    private TreeNodeVO toVO(FamilyNode node) {
-        TreeNodeVO vo = new TreeNodeVO();
-        vo.setId(node.getId());
-        vo.setVersion(node.getVersion());
-        vo.setName(node.getName());
-        vo.setGender(node.getGender());
-        vo.setBirthDate(node.getBirthDate() != null
+    private FamilyTreeNode toTreeNode(FamilyNode node) {
+        FamilyTreeNode treeNode = new FamilyTreeNode();
+        treeNode.setId(node.getId());
+        treeNode.setVersion(node.getVersion());
+        treeNode.setName(node.getName());
+        treeNode.setGender(node.getGender());
+        treeNode.setBirthDate(node.getBirthDate() != null
                 ? node.getBirthDate().toString() : null);
-        vo.setLunarBirthYear(LunarSolarUtil.solarToLunarYear(node.getBirthDate()));
-        vo.setDeathDate(node.getDeathDate() != null
+        treeNode.setLunarBirthYear(LunarSolarUtil.solarToLunarYear(node.getBirthDate()));
+        treeNode.setDeathDate(node.getDeathDate() != null
                 ? node.getDeathDate().toString() : null);
-        vo.setGeneration(node.getGeneration());
-        vo.setBirthOrder(node.getBirthOrder());
-        vo.setColorLabel(node.getColorLabel());
-        return vo;
+        treeNode.setGeneration(node.getGeneration());
+        treeNode.setBirthOrder(node.getBirthOrder());
+        treeNode.setColorLabel(node.getColorLabel());
+        return treeNode;
     }
 
     /**

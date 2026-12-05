@@ -4,20 +4,21 @@ import com.mouhin.family.tree.common.dto.NodeDetailVO;
 import com.mouhin.family.tree.common.dto.TreeNodeVO;
 import com.mouhin.family.tree.common.exception.BusinessException;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
+import com.mouhin.family.tree.domain.entity.FamilyNodeDetail;
 import com.mouhin.family.tree.domain.entity.FamilyRelation;
+import com.mouhin.family.tree.domain.entity.FamilyTreeNode;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
 import com.mouhin.family.tree.domain.repository.FamilyRelationRepository;
 import com.mouhin.family.tree.domain.service.FamilyTreeDomainService;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -29,8 +30,6 @@ import java.util.Objects;
  */
 @Service
 public class FamilyTreeApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(FamilyTreeApplicationService.class);
 
     /**
      * Redis 缓存 Key 前缀
@@ -92,7 +91,7 @@ public class FamilyTreeApplicationService {
         treeBuildCounter.increment();
         List<FamilyNode> allNodes = familyNodeRepository.findByFamilyId(familyId);
         List<FamilyRelation> allRelations = familyRelationRepository.findByFamilyId(familyId);
-        List<TreeNodeVO> tree = familyTreeDomainService.buildTree(allNodes, allRelations);
+        List<TreeNodeVO> tree = toTreeNodeVOs(familyTreeDomainService.buildTree(allNodes, allRelations));
         redisTemplate.opsForValue().set(cacheKey, tree, TREE_CACHE_TTL);
         return tree;
     }
@@ -112,7 +111,7 @@ public class FamilyTreeApplicationService {
 
         List<FamilyNode> allNodes = familyNodeRepository.findByFamilyId(familyId);
         List<FamilyRelation> allRelations = familyRelationRepository.findByFamilyId(familyId);
-        return familyTreeDomainService.buildSubTreeForNode(node, allNodes, allRelations);
+        return toTreeNodeVO(familyTreeDomainService.buildSubTreeForNode(node, allNodes, allRelations));
     }
 
     /**
@@ -131,7 +130,85 @@ public class FamilyTreeApplicationService {
         }
         List<FamilyNode> allNodes = familyNodeRepository.findByFamilyId(familyId);
         List<FamilyRelation> allRelations = familyRelationRepository.findByFamilyId(familyId);
-        return familyTreeDomainService.buildNodeDetail(node, allNodes, allRelations);
+        return toNodeDetailVO(familyTreeDomainService.buildNodeDetail(node, allNodes, allRelations));
+    }
+
+    /**
+     * 领域树视图 → 响应 VO（递归）：字段一一对应，列表恒为非 null 空列表，与端口解耦前的响应 JSON 形态一致。
+     */
+    private List<TreeNodeVO> toTreeNodeVOs(List<FamilyTreeNode> nodes) {
+        List<TreeNodeVO> result = new ArrayList<>(nodes.size());
+        for (FamilyTreeNode node : nodes) {
+            result.add(toTreeNodeVO(node));
+        }
+        return result;
+    }
+
+    private TreeNodeVO toTreeNodeVO(FamilyTreeNode node) {
+        TreeNodeVO vo = new TreeNodeVO();
+        vo.setId(node.getId());
+        vo.setVersion(node.getVersion());
+        vo.setName(node.getName());
+        vo.setGender(node.getGender());
+        vo.setBirthDate(node.getBirthDate());
+        vo.setLunarBirthYear(node.getLunarBirthYear());
+        vo.setDeathDate(node.getDeathDate());
+        vo.setGeneration(node.getGeneration());
+        vo.setColorLabel(node.getColorLabel());
+        vo.setBirthOrder(node.getBirthOrder());
+        vo.setRelationId(node.getRelationId());
+        vo.setDivorced(node.getDivorced());
+        vo.setSpouses(toTreeNodeVOs(node.getSpouses()));
+        vo.setBloodSpouses(toTreeNodeVOs(node.getBloodSpouses()));
+        vo.setFormerSpouses(toTreeNodeVOs(node.getFormerSpouses()));
+        vo.setChildren(toTreeNodeVOs(node.getChildren()));
+        return vo;
+    }
+
+    private NodeDetailVO toNodeDetailVO(FamilyNodeDetail detail) {
+        NodeDetailVO vo = new NodeDetailVO();
+        vo.setId(detail.getId());
+        vo.setVersion(detail.getVersion());
+        vo.setName(detail.getName());
+        vo.setGender(detail.getGender());
+        vo.setBirthDate(detail.getBirthDate());
+        vo.setDeathDate(detail.getDeathDate());
+        vo.setGeneration(detail.getGeneration());
+        vo.setBirthOrder(detail.getBirthOrder());
+        vo.setColorLabel(detail.getColorLabel());
+        vo.setRemark(detail.getRemark());
+        vo.setLunarBirthDate(detail.getLunarBirthDate());
+        vo.setBirthCalendar(detail.getBirthCalendar());
+        vo.setLunarDeathDate(detail.getLunarDeathDate());
+        vo.setZi(detail.getZi());
+        vo.setHao(detail.getHao());
+        vo.setHui(detail.getHui());
+        vo.setGraveLocation(detail.getGraveLocation());
+        vo.setSpouseName(detail.getSpouseName());
+        vo.setSpouseOriginFamily(detail.getSpouseOriginFamily());
+        vo.setSpouses(toSpouseRelationVOs(detail.getSpouses()));
+        vo.setBloodSpouses(toSpouseRelationVOs(detail.getBloodSpouses()));
+        vo.setFormerSpouses(toSpouseRelationVOs(detail.getFormerSpouses()));
+        return vo;
+    }
+
+    private List<NodeDetailVO.SpouseRelation> toSpouseRelationVOs(
+            List<FamilyNodeDetail.SpouseRelation> rows) {
+        List<NodeDetailVO.SpouseRelation> result = new ArrayList<>(rows.size());
+        for (FamilyNodeDetail.SpouseRelation row : rows) {
+            NodeDetailVO.SpouseRelation vo = new NodeDetailVO.SpouseRelation();
+            vo.setNodeId(row.getNodeId());
+            vo.setName(row.getName());
+            vo.setRelationId(row.getRelationId());
+            vo.setVersion(row.getVersion());
+            vo.setDivorced(row.getDivorced());
+            vo.setWidowed(row.getWidowed());
+            vo.setMarriageDate(row.getMarriageDate());
+            vo.setDivorceDate(row.getDivorceDate());
+            vo.setBloodRelationLabel(row.getBloodRelationLabel());
+            result.add(vo);
+        }
+        return result;
     }
 
     /**

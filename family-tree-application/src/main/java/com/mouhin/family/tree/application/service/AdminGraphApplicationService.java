@@ -92,6 +92,20 @@ public class AdminGraphApplicationService {
         }
 
         Map<String, AdminGraphEdgeVO> edgeMap = new LinkedHashMap<>();
+        LinkStats stats = accumulateLinks(links, familyMap, nodeMap, familySummaries, edgeMap);
+
+        OverviewSlicing slicing = sliceOverview(familySummaries, edgeMap);
+        return buildOverview(familySummaries, links, stats, slicing,
+                linksTruncated || slicing.familiesTruncated());
+    }
+
+    /**
+     * 遍历链接：累计两端家族摘要与链接类型、问题计数，并按家族对聚合边。
+     */
+    private LinkStats accumulateLinks(List<CrossFamilyLink> links, Map<Long, Family> familyMap,
+                                      Map<Long, FamilyNode> nodeMap,
+                                      Map<Long, AdminGraphFamilyVO> familySummaries,
+                                      Map<String, AdminGraphEdgeVO> edgeMap) {
         long bloodLinkCount = 0L;
         long marriageLinkCount = 0L;
         long issueLinkCount = 0L;
@@ -119,7 +133,14 @@ public class AdminGraphApplicationService {
                 incrementEdge(edgeMap, link, !issues.isEmpty());
             }
         }
+        return new LinkStats(bloodLinkCount, marriageLinkCount, issueLinkCount);
+    }
 
+    /**
+     * 家族按链接数降序（同数按ID升序）截断，聚合边只保留两端都在展示家族集内的记录。
+     */
+    private OverviewSlicing sliceOverview(Map<Long, AdminGraphFamilyVO> familySummaries,
+                                          Map<String, AdminGraphEdgeVO> edgeMap) {
         List<AdminGraphFamilyVO> displayedFamilies = new ArrayList<>(familySummaries.values());
         displayedFamilies.sort(Comparator.comparing(AdminGraphFamilyVO::getLinkCount).reversed()
                 .thenComparing(AdminGraphFamilyVO::getId));
@@ -136,20 +157,41 @@ public class AdminGraphApplicationService {
                 || !displayedFamilyIds.contains(edge.getDstFamilyId()));
         edges.sort(Comparator.comparing(AdminGraphEdgeVO::getSrcFamilyId)
                 .thenComparing(AdminGraphEdgeVO::getDstFamilyId));
+        return new OverviewSlicing(displayedFamilies, edges, familiesTruncated);
+    }
 
+    /**
+     * 组装总览结果。
+     */
+    private AdminGraphOverviewVO buildOverview(Map<Long, AdminGraphFamilyVO> familySummaries,
+                                               List<CrossFamilyLink> links, LinkStats stats,
+                                               OverviewSlicing slicing, boolean truncated) {
         AdminGraphOverviewVO result = new AdminGraphOverviewVO();
         result.setGeneratedTime(LocalDateTime.now());
         result.setFamilyCount((long) familySummaries.size());
         result.setLinkedFamilyCount(familySummaries.values().stream()
                 .filter(item -> item.getLinkCount() > 0L).count());
         result.setLinkCount((long) links.size());
-        result.setBloodLinkCount(bloodLinkCount);
-        result.setMarriageLinkCount(marriageLinkCount);
-        result.setIssueLinkCount(issueLinkCount);
-        result.setTruncated(linksTruncated || familiesTruncated);
-        result.setFamilies(displayedFamilies);
-        result.setEdges(edges);
+        result.setBloodLinkCount(stats.bloodLinkCount());
+        result.setMarriageLinkCount(stats.marriageLinkCount());
+        result.setIssueLinkCount(stats.issueLinkCount());
+        result.setTruncated(truncated);
+        result.setFamilies(slicing.families());
+        result.setEdges(slicing.edges());
         return result;
+    }
+
+    /**
+     * 链接遍历得到的类型与质量计数。
+     */
+    private record LinkStats(long bloodLinkCount, long marriageLinkCount, long issueLinkCount) {
+    }
+
+    /**
+     * 总览截断后的家族、边与截断标记。
+     */
+    private record OverviewSlicing(List<AdminGraphFamilyVO> families, List<AdminGraphEdgeVO> edges,
+                                   boolean familiesTruncated) {
     }
 
     /**
@@ -171,29 +213,27 @@ public class AdminGraphApplicationService {
         List<CrossFamilyLink> links = truncated
                 ? new ArrayList<>(allLinks.subList(0, MAX_LINKS)) : allLinks;
         Map<Long, FamilyNode> nodeMap = loadNodes(links);
+        Map<Long, Family> familyMap = loadRelatedFamilies(familyId, links, family);
+        List<AdminGraphNodeVO> nodes = buildEndpointNodes(links, nodeMap, familyMap);
 
-        Set<Long> relatedFamilyIds = new LinkedHashSet<>();
-        relatedFamilyIds.add(familyId);
-        Set<Long> endpointNodeIds = new LinkedHashSet<>();
-        for (CrossFamilyLink link : links) {
-            if (link.getSrcFamilyId() != null) {
-                relatedFamilyIds.add(link.getSrcFamilyId());
-            }
-            if (link.getDstFamilyId() != null) {
-                relatedFamilyIds.add(link.getDstFamilyId());
-            }
-            if (link.getSrcNodeId() != null) {
-                endpointNodeIds.add(link.getSrcNodeId());
-            }
-            if (link.getDstNodeId() != null) {
-                endpointNodeIds.add(link.getDstNodeId());
-            }
-        }
-        Map<Long, Family> familyMap = toFamilyMap(familyRepository.findByIds(new ArrayList<>(relatedFamilyIds)));
-        familyMap.put(familyId, family);
+        AdminGraphFamilyVO familySummary = emptyFamilySummary(family);
+        List<AdminGraphLinkVO> linkViews = buildTouchingLinkViews(links, nodeMap, familyMap, familyId, familySummary);
 
+        AdminGraphDetailVO result = new AdminGraphDetailVO();
+        result.setFamily(familySummary);
+        result.setNodes(nodes);
+        result.setLinks(linkViews);
+        result.setTruncated(truncated);
+        return result;
+    }
+
+    /**
+     * 链接端点节点视图：节点档案缺失时回退到链接记录的家族归属，按家族与节点ID排序。
+     */
+    private List<AdminGraphNodeVO> buildEndpointNodes(List<CrossFamilyLink> links, Map<Long, FamilyNode> nodeMap,
+                                                      Map<Long, Family> familyMap) {
         Map<Long, AdminGraphNodeVO> nodeViews = new LinkedHashMap<>();
-        for (Long nodeId : endpointNodeIds) {
+        for (Long nodeId : collectEndpointNodeIds(links)) {
             FamilyNode node = nodeMap.get(nodeId);
             Long nodeFamilyId = node == null ? findRecordedFamilyId(links, nodeId) : node.getFamilyId();
             nodeViews.put(nodeId, toNodeView(nodeId, node, nodeFamilyId, familyMap));
@@ -201,9 +241,16 @@ public class AdminGraphApplicationService {
         List<AdminGraphNodeVO> nodes = new ArrayList<>(nodeViews.values());
         nodes.sort(Comparator.comparing(AdminGraphNodeVO::getFamilyId, Comparator.nullsLast(Long::compareTo))
                 .thenComparing(AdminGraphNodeVO::getId));
+        return nodes;
+    }
 
+    /**
+     * 链接明细视图，同时把触及本家族的链接计入家族摘要。
+     */
+    private List<AdminGraphLinkVO> buildTouchingLinkViews(List<CrossFamilyLink> links, Map<Long, FamilyNode> nodeMap,
+                                                          Map<Long, Family> familyMap, Long familyId,
+                                                          AdminGraphFamilyVO familySummary) {
         List<AdminGraphLinkVO> linkViews = new ArrayList<>();
-        AdminGraphFamilyVO familySummary = emptyFamilySummary(family);
         for (CrossFamilyLink link : links) {
             FamilyNode srcNode = nodeMap.get(link.getSrcNodeId());
             FamilyNode dstNode = nodeMap.get(link.getDstNodeId());
@@ -214,13 +261,42 @@ public class AdminGraphApplicationService {
                 incrementFamily(familySummary, link, !issues.isEmpty());
             }
         }
+        return linkViews;
+    }
 
-        AdminGraphDetailVO result = new AdminGraphDetailVO();
-        result.setFamily(familySummary);
-        result.setNodes(nodes);
-        result.setLinks(linkViews);
-        result.setTruncated(truncated);
-        return result;
+    /**
+     * 链接涉及的全部家族档案（含本家族自身，本家族记录优先）。
+     */
+    private Map<Long, Family> loadRelatedFamilies(Long familyId, List<CrossFamilyLink> links, Family family) {
+        Set<Long> relatedFamilyIds = new LinkedHashSet<>();
+        relatedFamilyIds.add(familyId);
+        for (CrossFamilyLink link : links) {
+            if (link.getSrcFamilyId() != null) {
+                relatedFamilyIds.add(link.getSrcFamilyId());
+            }
+            if (link.getDstFamilyId() != null) {
+                relatedFamilyIds.add(link.getDstFamilyId());
+            }
+        }
+        Map<Long, Family> familyMap = toFamilyMap(familyRepository.findByIds(new ArrayList<>(relatedFamilyIds)));
+        familyMap.put(familyId, family);
+        return familyMap;
+    }
+
+    /**
+     * 链接两端节点ID（含档案缺失的悬空引用），按链接出现顺序去重。
+     */
+    private Set<Long> collectEndpointNodeIds(List<CrossFamilyLink> links) {
+        Set<Long> endpointNodeIds = new LinkedHashSet<>();
+        for (CrossFamilyLink link : links) {
+            if (link.getSrcNodeId() != null) {
+                endpointNodeIds.add(link.getSrcNodeId());
+            }
+            if (link.getDstNodeId() != null) {
+                endpointNodeIds.add(link.getDstNodeId());
+            }
+        }
+        return endpointNodeIds;
     }
 
     /**
@@ -247,41 +323,11 @@ public class AdminGraphApplicationService {
         List<CrossFamilyLink> links = truncated
                 ? new ArrayList<>(allLinks.subList(0, MAX_LINKS)) : allLinks;
         Map<Long, FamilyNode> endpointNodeMap = loadNodes(links);
+        Map<Long, Family> familyMap = loadRelatedFamilies(familyId, links, family);
 
-        Set<Long> relatedFamilyIds = new LinkedHashSet<>();
-        relatedFamilyIds.add(familyId);
-        for (CrossFamilyLink link : links) {
-            if (link.getSrcFamilyId() != null) {
-                relatedFamilyIds.add(link.getSrcFamilyId());
-            }
-            if (link.getDstFamilyId() != null) {
-                relatedFamilyIds.add(link.getDstFamilyId());
-            }
-        }
-        Map<Long, Family> familyMap = toFamilyMap(familyRepository.findByIds(new ArrayList<>(relatedFamilyIds)));
-        familyMap.put(familyId, family);
-
-        Map<Long, AdminGraphNodeVO> nodeViews = new LinkedHashMap<>();
-        for (FamilyNode node : familyNodes) {
-            nodeViews.put(node.getId(), toNodeView(node.getId(), node, node.getFamilyId(), familyMap));
-        }
-        for (CrossFamilyLink link : links) {
-            addNetworkEndpoint(nodeViews, endpointNodeMap, familyMap, link.getSrcNodeId(), link.getSrcFamilyId());
-            addNetworkEndpoint(nodeViews, endpointNodeMap, familyMap, link.getDstNodeId(), link.getDstFamilyId());
-        }
-        List<AdminGraphNodeVO> nodes = new ArrayList<>(nodeViews.values());
-        nodes.sort(Comparator.comparing((AdminGraphNodeVO node) -> !Objects.equals(node.getFamilyId(), familyId))
-                .thenComparing(AdminGraphNodeVO::getFamilyId, Comparator.nullsLast(Long::compareTo))
-                .thenComparing(AdminGraphNodeVO::getId));
-
-        List<AdminGraphRelationVO> relationViews = new ArrayList<>();
-        for (FamilyRelation relation : familyRelations) {
-            if (!nodeViews.containsKey(relation.getFromNodeId()) || !nodeViews.containsKey(relation.getToNodeId())) {
-                continue;
-            }
-            relationViews.add(toRelationView(relation));
-        }
-        relationViews.sort(Comparator.comparing(AdminGraphRelationVO::getId));
+        Map<Long, AdminGraphNodeVO> nodeViews = buildNetworkNodeViews(familyNodes, links, endpointNodeMap, familyMap);
+        List<AdminGraphNodeVO> nodes = sortNetworkNodes(nodeViews, familyId);
+        List<AdminGraphRelationVO> relations = buildNetworkRelations(familyRelations, nodeViews);
 
         List<AdminGraphLinkVO> linkViews = new ArrayList<>();
         AdminGraphFamilyVO familySummary = emptyFamilySummary(family);
@@ -297,10 +343,55 @@ public class AdminGraphApplicationService {
         AdminGraphNetworkVO result = new AdminGraphNetworkVO();
         result.setFamily(familySummary);
         result.setNodes(nodes);
-        result.setRelations(relationViews);
+        result.setRelations(relations);
         result.setCrossFamilyLinks(linkViews);
         result.setTruncated(truncated);
         return result;
+    }
+
+    /**
+     * 族内节点在前、跨族端点补齐的节点视图集合（按节点ID去重，保留首次出现的归属口径）。
+     */
+    private Map<Long, AdminGraphNodeVO> buildNetworkNodeViews(List<FamilyNode> familyNodes,
+                                                              List<CrossFamilyLink> links,
+                                                              Map<Long, FamilyNode> endpointNodeMap,
+                                                              Map<Long, Family> familyMap) {
+        Map<Long, AdminGraphNodeVO> nodeViews = new LinkedHashMap<>();
+        for (FamilyNode node : familyNodes) {
+            nodeViews.put(node.getId(), toNodeView(node.getId(), node, node.getFamilyId(), familyMap));
+        }
+        for (CrossFamilyLink link : links) {
+            addNetworkEndpoint(nodeViews, endpointNodeMap, familyMap, link.getSrcNodeId(), link.getSrcFamilyId());
+            addNetworkEndpoint(nodeViews, endpointNodeMap, familyMap, link.getDstNodeId(), link.getDstFamilyId());
+        }
+        return nodeViews;
+    }
+
+    /**
+     * 本家族节点优先，其余按家族ID、节点ID排序。
+     */
+    private List<AdminGraphNodeVO> sortNetworkNodes(Map<Long, AdminGraphNodeVO> nodeViews, Long familyId) {
+        List<AdminGraphNodeVO> nodes = new ArrayList<>(nodeViews.values());
+        nodes.sort(Comparator.comparing((AdminGraphNodeVO node) -> !Objects.equals(node.getFamilyId(), familyId))
+                .thenComparing(AdminGraphNodeVO::getFamilyId, Comparator.nullsLast(Long::compareTo))
+                .thenComparing(AdminGraphNodeVO::getId));
+        return nodes;
+    }
+
+    /**
+     * 族内关系视图：两端节点未进入展示集的关系不输出，按关系ID排序。
+     */
+    private List<AdminGraphRelationVO> buildNetworkRelations(List<FamilyRelation> familyRelations,
+                                                             Map<Long, AdminGraphNodeVO> nodeViews) {
+        List<AdminGraphRelationVO> relationViews = new ArrayList<>();
+        for (FamilyRelation relation : familyRelations) {
+            if (!nodeViews.containsKey(relation.getFromNodeId()) || !nodeViews.containsKey(relation.getToNodeId())) {
+                continue;
+            }
+            relationViews.add(toRelationView(relation));
+        }
+        relationViews.sort(Comparator.comparing(AdminGraphRelationVO::getId));
+        return relationViews;
     }
 
     private void addNetworkEndpoint(Map<Long, AdminGraphNodeVO> nodeViews,
@@ -441,7 +532,8 @@ public class AdminGraphApplicationService {
         if (node != null) {
             result.setName(node.getName());
             result.setGender(node.getGender());
-            result.setGenderLabel(node.getGender() == null ? null : GenderEnum.fromCode(node.getGender()).getDescription());
+            result.setGenderLabel(node.getGender() == null
+                    ? null : GenderEnum.fromCode(node.getGender()).getDescription());
             result.setBirthYear(node.getBirthDate() == null ? null : node.getBirthDate().getYear());
             result.setDeathYear(node.getDeathDate() == null ? null : node.getDeathDate().getYear());
             result.setGeneration(node.getGeneration());

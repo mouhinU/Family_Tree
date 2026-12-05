@@ -75,14 +75,16 @@ public class PlatformInspectionRepositoryImpl implements PlatformInspectionRepos
         }
         List<InspectionSampleDO> rows = switch (check) {
             case ACCOUNT_FAMILY_MISMATCH -> mapper.listAccountFamilyMismatch(sampleLimit);
-            case FAMILY_WITHOUT_OWNER -> mapper.listFamilyWithoutOwner(FamilyMemberRoleEnum.OWNER.getCode(), sampleLimit);
+            case FAMILY_WITHOUT_OWNER -> mapper.listFamilyWithoutOwner(
+                    FamilyMemberRoleEnum.OWNER.getCode(), sampleLimit);
             case MEMBER_ORPHAN_FAMILY -> mapper.listMemberOrphanFamily(sampleLimit);
             case MEMBER_ORPHAN_USER -> mapper.listMemberOrphanUser(sampleLimit);
             case NODE_WITHOUT_FAMILY -> mapper.listNodeWithoutFamily(sampleLimit);
             case RELATION_ORPHAN_NODE -> mapper.listRelationOrphanNode(sampleLimit);
             case NODE_BINDING_MISMATCH -> mapper.listNodeBindingMismatch(sampleLimit);
             case RELATION_SELF_LOOP -> mapper.listRelationSelfLoop(sampleLimit);
-            case GENERATION_INVERTED -> mapper.listGenerationInverted(RelationTypeEnum.PARENT_CHILD.getCode(), sampleLimit);
+            case GENERATION_INVERTED -> mapper.listGenerationInverted(
+                    RelationTypeEnum.PARENT_CHILD.getCode(), sampleLimit);
             case SPOUSE_CROSS_FAMILY -> mapper.listSpouseCrossFamily(RelationTypeEnum.SPOUSE.getCode(), sampleLimit);
             case DEATH_BEFORE_BIRTH -> mapper.listDeathBeforeBirth(sampleLimit);
             case AUTO_ACCOUNT_PLACEHOLDER -> mapper.listAutoAccountPlaceholder(BOOLEAN_TRUE, sampleLimit);

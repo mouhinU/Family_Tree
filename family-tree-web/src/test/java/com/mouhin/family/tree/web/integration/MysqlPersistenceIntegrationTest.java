@@ -12,11 +12,11 @@ import org.flywaydb.core.api.MigrationInfo;
 import org.flywaydb.core.api.MigrationState;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestConstructor;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -42,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 })
 @ActiveProfiles("mysql")
 @Transactional
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class MysqlPersistenceIntegrationTest {
 
     private static final String LATEST_MIGRATION_VERSION = "47";
@@ -49,20 +50,24 @@ class MysqlPersistenceIntegrationTest {
     private static final int MENU_COUNT = 22;
     private static final int ROLE_GRANT_COUNT = 64;
 
-    @Autowired
-    private Flyway flyway;
+    private final Flyway flyway;
+    private final JdbcTemplate jdbcTemplate;
+    private final MenuRepository menuRepository;
+    private final FamilyUserNodeRepository familyUserNodeRepository;
+    private final FamilyNodeRepository familyNodeRepository;
 
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
-
-    @Autowired
-    private MenuRepository menuRepository;
-
-    @Autowired
-    private FamilyUserNodeRepository familyUserNodeRepository;
-
-    @Autowired
-    private FamilyNodeRepository familyNodeRepository;
+    MysqlPersistenceIntegrationTest(
+            Flyway flyway,
+            JdbcTemplate jdbcTemplate,
+            MenuRepository menuRepository,
+            FamilyUserNodeRepository familyUserNodeRepository,
+            FamilyNodeRepository familyNodeRepository) {
+        this.flyway = flyway;
+        this.jdbcTemplate = jdbcTemplate;
+        this.menuRepository = menuRepository;
+        this.familyUserNodeRepository = familyUserNodeRepository;
+        this.familyNodeRepository = familyNodeRepository;
+    }
 
     @Test
     void mysqlFlywayAppliesAllMigrationsAndMenuSeeds() {

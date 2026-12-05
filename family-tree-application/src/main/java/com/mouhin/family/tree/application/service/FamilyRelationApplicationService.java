@@ -15,8 +15,7 @@ import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
 import com.mouhin.family.tree.domain.repository.FamilyRelationRepository;
 import com.mouhin.family.tree.domain.service.RelationValidationDomainService;
 import com.mouhin.family.tree.domain.service.VersionControlDomainService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,10 +32,9 @@ import java.util.stream.Collectors;
  * @author Family-Tree
  * @date 2026-08-25
  */
+@Slf4j
 @Service
 public class FamilyRelationApplicationService {
-
-    private static final Logger logger = LoggerFactory.getLogger(FamilyRelationApplicationService.class);
 
     private final FamilyRelationRepository familyRelationRepository;
     private final FamilyNodeRepository familyNodeRepository;
@@ -88,6 +86,28 @@ public class FamilyRelationApplicationService {
         // 非管理员关系收口：关联的两端节点必须都在其直系可见集合内
         visibilityService.assertOperableNodes(familyId, userId, dto.getFromNodeId(), dto.getToNodeId());
 
+        validateForCreate(familyId, dto);
+        syncTypeSpecificGeneration(familyId, dto);
+
+        FamilyRelation relation = newRelation(familyId, userId, dto);
+        familyRelationRepository.save(relation);
+
+        // 关系写入即结构变更：未维护辈分的家族按树深度从根逐级重算世代
+        generationRepairService.repairIfUnmanaged(familyId);
+
+        log.info("Created relation id={} type={} from={} to={} for family={} by user={}",
+                relation.getId(), dto.getRelationType(),
+                dto.getFromNodeId(), dto.getToNodeId(), familyId, userId);
+
+        publishRelationCreated(familyId, relation, userId, username, ipAddress);
+
+        return relation.getId();
+    }
+
+    /**
+     * 创建关系前置校验：自环、配偶合法性、重复关系（含反向）与婚离日期顺序。
+     */
+    private void validateForCreate(Long familyId, FamilyRelationDTO dto) {
         // 自身校验：不允许自己与自己建立关系
         if (Objects.equals(dto.getFromNodeId(), dto.getToNodeId())) {
             throw new BusinessException("不能与自身建立关系");
@@ -108,12 +128,23 @@ public class FamilyRelationApplicationService {
             throw new BusinessException("该关系已存在");
         }
 
-        // 婚离日期顺序校验
+        validateMarriageOrder(dto);
+    }
+
+    /**
+     * 婚离日期顺序校验：离异日期不得早于结婚日期。
+     */
+    private static void validateMarriageOrder(FamilyRelationDTO dto) {
         if (dto.getMarriageDate() != null && dto.getDivorceDate() != null
                 && dto.getDivorceDate().isBefore(dto.getMarriageDate())) {
             throw new BusinessException("离异日期不能早于结婚日期");
         }
+    }
 
+    /**
+     * 按关系类型同步世代：亲子/过继需重算子女及其后代世代，夫妻需把两端对齐到同一世代。
+     */
+    private void syncTypeSpecificGeneration(Long familyId, FamilyRelationDTO dto) {
         // 亲子关系需更新子节点的 generation，并递归同步其后代
         if (Objects.equals(dto.getRelationType(), RelationTypeEnum.PARENT_CHILD.getCode())) {
             syncChildGeneration(familyId, dto.getFromNodeId(), dto.getToNodeId());
@@ -137,7 +168,12 @@ public class FamilyRelationApplicationService {
                 }
             }
         }
+    }
 
+    /**
+     * 由请求装配待保存的关系实体。
+     */
+    private FamilyRelation newRelation(Long familyId, Long userId, FamilyRelationDTO dto) {
         FamilyRelation relation = new FamilyRelation();
         relation.setUserId(userId);
         relation.setFamilyId(familyId);
@@ -150,15 +186,14 @@ public class FamilyRelationApplicationService {
         relation.setEndType(dto.getEndType());
         relation.setCreateTime(LocalDateTime.now());
         relation.setUpdateTime(LocalDateTime.now());
-        familyRelationRepository.save(relation);
+        return relation;
+    }
 
-        // 关系写入即结构变更：未维护辈分的家族按树深度从根逐级重算世代
-        generationRepairService.repairIfUnmanaged(familyId);
-
-        logger.info("Created relation id={} type={} from={} to={} for family={} by user={}",
-                relation.getId(), dto.getRelationType(),
-                dto.getFromNodeId(), dto.getToNodeId(), familyId, userId);
-
+    /**
+     * 发布关系创建设计事件、记录版本历史，夫妻关系另记时间线事件。
+     */
+    private void publishRelationCreated(Long familyId, FamilyRelation relation, Long userId,
+                                        String username, String ipAddress) {
         eventPublisher.publishEvent(FamilyTreeUpdatedEvent.of(familyId));
         eventPublisher.publishEvent(RelationCreatedEvent.of(familyId, relation.getId(),
                 relation.getRelationType(), findNodeName(relation.getFromNodeId()),
@@ -168,12 +203,10 @@ public class FamilyRelationApplicationService {
         versionControlDomainService.recordRelationCreate(relation, userId, username, ipAddress);
 
         // 记录时间线事件（仅夫妻关系且有结婚日期时）
-        if (Objects.equals(dto.getRelationType(), RelationTypeEnum.SPOUSE.getCode())) {
+        if (Objects.equals(relation.getRelationType(), RelationTypeEnum.SPOUSE.getCode())) {
             timelineApplicationService.recordMarriageEvent(relation,
                     findNodeName(relation.getFromNodeId()), findNodeName(relation.getToNodeId()), true);
         }
-
-        return relation.getId();
     }
 
     /**
@@ -199,7 +232,7 @@ public class FamilyRelationApplicationService {
         versionControlDomainService.recordRelationDelete(relation, userId, username, ipAddress);
 
         familyRelationRepository.removeById(relationId);
-        logger.info("Deleted relation id={} for family={}", relationId, familyId);
+        log.info("Deleted relation id={} for family={}", relationId, familyId);
 
         // 断边即结构变更：未维护辈分的家族按新结构重算世代（受影响子树成为新种子，保留原世代作锚点）
         generationRepairService.repairIfUnmanaged(familyId);
@@ -242,11 +275,37 @@ public class FamilyRelationApplicationService {
         FamilyRelation beforeRelation = cloneRelation(relation);
 
         // 婚离日期顺序校验
-        if (dto.getMarriageDate() != null && dto.getDivorceDate() != null
-                && dto.getDivorceDate().isBefore(dto.getMarriageDate())) {
-            throw new BusinessException("离异日期不能早于结婚日期");
+        validateMarriageOrder(dto);
+
+        applyEditableFields(relation, dto);
+        relation.setUpdateTime(LocalDateTime.now());
+        if (familyRelationRepository.update(relation) == 0) {
+            throw new ConflictException(FamilyTreeConsts.OPTIMISTIC_LOCK_CONFLICT_MESSAGE);
         }
 
+        log.info("Updated relation id={} divorced={} widowed={} for family={}",
+                dto.getId(), dto.getDivorced(), dto.getWidowed(), familyId);
+
+        eventPublisher.publishEvent(FamilyTreeUpdatedEvent.of(familyId));
+        eventPublisher.publishEvent(RelationUpdatedEvent.of(familyId, relation.getId(),
+                relation.getRelationType(), findNodeName(relation.getFromNodeId()),
+                findNodeName(relation.getToNodeId()), userId, username, ipAddress));
+
+        // 记录版本历史
+        versionControlDomainService.recordRelationUpdate(beforeRelation, relation, userId, username, ipAddress);
+
+        // 记录时间线事件（修改）
+        if (Objects.equals(relation.getRelationType(), RelationTypeEnum.SPOUSE.getCode())) {
+            timelineApplicationService.recordMarriageEvent(relation,
+                    findNodeName(relation.getFromNodeId()), findNodeName(relation.getToNodeId()), false);
+        }
+        return toDTO(relation);
+    }
+
+    /**
+     * 增量回填可编辑字段：仅在请求传入非 null 时覆盖，未提交的字段保持原值。
+     */
+    private void applyEditableFields(FamilyRelation relation, FamilyRelationDTO dto) {
         if (dto.getMarriageDate() != null) {
             relation.setMarriageDate(dto.getMarriageDate());
         }
@@ -265,28 +324,6 @@ public class FamilyRelationApplicationService {
         if (dto.getEndType() != null) {
             relation.setEndType(dto.getEndType());
         }
-        relation.setUpdateTime(LocalDateTime.now());
-        if (familyRelationRepository.update(relation) == 0) {
-            throw new ConflictException(FamilyTreeConsts.OPTIMISTIC_LOCK_CONFLICT_MESSAGE);
-        }
-
-        logger.info("Updated relation id={} divorced={} widowed={} for family={}",
-                dto.getId(), dto.getDivorced(), dto.getWidowed(), familyId);
-
-        eventPublisher.publishEvent(FamilyTreeUpdatedEvent.of(familyId));
-        eventPublisher.publishEvent(RelationUpdatedEvent.of(familyId, relation.getId(),
-                relation.getRelationType(), findNodeName(relation.getFromNodeId()),
-                findNodeName(relation.getToNodeId()), userId, username, ipAddress));
-
-        // 记录版本历史
-        versionControlDomainService.recordRelationUpdate(beforeRelation, relation, userId, username, ipAddress);
-
-        // 记录时间线事件（修改）
-        if (Objects.equals(relation.getRelationType(), RelationTypeEnum.SPOUSE.getCode())) {
-            timelineApplicationService.recordMarriageEvent(relation,
-                    findNodeName(relation.getFromNodeId()), findNodeName(relation.getToNodeId()), false);
-        }
-        return toDTO(relation);
     }
 
     /**

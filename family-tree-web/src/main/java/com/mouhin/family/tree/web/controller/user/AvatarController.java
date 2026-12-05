@@ -5,8 +5,7 @@ import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.UploadResultVO;
 import com.mouhin.family.tree.common.result.Result;
 import jakarta.servlet.http.HttpSession;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -24,11 +23,10 @@ import java.util.UUID;
  * @author Family-Tree
  * @date 2026-08-04
  */
+@Slf4j
 @RestController
 @RequestMapping("/api/avatar")
 public class AvatarController extends BaseController {
-
-    private static final Logger logger = LoggerFactory.getLogger(AvatarController.class);
 
     /**
      * 允许的文件类型
@@ -82,11 +80,11 @@ public class AvatarController extends BaseController {
             file.transferTo(filePath.toFile());
 
             String url = "/api/avatar/" + fileName;
-            logger.info("Uploaded avatar for user={}: {}", userId, url);
+            log.info("Uploaded avatar for user={}: {}", userId, url);
 
             return Result.success(new UploadResultVO(url, fileName));
         } catch (IOException e) {
-            logger.error("Failed to upload avatar for user={}: {}", userId, e.getMessage(), e);
+            log.error("Failed to upload avatar for user={}: {}", userId, e.getMessage(), e);
             return Result.fail(500, "上传失败");
         }
     }
@@ -97,7 +95,7 @@ public class AvatarController extends BaseController {
      * @param fileName 文件名
      */
     @GetMapping("/{fileName:.+}")
-    public ResponseEntity<?> getAvatar(@PathVariable String fileName) {
+    public ResponseEntity<byte[]> getAvatar(@PathVariable String fileName) {
         try {
             Path filePath = Paths.get(avatarDir).resolve(fileName);
             if (!Files.exists(filePath)) {
@@ -105,7 +103,8 @@ public class AvatarController extends BaseController {
             }
             // 防止路径遍历
             if (!filePath.normalize().startsWith(Paths.get(avatarDir).normalize())) {
-                return ResponseEntity.badRequest().body("Invalid path");
+                log.warn("Avatar access denied by path check: fileName={}", fileName);
+                return ResponseEntity.badRequest().build();
             }
             byte[] bytes = Files.readAllBytes(filePath);
             String ext = fileName.substring(fileName.lastIndexOf('.') + 1);
@@ -121,7 +120,7 @@ public class AvatarController extends BaseController {
                     .header("Cache-Control", "max-age=86400")
                     .body(bytes);
         } catch (IOException e) {
-            logger.error("Failed to read avatar file={}: {}", fileName, e.getMessage(), e);
+            log.error("Failed to read avatar file={}: {}", fileName, e.getMessage(), e);
             return ResponseEntity.internalServerError().build();
         }
     }

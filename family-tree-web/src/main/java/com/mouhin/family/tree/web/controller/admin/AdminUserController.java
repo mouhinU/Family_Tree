@@ -51,10 +51,11 @@ public class AdminUserController extends BaseController {
      */
     @GetMapping("/users")
     @RequireSystemAdmin
-    public Result<PageResult<UserAdminRowVO>> listUsers(@RequestParam(required = false) String keyword,
-                                                         @RequestParam(required = false) String accountType,
-                                                         @RequestParam(defaultValue = "1") int page,
-                                                         @RequestParam(defaultValue = "20") int size) {
+    public Result<PageResult<UserAdminRowVO>> listUsers(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String accountType,
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE) int page,
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE_SIZE) int size) {
         return Result.success(platformAdminService.listUsers(
                 normalizeSearchKeyword(keyword), parseAccountType(accountType), page, size));
     }

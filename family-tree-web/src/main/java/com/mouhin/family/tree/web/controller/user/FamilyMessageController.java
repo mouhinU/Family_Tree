@@ -56,8 +56,8 @@ public class FamilyMessageController extends BaseController {
      */
     @GetMapping
     public Result<PageResult<MessageVO>> listMessages(
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE) int page,
+            @RequestParam(defaultValue = "" + FamilyTreeConsts.DEFAULT_PAGE_SIZE) int size,
             @RequestParam(required = false) String category,
             HttpSession session) {
         Long userId = getCurrentUserId(session);

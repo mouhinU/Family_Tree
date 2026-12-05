@@ -1,10 +1,9 @@
 package com.mouhin.family.tree.web.websocket;
 
 import com.mouhin.family.tree.application.service.FamilyStatusGuardApplicationService;
+import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -12,7 +11,6 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 import java.io.IOException;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -21,14 +19,16 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>
  * 客户端连接后发送 {@code {"type":"register","familyId":123}} 注册家族，
  * 服务端通过 {@link #broadcastToFamily} 向同家族所有在线成员推送消息。
+ * <p>
+ * 心跳：客户端发送 {@code {"type":"ping"}}，服务端回 {@code {"type":"pong"}}，仅证明链路可用，
+ * 不参与家族归属与成员关系判定（后者在握手与本类的 register 分支实时校验）。
  *
  * @author Family-Tree
  * @date 2026-08-27
  */
+@Slf4j
 @Component
 public class FamilyWebSocketHandler extends TextWebSocketHandler {
-
-    private static final Logger logger = LoggerFactory.getLogger(FamilyWebSocketHandler.class);
 
     private final JsonMapper objectMapper = JsonMapper.builder().build();
     private final FamilyStatusGuardApplicationService familyStatusGuardService;
@@ -53,7 +53,7 @@ public class FamilyWebSocketHandler extends TextWebSocketHandler {
                 Object familyIdAttr = session.getAttributes()
                         .get(FamilyWebSocketHandshakeInterceptor.ATTR_FAMILY_ID);
                 if (!(familyIdAttr instanceof Long familyId)) {
-                    logger.warn("WebSocket session {} register rejected: no family bound to session",
+                    log.warn("WebSocket session {} register rejected: no family bound to session",
                             session.getId());
                     session.close(CloseStatus.POLICY_VIOLATION.withReason("no family bound"));
                     return;
@@ -67,13 +67,15 @@ public class FamilyWebSocketHandler extends TextWebSocketHandler {
                 }
                 registerSession(familyId, session);
                 // 发送确认消息
-                session.sendMessage(new TextMessage(
-                        objectMapper.writeValueAsString(
-                                Map.of("type", "registered", "familyId", familyId))));
-                logger.info("WebSocket session {} registered for family {}", session.getId(), familyId);
+                session.sendMessage(new TextMessage(objectMapper.writeValueAsString(
+                        new WebSocketFrame.RegisteredAck(WebSocketFrame.TYPE_REGISTERED, familyId))));
+                log.info("WebSocket session {} registered for family {}", session.getId(), familyId);
+            } else if ("ping".equals(type)) {
+                // 应用层心跳应答：客户端在超时内收不到 pong 即判定链路半开并主动断开重连
+                session.sendMessage(new TextMessage(WebSocketFrame.PONG_FRAME));
             }
         } catch (Exception e) {
-            logger.warn("Failed to handle WebSocket message: {}", e.getMessage());
+            log.warn("Failed to handle WebSocket message: {}", e.getMessage());
         }
     }
 
@@ -88,7 +90,7 @@ public class FamilyWebSocketHandler extends TextWebSocketHandler {
                     familySessions.remove(familyId);
                 }
             }
-            logger.info("WebSocket session {} disconnected from family {}", session.getId(), familyId);
+            log.info("WebSocket session {} disconnected from family {}", session.getId(), familyId);
         }
     }
 
@@ -116,7 +118,7 @@ public class FamilyWebSocketHandler extends TextWebSocketHandler {
                 try {
                     session.sendMessage(textMessage);
                 } catch (IOException e) {
-                    logger.warn("Failed to send WebSocket message to session {}: {}",
+                    log.warn("Failed to send WebSocket message to session {}: {}",
                             session.getId(), e.getMessage());
                 }
             }
@@ -127,7 +129,7 @@ public class FamilyWebSocketHandler extends TextWebSocketHandler {
         try {
             session.close(CloseStatus.POLICY_VIOLATION.withReason("membership revoked"));
         } catch (IOException e) {
-            logger.warn("Failed to close revoked WebSocket session {}: {}", session.getId(), e.getMessage());
+            log.warn("Failed to close revoked WebSocket session {}: {}", session.getId(), e.getMessage());
         }
     }
 

@@ -46,7 +46,8 @@
 4. POJO 布尔属性是否去掉了 `is` 前缀（DB 用 `is_xxx`，映射层处理）？是否同时存在 `isXxx()` 与 `getXxx()`？（§一 1.3 / 红线 #7）
 5. 集合操作是否处理 NPE？`foreach` 中是否有 `remove` / `add`？`equals` / `hashCode` 是否成对覆写？（§五 / 红线 #9）
 6. 公共类是否补齐 Javadoc、抽象方法是否有注释、枚举字段是否有注释、聚合根是否在类注释显式标识？（§七）
-7. 日志是否统一 `@Slf4j`（字段 `log`）+ 占位符 `{}`？存量显式 `LoggerFactory` 是否被继续扩大（基线 68 个文件，EX-20261202-002）？（§九 / 红线 #5）
+7. 日志是否统一 `@Slf4j`（字段 `log`）+ 占位符 `{}`？是否又出现显式 `LoggerFactory.getLogger`（基线 **0**：2026-12-02 登记 68 → 2026-12-05 随 G14 余项删死类 67 → 同日随 G09 全量改写归零，[EX-20261202-002](exceptions/EX-20261202-002.yml) 已 `revoked`）？（§九 / 红线 #5）
+   - 唯一允许的 `org.slf4j.LoggerFactory` 调用点是**按名取子系统 Logger**（如测试里 `(Logger) LoggerFactory.getLogger(SomeImpl.class)` 挂 ListAppender 断言日志），那不是类内声明形态；`import org.slf4j.Logger;` 若被改写为 `@Slf4j` 会连带 `ch.qos.logback.classic.Logger` 的强转编译失败。
 8. 是否存在空 `catch`、`finally` 中 `return`、`printStackTrace`、裸 `new RuntimeException`？（§八 / 红线 #11）
 9. `switch` 是否有 `default` 且各 `case` 终止？`if` / `for` / `while` / `do` 是否都带大括号？（§一 / AGENTS.md A7）
 10. TODO / FIXME 是否写成 `// TODO (作者, 日期, [预计处理时间])`？（§七）
@@ -56,10 +57,10 @@
 11. 依赖方向是否单向：`web → application → domain ← infrastructure`，`common` 不反向依赖业务模块？（[architecture-decisions.md](architecture-decisions.md) §8）
 12. 领域模型是否在 `domain.entity`？DO 是否未越过 `infrastructure.persistence.entity`？VO 是否只出现在 web 响应？（[ADR-001~004](architecture-decisions.md) / AGENTS.md D7）
 13. 两类端口是否定义在 domain、实现在 infrastructure（`domain.repository` → `infrastructure.persistence.repository`；`domain.gateway` → `infrastructure.ai` / `infrastructure.sms`），参数与返回值是否为领域对象（不含 DO / DTO）？（[ADR-003](architecture-decisions.md) / AGENTS.md D3）
-14. 层边界转换是否集中在 `infrastructure.converter` 的手写 `final` 工具类？**MapStruct 未引入**，不得凭空写 `@Mapper interface` + `Mappers.getMapper`（会编译失败，须走 Part F）。新转换器散落他层即违红线 #12。
+14. 层边界转换是否集中在 `infrastructure.converter` 的手写 `final` 工具类？**MapStruct 未引入**，不得凭空写 `@Mapper interface` + `Mappers.getMapper`（会编译失败，须走 Part F）。新转换器散落他层即违红线 #12。新增/修改转换器时须同步在 `ConverterRoundTripTest` 的 `CONVERSION_PAIRS` 矩阵补一行（成对 `toDomain` / `toDO` 形态），否则该转换器的字段映射不在双向回归覆盖内（见 [docs/exceptions/EX-20261202-001.yml](exceptions/EX-20261202-001.yml) 的 alternative ③ 与 AGENTS.md D5）。
 15. app 层用例方法是否只做编排（业务规则落 domain）、事务是否落在 `XxxApplicationService` 公开方法且写事务显式 `rollbackFor`？（[ADR-005](architecture-decisions.md) / AGENTS.md D4）
 16. 长耗时外部调用（LLM / 短信 / 外部 HTTP）是否置于数据库事务之外？（红线 #14 / AGENTS.md D8）
-17. 是否全部构造器注入 + `final`，`src/main` 无字段 `@Autowired`？（AGENTS.md D10 / 红线 #1）
+17. 是否全部构造器注入 + `final`，**全仓**（`src/main` 与 `src/test`）无字段 `@Autowired`？集成测试以类级 `@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)` + 显式构造器装配（基线 **0 命中**：`src/main` 2026-12-02 起 0，测试侧 8 文件 / 30 处随 [台账 G24](agents-md-gap-remediation.md) 于 2026-12-05 归零，[EX-20261202-003](exceptions/EX-20261202-003.yml) 已 `revoked`）？（AGENTS.md D10 / 红线 #1）
 18. domain 层是否保持纯净（无 `@TableName` / `@Select` / `@RestController` / `@Transactional`；`@Service` / `@Component` 装配例外）？是否误引用 `common.dto`（只允许 `constant` / `enums` / `exception` / `util`）？（[ADR-004](architecture-decisions.md) / AGENTS.md D2）
 19. 新增推送通道是否默认 SSE 并写明选型理由、退化方案、超时 / 重连策略？是否顺手新增了第二条 WebSocket（禁止，红线 #15 / [ADR-007](architecture-decisions.md)）？
 20. 线程池是否 `ThreadPoolExecutor` 显式构造 + 命名线程 + 有界队列？自定义 `ThreadLocal` 是否在 `finally` 中 `remove()`？（§六 / 红线 #8）
@@ -68,6 +69,9 @@
 
 21. Controller 是否统一返回 `Result<VO>`，`VO` 是否为具名类型（禁 `Object` / `Map` / `List<Map<...>>`，含集合元素）？（红线 #17 / AGENTS.md D6）
 22. 查询参数 >2 个是否封装 Query 对象？写操作入参是否用 DTO 且带参数校验？批量接口是否限制入参大小？（§一 1.6 / AGENTS.md D6）
+    - **入参校验的可判部分**：`@RequestBody` 参数是否带 `@Valid`（不带则 DTO 上的约束**全部静默失效**，比无约束更危险）；
+      复核 `grep -rn --include='*.java' '@RequestBody' family-tree-*/src/main | grep -vc '@Valid'` 应为 **0**（基线 45 / 45，2026-12-05 随台账 G26 第三批收口）。
+      PUT 部分更新与"空值即解绑"端点（`FamilyRelationController.update`、`AuthController.updateMyNodeId`）**只允许 null 容忍型约束**（`@Positive` / `@Size`），出现 `@NotNull` 即为破坏前端语义。
 23. 状态变更端点是否沿用仓库口径（操作类走 POST，查询走 GET）？HTTP 状态码语义是否与错误类型对齐（401 / 403 / 404 / 405 / 409 / 500）？
 24. 接口签名是否避免了破坏性修改（已有接口方法未改签名，过时方法加 `@Deprecated` 并说明替代）？（§四）
 
@@ -82,9 +86,9 @@
 
 ### E. 数据库 / 迁移类
 
-31. 新建表是否含 `id` / `gmt_create` / `gmt_modified` / `creator` / `modifier` / `is_deleted` 六字段（类型与语义）？存量表是否被误夹进功能 PR 改名 / 加列？（AGENTS.md C1 / [ADR-006](architecture-decisions.md)）
-32. 迁移是否 h2 + mysql **两份同时提交**、文件名与版本号一致、无 MySQL 特有语法落在 h2 侧、遵循四段式改列？（[data-and-migration-guideline.md](data-and-migration-guideline.md) §三 / §四）
-33. 是否同步了顶版本的多处断言（`MysqlPersistenceIntegrationTest.LATEST_MIGRATION_VERSION`、AGENTS.md §0.1、tech-stack、known-version-pitfalls、RELEASE-SOP / README）？**已落库脚本是否被就地改动**（checksum 变化即生产 `validate` 失败）？
+31. 新建表是否含 `id` / `gmt_create` / `gmt_modified` / `creator` / `modifier` / `is_deleted` 六字段（类型与语义）？存量表是否被误夹进功能 PR 改名 / 加列？（AGENTS.md C1 / [ADR-006](architecture-decisions.md)）**该项自 2026-12-05 起由 `MigrationConventionTest` 随 `./mvnw verify` 硬拦截**（只判版本号 > 47 的 `CREATE TABLE`，模板见 [data-and-migration-guideline.md](data-and-migration-guideline.md) §一），评审不再靠人肉数列；同时须核对 `is_deleted` 的 DO 侧配套：字段名 `deleted` + `@TableField("is_deleted")` + 列 `NOT NULL DEFAULT 0`，且**不得**另加 `@TableLogic`（全局 `logic-delete-field` 已接管，见 [known-version-pitfalls.md](known-version-pitfalls.md) §2）。
+32. 迁移是否 h2 + mysql **两份同时提交**、文件名与版本号一致、无 MySQL 特有语法落在 h2 侧、遵循四段式改列？（[data-and-migration-guideline.md](data-and-migration-guideline.md) §三 / §四）**两侧脚本名等集与版本号不重复同样由 `MigrationConventionTest` 拦截**；若某侧故意缺失（如仅 MySQL 需要的语法），须先修订该分册口径而非把测试改松。
+33. 是否同步了顶版本的多处断言（`MysqlPersistenceIntegrationTest.LATEST_MIGRATION_VERSION`、AGENTS.md §0.1、tech-stack、known-version-pitfalls、RELEASE-SOP / README）？**已落库脚本是否被就地改动**（checksum 变化即生产 `validate` 失败）？注意 `MigrationConventionTest` **不在**该同步点清单内——它以常量 `SIX_FIELD_BASELINE_VERSION = 47` 冻结边界、不写顶版本号，新增迁移无需改它；把该常量抬到自己的版本号属规避门禁，评审须拒（[data-and-migration-guideline.md](data-and-migration-guideline.md) §四）。
 34. 更新是否刷新时间列与操作人审计（存量 `update_time` / 新表 `gmt_modified` + `modifier`）？是否只更新有改动的字段？（AGENTS.md C4）
 
 ### F. 方法、测试与产物类
