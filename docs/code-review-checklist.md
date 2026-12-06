@@ -17,7 +17,7 @@
 1. **定位分册**：按 AGENTS.md §2 任务路由表找到对应维度。
 2. **定分层落点**：新增 / 移动类先过 [architecture-decisions.md](architecture-decisions.md)（§8 依赖方向 + 对应 ADR）。
 3. **编码**：遵循 [coding-guideline.md](coding-guideline.md) 与 §1 红线。
-4. **自测**：`./mvnw verify` 全绿（**不要只跑 `test`**：覆盖率是 `verify` 的 `coverage-check` 硬阻断，`test` 只跑用例与 `validate` 阶段的 Checkstyle）。Checkstyle 自 2026-12-05 起已机判红线 #1 / #3 / #4 / #5 / #6 / #7 / #8 / #11 / #17 与 `@TableLogic`、分页常量单点（口径见 AGENTS.md G2「红线机判门禁」），故本清单的格式与结构自检项**多数会被 CI 当场拦下**，但仍应先本地跑以免占用一次红跑；#2 魔法值 / 缩进 / #10 控制语句 / #13 跨层 import / #16 安全底线**仍无门禁**，只在评审与下列清单里判。涉库按 [testing-guideline.md](testing-guideline.md) §5 走 H2 集成 + （CI 侧）MySQL 门控用例。
+4. **自测**：`./mvnw verify` 全绿（**不要只跑 `test`**：覆盖率是 `verify` 的 `coverage-check` 硬阻断，`test` 只跑用例与 `validate` 阶段的 Checkstyle）。Checkstyle 自 2026-12-05 起已机判红线 #1 / #3 / #4 / #5 / #6 / #7 / #8 / #11 / #17 与 `@TableLogic`、分页常量单点，2026-12-06 起再含 A12 的未使用 import（共 18 个检查，口径见 AGENTS.md G2「红线机判门禁」与台账 §4 G17 残余收敛），故本清单的格式与结构自检项**多数会被 CI 当场拦下**，但仍应先本地跑以免占用一次红跑；#2 魔法值 / 缩进 / #10 控制语句 / #13 跨层 import / #16 安全底线**仍无门禁**，只在评审与下列清单里判。涉库按 [testing-guideline.md](testing-guideline.md) §5 走 H2 集成 + （CI 侧）MySQL 门控用例。
 5. **高风险先确认**：命中上表"高"级别的，在第 1 步落地前即向用户确认。
 6. **逐条自检**：过本文件 A–F 清单。
 7. **写变更说明**：套用下一节模板。

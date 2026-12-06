@@ -3,15 +3,12 @@ package com.mouhin.family.tree.domain.service;
 import com.mouhin.family.tree.common.enums.RelationTypeEnum;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.entity.FamilyRelation;
-import com.mouhin.family.tree.domain.gedcom.GedcomData;
 import com.mouhin.family.tree.domain.gedcom.GedcomFamily;
-import com.mouhin.family.tree.domain.gedcom.GedcomIndividual;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;

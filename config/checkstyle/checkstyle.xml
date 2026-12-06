@@ -13,8 +13,9 @@
   该桶由 failsOnError 控制、无法用 failOnViolation 单独放宽，首跑量测时就没有只报告的模式）。
   不收录的项及原因：魔法值（红线 #2，`MagicNumber` 在存量业务代码上大面积命中）、
   跨层 import（需按模块路径作用域，仍由机判表 grep 承担）、`ThreadLocal.remove`
-  与事务时长（正则不可靠）、`UnusedImports`（2026-12-05 实测 src/main 命中 7 处，
-  按本文件"只收录已归零项"的策略须先清理再入表，台账 G17 残余）。
+  与事务时长（正则不可靠）。
+  `UnusedImports` 原属本清单（2026-12-05 实测 src/main 命中 7 处），**2026-12-06 那 7 处清理归零后已入表**
+  ——按本文件"只收录已归零项"的策略，入表当次须重跑全量并以故意违规反证其确实产出命中。
   不使用 google-java-format：Spotless + GJF(AOSP) 于 2026-12-05 实测在本仓库改动集上
   **新增**红线违规（单行 >120 字符 7 行 / 方法体 >50 行 8 个，均为 GJF 重排 Javadoc 与
   MyBatis 长 SQL 字符串拼接所致，且 GJF 无列宽配置项），故格式化门禁由本文件的
@@ -124,6 +125,11 @@
             <property name="id" value="PageConstantRedefinition"/>
             <property name="format" value="private +static +final +int +(MAX_PAGE_SIZE|DEFAULT_PAGE_SIZE) *="/>
             <property name="message" value="AGENTS.md C4 / 台账 G23：分页常量统一取自 FamilyTreeConsts，不得再新增类内声明"/>
+        </module>
+        <!-- A12 / 台账 G17 残余收敛：src/main 不留未使用的 import（2026-12-06 由 7 处清理归零后入表） -->
+        <module name="UnusedImports">
+            <!-- 仅在 Javadoc 的 {@link} 中引用的类型也算「已使用」，故不得移除该类型 import（Checkstyle 8.24+ 默认为 true，此处显式固定口径） -->
+            <property name="processJavadoc" value="true"/>
         </module>
     </module>
 </module>
