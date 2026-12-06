@@ -237,13 +237,29 @@ public class ConflictException extends BusinessException {
 
   | 异常 | HTTP | 位置 |
   |---|---|---|
-  | `BusinessException` | `e.getHttpStatus()`（由抛出方指定） | :28-31 |
-  | `DuplicateKeyException` | 409，固定文案"数据已存在或发生冲突，请刷新后重试" | :34-38 |
-  | `IllegalArgumentException` | 400，回显 `e.getMessage()` | :40-44 |
-  | `NoResourceFoundException` | 404，空响应体 | :46-49 |
-  | `HttpRequestMethodNotSupportedException` | 405，固定文案 | :58-61 |
-  | `MethodArgumentNotValidException` | 400，`field: message` 以 `; ` 拼接 | :64-70 |
-  | 泛化 `Exception` | 500，固定文案"系统内部错误"（堆栈只落日志不外泄） | :73-77 |
+  | `BusinessException` | `e.getHttpStatus()`（由抛出方指定） | :33-37 |
+  | `DuplicateKeyException` | 409，固定文案"数据已存在或发生冲突，请刷新后重试" | :39-43 |
+  | `IllegalArgumentException` | 400，回显 `e.getMessage()` | :45-49 |
+  | `NoResourceFoundException` | 404，空响应体 | :51-55 |
+  | `HttpRequestMethodNotSupportedException` | 405，固定文案 | :63-67 |
+  | `MethodArgumentNotValidException` | 400，`field: message` 以 `; ` 拼接 | :69-76 |
+  | `HandlerMethodValidationException` | 400，聚合 `getParameterValidationResults()` 的字段消息 | :86-95 |
+  | `MethodArgumentTypeMismatchException` | 400，固定文案"请求参数格式不正确"（日志只记参数名与目标类型） | :105-110 |
+  | `HttpMessageNotReadableException` | 400，固定文案"请求体格式不正确"（日志只记最内层异常类型，不落 Jackson 原文） | :120-124 |
+  | `ServletRequestBindingException` | 400，固定文案"缺少必需的请求参数"（承接"缺必需 `@RequestParam`"） | :133-137 |
+  | `MissingServletRequestPartException` | 400，固定文案"缺少必需的上传文件"（multipart 但不带文件部件） | :146-150 |
+  | `MultipartException` | 400，固定文案"请求不是有效的文件上传"（以 JSON 调用 multipart 端点） | :158-162 |
+  | `HttpMediaTypeNotSupportedException` | 415，固定文案"请求内容类型不被支持" | :170-174 |
+  | 泛化 `Exception` | 500，固定文案"系统内部错误"（堆栈只落日志不外泄） | :176-180 |
+
+  行号锚点取证 2026-12-06（同日补入 `HandlerMethodValidationException` 行——该条随台账 G26 第二批落地却漏登记本表；
+  末六行随同日修复客户端畸形请求返回 500 新增，见台账 G32）。
+  **新增任何 Spring MVC 侧的客户端错误异常类型时须同步补处理条**：缺条不是"少一条文案"，而是让该请求落进兜底分支
+  → HTTP 500 + ERROR 级堆栈，把用户笔误伪装成系统故障（同一族缺陷已累计三批踩中：405 条、`HandlerMethodValidationException` 批、本批五型，见
+  [known-version-pitfalls.md](known-version-pitfalls.md) 的"参数校验"与"参数绑定 / 请求体解析"两行）。回归锚：
+  [MalformedRequestTest.java](../family-tree-web/src/test/java/com/mouhin/family/tree/web/config/MalformedRequestTest.java)
+  （standalone MockMvc 5 例：非数字路径变量、截断 JSON、以 JSON 打上传端点、multipart 缺 `file` 部件、`text/plain` 请求体，
+  逐例断 4xx 与文案且 app 层零调用）。
 
 - 业务态冲突（如成员已绑定其他节点、重复提交提案、家族已冻结 / 归档）抛 `ConflictException` 或 `BusinessException(..., 409)`；
   参数非法抛 `IllegalArgumentException`（自动映射 400）；越权抛 `AccessDeniedException`。分层职责见 AGENTS.md D9。

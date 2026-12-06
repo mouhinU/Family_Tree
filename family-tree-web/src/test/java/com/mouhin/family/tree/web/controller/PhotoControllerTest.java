@@ -19,6 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -159,6 +160,46 @@ class PhotoControllerTest {
     }
 
     @Test
+    void upload_blankTitle_derivesFromFileNameStem() {
+        assertEquals("全家福 1978", uploadAndCaptureTitle(imageNamed("全家福 1978.jpg"), "   "));
+    }
+
+    @Test
+    void upload_explicitTitle_winsOverFileName() {
+        assertEquals("曾祖父遗照", uploadAndCaptureTitle(imageNamed("DSC00812.jpg"), "曾祖父遗照"));
+    }
+
+    @Test
+    void upload_pathLikeFileName_usesBasenameWithoutExtension() {
+        assertEquals("passwd", uploadAndCaptureTitle(imageNamed("../../etc/passwd.png"), null));
+    }
+
+    @Test
+    void upload_fileNameWithControlChars_stripped() {
+        assertEquals("结婚照", uploadAndCaptureTitle(imageNamed("结婚\u0001照.gif"), null));
+    }
+
+    @Test
+    void upload_overLongFileNameStem_clampedToColumnWidth() {
+        String longStem = "档".repeat(150);
+        String derived = uploadAndCaptureTitle(imageNamed(longStem + ".jpg"), null);
+        assertEquals(100, derived.length(), "派生标题应夹到列宽上限");
+        assertEquals(longStem.substring(0, 100), derived);
+    }
+
+    @Test
+    void upload_withoutFileName_leavesDefaultToDomainEntity() {
+        assertNull(uploadAndCaptureTitle(new MockMultipartFile("file", "", "image/jpeg", JPEG_BYTES), null),
+                "取不到文件名主干时交由领域层默认标题兜底（该兜底由 FamilyPhotoTest 锁定）");
+    }
+
+    @Test
+    void upload_nullOriginalFilename_leavesDefaultToDomainEntity() {
+        assertNull(uploadAndCaptureTitle(fileWithoutName(), null),
+                "MultipartFile.getOriginalFilename() 允许返回 null，该分支与空串分支各自独立");
+    }
+
+    @Test
     void upload_emptyFile_rejected() throws IOException {
         MockMultipartFile empty = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[0]);
 
@@ -242,6 +283,32 @@ class PhotoControllerTest {
 
     private MockMultipartFile image() {
         return new MockMultipartFile("file", "photo.jpg", "image/jpeg", JPEG_BYTES);
+    }
+
+    /**
+     * 只改原始名的上传件：落盘名由服务端生成，原始名仅参与标题派生
+     */
+    private MockMultipartFile imageNamed(String originalName) {
+        return new MockMultipartFile("file", originalName, "image/jpeg", JPEG_BYTES);
+    }
+
+    /**
+     * MockMultipartFile 会把 null 原始名归一成空串，故 null 分支须经覆写构造
+     */
+    private MultipartFile fileWithoutName() {
+        return new MockMultipartFile("file", "photo.jpg", "image/jpeg", JPEG_BYTES) {
+            @Override
+            public String getOriginalFilename() {
+                return null;
+            }
+        };
+    }
+
+    private String uploadAndCaptureTitle(MultipartFile file, String title) {
+        photoController.upload(file, title, null, session(FAMILY_ID));
+        ArgumentCaptor<FamilyPhoto> captor = ArgumentCaptor.forClass(FamilyPhoto.class);
+        verify(photoApplicationService).savePhoto(eq(FAMILY_ID), eq(USER_ID), eq("tester"), captor.capture());
+        return captor.getValue().getTitle();
     }
 
     private void assertTrueSavedFile(String photoUrl) {

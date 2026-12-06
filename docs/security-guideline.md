@@ -149,9 +149,16 @@ Controller 方法体之前完成，位置在切面之后、业务代码之前。
 `AliyunSmsGatewayImpl.java:95` 即按 `maskPhone(phone)` 记录。
 
 **对外错误信息面**：[GlobalExceptionHandler.java](../family-tree-web/src/main/java/com/mouhin/family/tree/web/config/GlobalExceptionHandler.java)
-把 `BusinessException → e.getHttpStatus()`（:28-31）、`IllegalArgumentException → 400`（:40-43）、
-`HttpRequestMethodNotSupportedException → 405`（:58）、泛化 `Exception → 500` 且固定文案 `"系统内部错误"`（:73-77），
-堆栈只落日志不外泄。
+把 `BusinessException → e.getHttpStatus()`（:33-37）、`IllegalArgumentException → 400`（:45-49）、
+`HttpRequestMethodNotSupportedException → 405`（:63-67）、`MethodArgumentTypeMismatchException → 400`（:105-110）、
+`HttpMessageNotReadableException → 400`（:120-124）、`ServletRequestBindingException → 400`（:133-137）、
+`MissingServletRequestPartException → 400`（:146-150）、`MultipartException → 400`（:158-162）、
+`HttpMediaTypeNotSupportedException → 415`（:170-174）、
+泛化 `Exception → 500` 且固定文案 `"系统内部错误"`（:176-180），堆栈只落日志不外泄。
+中间六条为 2026-12-06 补（原缺条使畸形请求落进兜底 → 500 + ERROR 堆栈，台账 G32）：
+六者**只回固定文案、不回显请求原文**，且 `HttpMessageNotReadableException` 一条刻意不落 `e.getMessage()`——Jackson 与
+Spring 的转换异常文本会夹带请求原文片段（口令、手机号可能就在其中，红线 #5），故仅记最内层异常类名；
+其余各条只记参数名 / 目标类型 / `Content-Type`。全表与锚点见 [coding-guideline.md](coding-guideline.md) §八。
 
 ## 8. 上传与存储边界
 

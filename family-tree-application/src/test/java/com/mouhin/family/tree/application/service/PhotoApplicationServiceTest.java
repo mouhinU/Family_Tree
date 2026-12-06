@@ -100,12 +100,20 @@ class PhotoApplicationServiceTest {
     }
 
     @Test
-    void savePhoto_blankTitle_throws() {
+    void savePhoto_blankTitle_fallsBackToDefaultTitle() {
         FamilyPhoto photo = buildPhoto(null, USER_ID, "  ", "/api/photos/1.jpg");
+        when(familyPhotoRepository.save(any(FamilyPhoto.class))).thenAnswer(invocation -> {
+            FamilyPhoto arg = invocation.getArgument(0);
+            arg.setId(PHOTO_ID);
+            return arg;
+        });
+        when(familyPhotoRepository.findTagsByPhotoId(PHOTO_ID)).thenReturn(List.of());
 
-        assertThrows(BusinessException.class, () ->
-                photoApplicationService.savePhoto(FAMILY_ID, USER_ID, "测试用户", photo));
-        verify(familyPhotoRepository, never()).save(any(FamilyPhoto.class));
+        PhotoVO vo = photoApplicationService.savePhoto(FAMILY_ID, USER_ID, "测试用户", photo);
+
+        assertEquals(FamilyPhoto.DEFAULT_TITLE, photo.getTitle());
+        assertEquals(FamilyPhoto.DEFAULT_TITLE, vo.getTitle());
+        verify(familyPhotoRepository).save(photo);
     }
 
     // ========== 列表查询 ==========

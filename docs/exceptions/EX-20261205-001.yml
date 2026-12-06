@@ -63,6 +63,6 @@ rollback: >-
   两组任一撤销后，须同步 AGENTS.md 机判表弱类型返回值行的"残余"表述与本记录计数。
 created: 2026-12-05
 expiry: 2027-06-30
-reviewer: ""                    # 待审批人签字：本记录为 draft，签字前不得作为红线 #17 的既有豁免引用
-status: draft
+reviewer: "莫道 / 审批人 / 2026-12-05"   # 批准仅覆盖登记时的 17 个方法声明 / 11 个文件与两组理由；命中数上升即超出本批准范围、须重新签字
+status: approved
 review_issue: ""

@@ -20,6 +20,11 @@ public class FamilyPhoto {
     public static final int MAX_TITLE_LENGTH = 100;
     public static final int MAX_DESCRIPTION_LENGTH = 500;
 
+    /**
+     * 未填标题时的缺省标题：相册上传入口允许不填标题，持久化侧标题列非空，故由实体归一
+     */
+    public static final String DEFAULT_TITLE = "未命名照片";
+
     private Long id;
     private Long familyId;
     private Long userId;
@@ -31,11 +36,11 @@ public class FamilyPhoto {
     private LocalDateTime updateTime;
 
     /**
-     * 创建时校验标题与描述
+     * 创建时校验标题与描述：标题缺省时归一为 {@link #DEFAULT_TITLE}，而非拒绝整次上传
      */
     public void validateForCreate() {
         if (title == null || title.isBlank()) {
-            throw new BusinessException("照片标题不能为空");
+            title = DEFAULT_TITLE;
         }
         if (title.length() > MAX_TITLE_LENGTH) {
             throw new BusinessException("照片标题不能超过" + MAX_TITLE_LENGTH + "个字符");

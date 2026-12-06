@@ -76,7 +76,7 @@
 
 ## ADR-006 审计字段与逻辑删除：新表六字段为目标态，存量表冻结
 
-- **状态**：已采纳（六字段的**机制拦截已于 2026-12-05 落地**；34 张存量表改造仍未落地且需点名授权，见"机制落地"与"现状与差距"）
+- **状态**：已采纳（六字段的**机制拦截已于 2026-12-05 落地**；存量表改造仍未落地且需点名授权，见"机制落地"与"现状与差距"。**范围口径 2026-12-06 订正**：本行此前写"34 张存量表改造"，而 **34 是迁移集的建表口径**（= 现网 35 张 − `flyway_schema_history`；现网只读枚举实测，见 [AGENTS.md](../AGENTS.md) §0.1），**不等于改造范围**——范围须逐表判定该表是否仍在用，见台账 §5 G16）
 - **决策**：
   - **新建表**一律六字段：`id`（`bigint unsigned` 自增）、`gmt_create`、`gmt_modified`（`datetime`）、`creator`、`modifier`（`varchar(64)`）、`is_deleted`（`unsigned tinyint`），逻辑删除由**全局** `mybatis-plus.global-config.db-config.logic-delete-field: deleted` 统一接管（AGENTS.md C1 / §0.3；配置项见 [application.yml:59-60](../family-tree-web/src/main/resources/application.yml#L59)，故**不得**再逐表加 `@TableLogic`——那是双份语义）。
   - **存量表**：`create_time` / `update_time` 视为同义过渡字段，更新时必须刷新；`creator` / `modifier` 缺位由 `operation_log`（`family_id` + 操作人 + 时间 + 动作）承担；逻辑删除未启用，删除为物理删除并由应用层保证引用完整性。

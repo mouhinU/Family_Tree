@@ -5,11 +5,17 @@ import com.mouhin.family.tree.common.result.Result;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.stream.Collectors;
@@ -86,6 +92,85 @@ public class GlobalExceptionHandler {
                 .collect(Collectors.joining("; "));
         log.warn("Handler method validation failed: {}", message);
         return ResponseEntity.badRequest().body(Result.fail(400, message));
+    }
+
+    /**
+     * 路径变量 / 查询参数类型不匹配（如把数字 ID 端点写成 {@code /api/photo/abc}）时返回 400：
+     * Spring 在参数绑定阶段抛出本异常，若不单独处理会落入兜底分支被记成 500 系统内部错误。
+     * 日志只记参数名与目标类型，不回显请求原值（红线 #5）。
+     *
+     * @param e 参数类型不匹配异常
+     * @return 400 响应
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Result<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
+        log.warn("Request parameter type mismatch: name={} targetType={}", e.getName(),
+                e.getParameter() != null ? e.getParameter().getParameterType().getSimpleName() : "unknown");
+        return ResponseEntity.badRequest().body(Result.fail(400, "请求参数格式不正确"));
+    }
+
+    /**
+     * 请求体无法解析（JSON 语法错误、字段类型不符）时返回 400。
+     * Jackson 的异常文本会夹带请求原文片段，故日志只记最内层异常类型而不落 {@code getMessage()}，
+     * 避免把用户提交内容写进日志（红线 #5）。
+     *
+     * @param e 请求体解析异常
+     * @return 400 响应
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Result<Void>> handleNotReadable(HttpMessageNotReadableException e) {
+        log.warn("Malformed request body: {}", e.getMostSpecificCause().getClass().getSimpleName());
+        return ResponseEntity.badRequest().body(Result.fail(400, "请求体格式不正确"));
+    }
+
+    /**
+     * 必需的查询参数缺失时返回 400：{@code MissingServletRequestParameterException} 属本类子类，
+     * 由该条覆盖；上传部件缺失是另一条继承链，见下方 {@code MissingServletRequestPartException} 处理。
+     *
+     * @param e 请求绑定异常
+     * @return 400 响应
+     */
+    @ExceptionHandler(ServletRequestBindingException.class)
+    public ResponseEntity<Result<Void>> handleRequestBinding(ServletRequestBindingException e) {
+        log.warn("Missing request parameter: {}", e.getMessage());
+        return ResponseEntity.badRequest().body(Result.fail(400, "缺少必需的请求参数"));
+    }
+
+    /**
+     * 上传部件缺失时返回 400：{@code MissingServletRequestPartException} 直接继承
+     * {@code ServletException}，**不是** {@link ServletRequestBindingException} 的子类，故必须单列一条。
+     *
+     * @param e 上传部件缺失异常
+     * @return 400 响应
+     */
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity<Result<Void>> handleMissingPart(MissingServletRequestPartException e) {
+        log.warn("Missing upload part: {}", e.getMessage());
+        return ResponseEntity.badRequest().body(Result.fail(400, "缺少必需的上传文件"));
+    }
+
+    /**
+     * 文件上传请求本身不合法（如以 JSON 调用 {@code multipart} 端点）时返回 400。
+     *
+     * @param e 上传请求异常
+     * @return 400 响应
+     */
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<Result<Void>> handleMultipart(MultipartException e) {
+        log.warn("Invalid multipart request: {}", e.getMessage());
+        return ResponseEntity.badRequest().body(Result.fail(400, "请求不是有效的文件上传"));
+    }
+
+    /**
+     * 请求体内容类型不被端点支持时返回 415：该情形属调用方用法错误而非服务端故障。
+     *
+     * @param e 内容类型不支持异常
+     * @return 415 响应
+     */
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<Result<Void>> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException e) {
+        log.warn("Unsupported request content type: {}", e.getContentType());
+        return ResponseEntity.status(415).body(Result.fail(415, "请求内容类型不被支持"));
     }
 
     @ExceptionHandler(Exception.class)

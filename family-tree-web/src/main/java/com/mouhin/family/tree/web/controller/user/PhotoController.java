@@ -25,6 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /**
  * 家族相册控制器
@@ -46,6 +47,11 @@ public class PhotoController extends BaseController {
      * 照片标题最大长度
      */
     private static final int MAX_TITLE_LENGTH = 100;
+
+    /**
+     * 文件名主干里的控制字符（不可见且会污染日志与页面文案）
+     */
+    private static final Pattern FILE_NAME_CONTROL_CHARS = Pattern.compile("\\p{Cntrl}");
 
     private final PhotoApplicationService photoApplicationService;
 
@@ -70,7 +76,7 @@ public class PhotoController extends BaseController {
      * 上传照片（先存文件，再落库）
      *
      * @param file        图片文件
-     * @param title       照片标题（可选）
+     * @param title       照片标题（可选，缺省时取文件名主干）
      * @param description 照片描述（可选）
      */
     @PostMapping("/upload")
@@ -97,7 +103,7 @@ public class PhotoController extends BaseController {
             String fileName = photoStorage.store(familyId, userId, file);
 
             FamilyPhoto photo = new FamilyPhoto();
-            photo.setTitle(title != null ? title.trim() : null);
+            photo.setTitle(resolveTitle(title, file.getOriginalFilename()));
             photo.setDescription(description != null ? description.trim() : null);
             photo.setPhotoUrl(photoStorage.urlOf(familyId, fileName));
             PhotoVO vo = photoApplicationService.savePhoto(familyId, userId, username, photo);
@@ -106,6 +112,33 @@ public class PhotoController extends BaseController {
             log.error("Failed to upload photo for user={}: {}", userId, e.getMessage(), e);
             return Result.fail(500, "上传失败");
         }
+    }
+
+    /**
+     * 标题缺省时取上传文件名的主干：去目录前缀、去扩展名、去控制字符，并夹到列宽内。
+     *
+     * @param rawTitle     请求里的标题，可能为 null 或空白
+     * @param originalName 上传文件的原始名，浏览器可能不给或给成裸文件名以外形态
+     * @return 可用的标题；两路都取不到时返回 null，由领域层默认标题兜底
+     */
+    private String resolveTitle(String rawTitle, String originalName) {
+        if (rawTitle != null && !rawTitle.isBlank()) {
+            return rawTitle.trim();
+        }
+        if (originalName == null) {
+            return null;
+        }
+        int slash = Math.max(originalName.lastIndexOf('/'), originalName.lastIndexOf('\\'));
+        String base = originalName.substring(slash + 1);
+        int dot = base.lastIndexOf('.');
+        if (dot > 0) {
+            base = base.substring(0, dot);
+        }
+        base = FILE_NAME_CONTROL_CHARS.matcher(base).replaceAll("").trim();
+        if (base.isEmpty()) {
+            return null;
+        }
+        return base.length() > MAX_TITLE_LENGTH ? base.substring(0, MAX_TITLE_LENGTH) : base;
     }
 
     /**
