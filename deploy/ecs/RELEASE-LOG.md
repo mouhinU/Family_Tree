@@ -17,6 +17,24 @@
 
 ---
 
+## v103 — 图片上传自动补标题、畸形请求不再伪装成系统故障
+
+| 项目 | 内容 |
+|---|---|
+| 发布时间 | **2026-12-06 20:52:05 CST / 12:52:05 UTC**（nginx 六处上游切流完成时刻；绿槽 Pod 创建 20:49:49、容器起 20:49:51、`Ready` 20:51:26 CST） |
+| 发布内容（用户可读） | ① **上传照片没有填标题时，系统按文件名自动取标题**：取去掉最后一个扩展名的主干，控制字符剔除、按 Unicode 码点夹到 100 字符（`photo.final.v2.jpeg` → `photo.final.v2`），原先空标题被直接拒绝；② **六类畸形请求不再返回 500「系统内部错误」**——截断/非法 JSON、非数字路径与查询参数、以 JSON 打上传端点、multipart 缺部件、缺必需参数、不支持的内容类型分别落 400（内容类型类落 **415**），用户笔误不再计入系统故障；③ 仓库侧规范整改批（Controller 返回类型具名化、日志形态统一 `@Slf4j`、测试装配改构造器注入、Checkstyle 红线机判门禁）**不改变对外 wire 与业务行为**。 |
+| 版本与代码 | commit `d9a4fa3`（功能 `e437ec3`＝G32/G33；门禁 `102feac`＝G17；整改批 `bff25b3` / `1027ca3` / `074ae3c`；文档订正 `d9a4fa3`）。构建树与 HEAD 一致，工作区脏项仅 `.idea/dbnavigator.xml` 与未跟踪 `.workbuddy/`，均不参与编译 |
+| 镜像与 jar | jar 140,597,091B / sha256 `f65928bcbf37f4a66bc8c9a672e691912f8d548a9d9046f159c2ee5fa1880810`，**三点一致**（本机 target ＝ 实例 `/root/ft-build/app.jar` ＝ 镜像内 `/app/app.jar` 经 `docker create`+`cp` 掏检）；`javap` 复核 `PhotoController.resolveTitle` 与 `GlobalExceptionHandler` 的 **14 条** `@ExceptionHandler`（新增六条：`handleTypeMismatch` / `handleNotReadable` / `handleRequestBinding` / `handleMissingPart` / `handleMultipart` / `handleMediaTypeNotSupported`）在字节码内。§4c `FROM family-tree:app-base` → docker `sha256:c199d42ddefb…`（332MB、层数 2、Entrypoint/Env/WorkDir/ExposedPorts 与在任 v102 **逐字相同**）、containerd `sha256:b027e8022469f1665a147b3426d8937c641562925ff9d97c34bdbba743a0dfd5` |
+| 迁移与 `repair` | **无迁移变更**：`git diff ac7ea88..HEAD -- db/migration` 为空，jar 内 MySQL 顶版 V47 == `flyway_schema_history` 顶 47（47 行、`success=1`）→ 不需 `repair`，蓝绿可同库重叠（不触发 §11.3 破坏性迁移禁令） |
+| 数据保护 | 发版前手工快照 `backups/family_tree_20261206_204650.sql.gz`（78,847B / sha256 `4efbf60aead9943d61f20dc5d4d3864cf59ef0a2857b622948cb42645f345af6` / `gzip -t` 通过 / **35 条 `CREATE TABLE`** / `INSERT INTO \`family\`` 中文「蒙氏家族」无乱码）。当日 03:00 cron 自动备份 `family_tree_20261206_030002.sql.gz` 亦在。**数据面全程未动**：compose 的 `family-tree-mysql` / `family-tree-redis` 未重启、未改 `.env`、未碰 `./data/*` bind 目录 |
+| 部署过程 | 预检（只读）→ 备份 → 本机 `clean package` → 上传 jar → 实例建镜像 → 导入 containerd → **绿槽** apply（`v102-local`→`v103-local`；上传 `/opt/family-tree/k8s/deployment-green.yaml`，旧 manifest 留 `/opt/family-tree/k8s/deployment-green.yaml.bak.pre-v103-20261206_204948`）→ 20:49:48 apply、20:51:26 `Ready`（97s）→ 旁路验收 → 20:52:05 切流 → 入口复验 → 蓝槽 `scale 0` |
+| 切流细节 | 备份 `/root/family-tree.conf.bak.pre-v103-20261206_205205` → sed 6 处 `127.0.0.1:8091`→`8092`（`old_left=0` / `new_cnt=6`）→ `nginx -t` 通过 → `systemctl reload nginx` rc=0，**零中断** |
+| 验收结果 | `./mvnw clean verify` **1151 用例 / 0 失败**（common 27、domain 153、infrastructure 117、application 577、web 277 含 5 条 MySQL IT 按门控跳过）；四模块覆盖率全过阈（common `0.1612`≥`0.0612`、domain `0.5710`≥`0.4406`、infrastructure `0.4720`≥`0.1167`、application `0.8156`≥`0.7574`，web `0.6208` 只报告）；Checkstyle 17 检查 5 模块 `<error>` **0**。旁路 `sh /opt/family-tree/ft-sidecar-accept.sh 8092` → `FT_SIDECAR_ACCEPTANCE_OK`、22 项 OK、rc=0。入口本机与公网双侧 `/`、`/login.html`、`/api/auth/config`、`/api/auth/status` 全 200（config 三开关仍 true）。**切流强证据**：UTC 12:52:05 之后 `family-tree.log` 线程名 **18/18 = `http-nio-8092`**、`8091` 0 条。哨兵 `mode=k3s base=http://127.0.0.1:8092` 四行 OK、rc=0。切流后 `family-tree-error.log` `" ERROR "` **0 条**、`session:write:*` **0 键** |
+| 数据一致性 | 切流前后逐字相同：35 表 / family 19 / account 204 / family_node 246 / family_member 211 / family_relation 236 / family_user_node 215 / `flyway_schema_history` 47 行；`operation_log` 1664→1665（+1 = 哨兵假凭据登录的 `LOGIN_FAIL` 审计行，属预期且不清理） |
+| 监控 | `up{job="family-tree",slot="green"}=1`、`{slot="blue"}=0`（蓝槽休眠属预期，规则为 `max by (job)` 故不误报）；`/api/v1/alerts` → `{"alerts":[]}` |
+| 在任与回滚 | 在任=**绿槽 8092 `v103-local`**（1/1 Running）。回滚锚=**蓝槽 `v102-local`**（`spec.replicas=0`，docker `18071605e817` / containerd `sha256:13eb32046a11…` 双在）。秒级回滚 = 反向 sed 或 `cp` 该 conf 备份 + reload；若绿槽整体不可用则蓝槽 `scale --replicas=1`（冷启 ≤3.5min）后切回。更早的 `v101-local` / `v100b-local` 镜像仍在实例可重建 |
+| 遗留事项 | ① **未做登录态真机点击流复核**（标题派生的端到端 human check 与 G32 六型的线上人工复现均未做；行为正确性由 1151 用例 + `PhotoController` 逐行 `ci` + 本机真库复探 `probe-g33d.txt` 三点支撑，线上侧只验了旁路 22 项与畸形请求无新增 500）；② Redis 活跃会话 0 键属空闲窗口（ECS 登录态 30m 滑动 TTL），既不能当会话连续性证据也不能当反证；③ 历史镜像 `v100b`/`v99`…`v85` 仍占位，prune 属破坏性操作需点名授权；④ `MysqlPersistenceIntegrationTest` 5 例本地按门控跳过，线上侧以本次真库运行 + 顶版一致性替代 |
+
 ## 运维变更 2026-12-01（下）— 生产监控栈上线：Prometheus 抓取受保护的 `/actuator/prometheus` + Grafana 面板（#515）
 
 本次含一次真实切流（8092→8091），按发版口径登记。操作对象为实例上的旁路监控栈与应用 env，**无代码变更、无迁移、无镜像构建**。
