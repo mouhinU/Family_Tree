@@ -1,0 +1,25 @@
+# Family_Tree 宿主原生 MySQL drop-in（仓库副本，2026-12-06 首次入库）
+# 现网落位：/etc/my.cnf.d/zz-family-tree.cnf（由 /etc/my.cnf:10 的 !includedir 载入）
+# 待切换登记：本副本的 default-time-zone='+08:00' 属 SOP §17 时区批次目标值。
+#   截至 2026-12-06 23:15，现网该文件仍为 '+00:00'（sha256 前缀 91b7fec1d5d03480，565→1040 字节，
+#   与本副本仅差本行注释与 tz 取值），切换须随 §17 的 57 列回填同窗口执行，不得单独 apply。
+# 依据：与 family-tree-mysql 容器逐项 SHOW GLOBAL VARIABLES 比对，只改差异项
+[mysqld]
+datadir=/data/mysql-native
+# 仅环回：app 走 hostNetwork 经 127.0.0.1 连接，替代容器的 127.0.0.1:3308 映射
+bind-address=127.0.0.1
+mysqlx-bind-address=127.0.0.1
+# 对齐容器与库默认，避免新建表静默落到 0900_ai_ci 与存量表混排（ERROR 1267）
+character-set-server=utf8mb4
+collation-server=utf8mb4_unicode_ci
+# 钉死服务端会话时区：宿主 OS 是 CST 但 RPM 未配 default-time-zone 时 NOW() 跟随 @@system_time_zone，
+# 取值可变。'+08:00' 用固定偏移而非 'Asia/Shanghai' —— 本机 mysql.time_zone_name 为空（tz 表未导入），
+# 具名区时与运行期 SET time_zone 一律报 ERROR 1270，只有本项 + 重启可改。
+# 与 JVM 侧 TZ=Asia/Shanghai（Dockerfile / k8s manifest）配套，二者必须同窗口切换。
+default-time-zone='+08:00'
+# 容器账号插件是 caching_sha2_password，RPM 自带文件强制 native，此处覆盖回上游默认
+default_authentication_plugin=caching_sha2_password
+# 与容器一致：授权按 %/IP，不做反向 DNS
+skip-name-resolve
+# 容器为 OFF；宿主 ON 在本机仅 1.5G 可用内存下多占数百 M
+performance_schema=OFF

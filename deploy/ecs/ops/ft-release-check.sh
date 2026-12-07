@@ -1,11 +1,16 @@
 #!/bin/sh
 # ft-release-check.sh — 发版过程中的状态复查（只读）
 # 用法：sh /tmp/ft-release-check.sh      （放在实例上跑，避免 workbench exec 的单行引号地狱）
+#
+# 2026-12-06 数据面切到宿主原生 mysqld 后，本脚本的库读数改走原生（见 RELEASE-SOP.md §16）。
+# 原先的 `docker exec family-tree-mysql` 读的是冻结回滚锚：Flyway 顶版与行数永远停在切换那一刻，
+# 发版后拿它对照会误判成「迁移没跑」。口令来自 /root/.my.cnf，不在命令行里出现。
 Q() {
-  docker exec family-tree-mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD" --default-character-set=utf8mb4 -N -e "$1" 2>/dev/null
+  mysql -N --default-character-set=utf8mb4 -e "$1" 2>/dev/null
 }
-PW=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' family-tree-mysql | sed -n 's/^MYSQL_ROOT_PASSWORD=//p')
-export MYSQL_ROOT_PASSWORD="$PW"
+
+echo "=== 数据面真源（应为 /data/mysql-native，非容器）"
+Q "SELECT CONCAT('server=', VERSION(), '  datadir=', @@datadir, '  port=', @@port, '  host=', @@hostname);"
 
 echo "=== 镜像与容器"
 docker images | grep -E "flyway|family-tree" | awk '{print $1":"$2, $3}'

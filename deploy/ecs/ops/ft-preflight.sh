@@ -13,9 +13,18 @@
 set -u
 
 NGINX_CONF=${NGINX_CONF:-/etc/nginx/conf.d/family-tree.conf}
-mysql_q() { # 只读查询，带 utf8mb4，密码在容器内展开
-    docker exec family-tree-mysql sh -c \
-        "mysql -N --default-character-set=utf8mb4 -uroot -p\"\$MYSQL_ROOT_PASSWORD\" -e \"$1\"" 2>/dev/null
+# 2026-12-06 数据面切换到宿主原生 mysqld（见 RELEASE-SOP.md §16）后，预检必须读它——
+# compose 的 family-tree-mysql 是冻结回滚锚，读它得到的是切换前的旧计数，会把「一切正常」报成
+# 「Flyway 没上前 / 行数没涨」。口令来自 /root/.my.cnf（mode 600），不在命令行里出现。
+# 需要复核锚点时：FT_DB_TARGET=container sh ft-preflight.sh
+FT_DB_TARGET=${FT_DB_TARGET:-native}
+mysql_q() { # 只读查询，带 utf8mb4
+    if [ "$FT_DB_TARGET" = container ]; then
+        docker exec family-tree-mysql sh -c \
+            "mysql -N --default-character-set=utf8mb4 -uroot -p\"\$MYSQL_ROOT_PASSWORD\" -e \"$1\"" 2>/dev/null
+    else
+        mysql -N --default-character-set=utf8mb4 -e "$1" 2>/dev/null
+    fi
 }
 
 echo "=== 0. 应用形态 ==="
@@ -31,6 +40,16 @@ echo "nginx 反代在任应用端口=${APP_PORT:-未取到}（$(grep -cE '127\.0
 
 echo "=== 1. 容器 ==="
 docker ps --format '{{.Names}}|{{.Image}}|{{.Status}}' || echo "docker ps 失败"
+echo "--- 宿主原生数据面（2026-12-06 起为现网真源，compose 的 mysql/redis 是冻结回滚锚）---"
+for u in mysqld redis; do
+    printf '%s=active:%s enabled:%s  ' "$u" "$(systemctl is-active "$u" 2>/dev/null)" "$(systemctl is-enabled "$u" 2>/dev/null)"
+done
+echo
+ss -ltn 2>/dev/null | grep -qE '127\.0\.0\.1:3306' && echo "mysql_listen=127.0.0.1:3306 OK" || echo "mysql_listen=127.0.0.1:3306 缺失"
+ss -ltn 2>/dev/null | grep -qE '127\.0.0\.1:6379' && echo "redis_listen=127.0.0.1:6379 OK" || echo "redis_listen=127.0.0.1:6379 缺失"
+mysql -N -e "SELECT CONCAT('native_server=', VERSION(), '  datadir=', @@datadir, '  port=', @@port)" 2>/dev/null \
+    || echo "native_query=失败（非 root 或读不到 /root/.my.cnf）"
+echo "native_redis_ping=$(redis-cli -h 127.0.0.1 -p 6379 ping 2>/dev/null || echo 失败)"
 echo "--- k3s（未装则跳过）---"
 k3s kubectl -n prod get deploy -o jsonpath='{range .items[*]}{.metadata.name}={.spec.replicas} {.spec.template.spec.containers[0].image}{"\n"}{end}' 2>/dev/null \
     || echo "k3s 不可用（compose 形态可忽略）"
@@ -53,7 +72,7 @@ fi
 echo "=== 3. compose 里的存储形态（named volume 还是 bind） ==="
 grep -nE 'volumes:|- \./data|mysql-data|redis-data|family-tree-data' /opt/family-tree/docker-compose.yml 2>/dev/null | head -20
 
-echo "=== 4. Flyway 与表/行数 ==="
+echo "=== 4. Flyway 与表/行数（目标库=宿主原生 mysqld，除非 FT_DB_TARGET=container） ==="
 mysql_q "select concat('schema_top=', version, '  success=', success, '  description=', description) from family_tree.flyway_schema_history order by installed_rank desc limit 1;"
 mysql_q "select concat('tables=', count(*)) from information_schema.tables where table_schema='family_tree';"
 mysql_q "select concat('family=', (select count(*) from family_tree.family), ' account=', (select count(*) from family_tree.account), ' has_phone=', (select count(*) from family_tree.account where phone is not null and phone<>''));"

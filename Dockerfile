@@ -48,6 +48,8 @@ EXPOSE 8090
 # JVM 参数：容器感知 + 默认使用 prod profile
 ENV JAVA_OPTS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0"
 ENV SPRING_PROFILES_ACTIVE=prod
+# distroless 无 TZ 时 ZoneId.systemDefault() 落 UTC，而写库全用 LocalDateTime.now()，会让 datetime 字面值比业务时区早 8 小时
+ENV TZ=Asia/Shanghai
 
 # Distroless 镜像仅包含 Java 运行时，无 shell
 ENTRYPOINT ["java", "-XX:+UseContainerSupport", "-XX:MaxRAMPercentage=75.0", "-jar", "app.jar"]

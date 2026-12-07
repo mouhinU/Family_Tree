@@ -28,6 +28,8 @@ spec:
           env:
             - name: SERVER_PORT
               value: "8092"
+            - name: TZ
+              value: "Asia/Shanghai"
           envFrom:
             - secretRef:
                 name: ft-app-env

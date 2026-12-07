@@ -1,5 +1,5 @@
 #!/bin/sh
-# ft-boot-recover — ECS 开机后确保 compose 数据面（mysql/redis）与 k3s 应用槽就位（幂等，可反复执行）
+# ft-boot-recover — ECS 开机后确保数据面（宿主原生 mysqld/redis）与 k3s 应用槽就位（幂等，可反复执行）
 #
 # 为什么需要：2026-11-28 19:04 重启实测「自动恢复」整条链路是坏的。docker 从持久状态恢复时，
 # 会按重启前记录的网络 ID 重建网桥 br-<ID>；而 firewalld 的 permanent 配置里还留着同名绑定
@@ -9,18 +9,23 @@
 #   network 98737a40d76d... does not exist
 # 表现 = 全站 502 + 蓝槽 pod CrashLoopBackOff，必须人工救。
 #
-# 本脚本做三件事：
+# 本脚本做四件事：
 #   ① 补齐数据盘 bind 挂载（/data 掉线时拒绝启动数据面，避免 mysql 对着空目录初始化出一套新库）；
 #   ② 清掉指向「已不存在的 docker 网络」的陈旧 permanent 绑定，并删掉无端口挂载的孤儿网桥（根因）；
-#   ③ 按 compose up → docker start → 重连网络再 start → compose force-recreate 四级兜底拉起数据面，
-#      确认 mysql healthy / redis PONG 后，再等当前在任的应用槽就绪（卡 BackOff 时对它 rollout restart）。
+#   ③ 拉起**宿主原生 mysqld / redis**（2026-12-06 数据面切换后的现网真源，见 RELEASE-SOP.md §16）；
+#   ④ 按 compose up → docker start → 重连网络再 start → compose force-recreate 四级兜底拉起 compose
+#      数据栈（现降级为**冻结回滚锚**，起不来只告警、不判失败），再等当前在任的应用槽就绪（卡 BackOff 时 rollout restart）。
+#
+# 顺序很重要：应用依赖的是 ③，所以 ③ 失败即中止；compose 那一对容器只作为回滚锚点尽力恢复，
+# 绝不再拿它当「数据面是否就绪」的判据——锚点里的库自 2026-12-06 22:03 起就不再增长，healthy 不代表应用可用。
 #
 # 作用范围：只碰 family-tree 这一套（数据盘 bind、网络 family-tree_default、容器 family-tree-mysql / family-tree-redis、
-# ns=prod 的 family-tree-app-blue / -green 里 replicas>0 的那个）。绝不启动 compose 里的 app 服务（那是退役的回滚容器），
+# systemd 单元 mysqld / redis 的 start、ns=prod 的 family-tree-app-blue / -green 里 replicas>0 的那个）。
+# 对 systemd 单元只做 start，不改 enable 状态（发现未开机自起只告警）；绝不启动 compose 里的 app 服务（那是退役的回滚容器），
 # 也不动休眠槽 replicas=0（回滚锚）、不动 nginx、不动任何防火墙端口/服务策略。
 #
 # @author Family-Tree
-# @date 2026-11-28
+# @date 2026-11-28（2026-12-06 随数据面切换补 ③）
 set -u
 
 APP_DIR=/opt/family-tree
@@ -34,6 +39,11 @@ NS=prod
 DATADISK=/data/family-tree
 BINDS="logs data backup backups"
 MYSQL_DATADIR=$APP_DIR/data/mysql
+# 现网真源：宿主原生实例的 datadir 与 systemd 单元名（原生目录直接在 /data 上，不经 bind）
+NATIVE_MYSQL_UNIT=mysqld
+NATIVE_REDIS_UNIT=redis
+NATIVE_MYSQL_DATADIR=/data/mysql-native
+NATIVE_REDIS_DATADIR=/data/redis-native
 # 应用槽会随蓝绿切换换位在任方，两个端口都要探
 SLOTS="8091:family-tree-app-blue 8092:family-tree-app-green"
 
@@ -120,22 +130,22 @@ wait_mysql() {
     st=none
     while [ $i -lt 60 ]; do
         st=$(docker inspect -f '{{.State.Health.Status}}' "$MYSQL" 2>/dev/null || echo none)
-        [ "$st" = healthy ] && { log "mysql 已 healthy"; return 0; }
+        [ "$st" = healthy ] && { log "compose 锚点 $MYSQL 已 healthy"; return 0; }
         i=$((i + 1))
         sleep 5
     done
-    log "mysql 300s 内未达 healthy（当前 $st）"
+    log "compose 锚点 $MYSQL 300s 内未达 healthy（当前 $st）——不影响应用，仅记录"
     return 1
 }
 
 wait_redis() {
     i=0
     while [ $i -lt 12 ]; do
-        [ "$(docker exec "$REDIS" redis-cli ping 2>/dev/null)" = PONG ] && { log "redis 返回 PONG"; return 0; }
+        [ "$(docker exec "$REDIS" redis-cli ping 2>/dev/null)" = PONG ] && { log "compose 锚点 $REDIS 返回 PONG"; return 0; }
         i=$((i + 1))
         sleep 5
     done
-    log "redis 60s 内未响应 PING"
+    log "compose 锚点 $REDIS 60s 内未响应 PING——不影响应用，仅记录"
     return 1
 }
 
@@ -201,6 +211,54 @@ guard_mysql_datadir() {
     [ -f "$MYSQL_DATADIR/ibdata1" ] || { log "致命：$MYSQL_DATADIR/ibdata1 不存在，数据盘上的 datadir 没就位，拒绝启动 mysql"; return 1; }
 }
 
+# 原生实例同一条禁令：/data 未挂载时 /data/mysql-native 是空目录，systemctl start mysqld 会初始化出空库
+guard_native_datadir() {
+    [ -f "$NATIVE_MYSQL_DATADIR/ibdata1" ] || { log "致命：$NATIVE_MYSQL_DATADIR/ibdata1 不存在（数据盘 /data 没挂上？datadir 见 /etc/my.cnf.d/zz-family-tree.cnf），拒绝启动原生 mysqld"; return 1; }
+    [ -d "$NATIVE_REDIS_DATADIR" ] || log "提醒：$NATIVE_REDIS_DATADIR 不存在，redis 的 dir 与 /etc/redis.conf 可能不一致"
+}
+
+# 只做 start（幂等），不改 enable 状态；未 enable 时告警，交由人工决定
+ensure_native_unit() {
+    unit=$1
+    command -v systemctl >/dev/null 2>&1 || { log "systemctl 不存在，无法确保 $unit"; return 1; }
+    if [ "$(systemctl is-active "$unit" 2>/dev/null)" = active ]; then
+        log "$unit 已在运行"
+    elif systemctl start "$unit" >>"$LOG" 2>&1; then
+        log "$unit 已启动"
+    else
+        log "$unit 启动失败（journalctl -u $unit -n 30 看原因）"
+        return 1
+    fi
+    [ "$(systemctl is-enabled "$unit" 2>/dev/null)" = enabled ] \
+        || log "提醒：$unit 未设置开机自起，下次重启仍需人工拉起"
+    return 0
+}
+
+wait_native_mysql() {
+    i=0
+    while [ $i -lt 30 ]; do
+        if [ "$(mysql -N -e 'SELECT 1' 2>/dev/null)" = 1 ]; then
+            log "原生 mysqld 可查询（$(mysql -N -e "SELECT CONCAT(VERSION(), '/', @@datadir)" 2>/dev/null)）"
+            return 0
+        fi
+        i=$((i + 1))
+        sleep 2
+    done
+    log "原生 mysqld 60s 内不可查询"
+    return 1
+}
+
+wait_native_redis() {
+    i=0
+    while [ $i -lt 12 ]; do
+        [ "$(redis-cli -h 127.0.0.1 -p 6379 ping 2>/dev/null)" = PONG ] && { log "原生 redis 返回 PONG"; return 0; }
+        i=$((i + 1))
+        sleep 5
+    done
+    log "原生 redis 60s 内未响应 PING"
+    return 1
+}
+
 mkdir -p "$APP_DIR/logs"
 log "=== ft-boot-recover 开始 ==="
 command -v docker >/dev/null 2>&1 || { log "docker 不在 PATH，放弃"; exit 1; }
@@ -208,21 +266,31 @@ wait_docker || { log "docker daemon 未就绪，放弃"; exit 1; }
 
 prune_stale_zone_bindings
 ensure_datadisk_mounts || log "数据盘 bind 未全部就位，按现有挂载继续"
-guard_mysql_datadir || { log "=== ft-boot-recover 中止，返回码 1 ==="; exit 1; }
 
+# ③ 现网真源：失败即中止，绝不拿 compose 锚点的 healthy 顶替
+guard_native_datadir || { log "=== ft-boot-recover 中止，返回码 1 ==="; exit 1; }
 rc=0
-ensure_up mysql "$MYSQL" || rc=1
-ensure_up redis "$REDIS" || rc=1
+ensure_native_unit "$NATIVE_MYSQL_UNIT" || rc=1
+ensure_native_unit "$NATIVE_REDIS_UNIT" || rc=1
 if [ $rc -ne 0 ]; then
-    log "数据面未全部就位，跳过应用槽检查"
+    log "原生数据面未全部就位，中止（应用依赖 127.0.0.1:3306/6379）"
+    exit 1
+fi
+wait_native_mysql || rc=1
+wait_native_redis || rc=1
+if [ $rc -ne 0 ]; then
+    log "原生数据面未就绪，跳过应用槽检查"
     exit 1
 fi
 
-wait_mysql || rc=1
-wait_redis || rc=1
-if [ $rc -ne 0 ]; then
-    log "数据面未就绪，跳过应用槽检查"
-    exit 1
+# ④ compose 数据栈：冻结回滚锚，尽力恢复；起不来不影响判定（datadir 缺失时也不启动它）
+if guard_mysql_datadir; then
+    ensure_up mysql "$MYSQL" || log "锚点容器 $MYSQL 未拉起（不影响应用，回滚时需人工处理）"
+    ensure_up redis "$REDIS" || log "锚点容器 $REDIS 未拉起（不影响应用，回滚时需人工处理）"
+    wait_mysql || true
+    wait_redis || true
+else
+    log "跳过 compose 锚点：$MYSQL_DATADIR/ibdata1 不存在"
 fi
 
 ensure_app || rc=1

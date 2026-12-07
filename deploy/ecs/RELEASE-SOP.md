@@ -1,6 +1,6 @@
 # ECS 发版 SOP（阿里云单机形态）
 
-> 适用范围：阿里云 ECS `i-uf62f6628at8ehgwonbg`（cn-shanghai，`8.153.176.50`）。**2026-11-24 起有两个部署面**：compose 栈（`/opt/family-tree/`）只跑 MySQL(:3308)/Redis(:6381) 数据面，应用层在单机 k3s 蓝绿双槽（蓝 :8091 / 绿 :8092，见 §11）。发版第 1~5 步（预检/备份/迁移判断）两个面共用，第 6 步起分岔。
+> 适用范围：阿里云 ECS `i-uf62f6628at8ehgwonbg`（cn-shanghai，`8.153.176.50`）。**2026-11-24 起有两个部署面**：应用层在单机 k3s 蓝绿双槽（蓝 :8091 / 绿 :8092，见 §11），数据面自 **2026-12-06 22:03 CST 起是宿主原生 mysqld（`127.0.0.1:3306`）与 redis（`127.0.0.1:6379`）**（现网真源，见 §16）；compose 栈（`/opt/family-tree/`）的 MySQL(:3308)/Redis(:6381) 已降级为**冻结回滚锚**，不再承接应用写入。发版第 1~5 步（预检/备份/迁移判断）两个面共用，第 6 步起分岔。
 > **不适用于**本机 Docker Desktop k8s 那套（术语叫 `prod`；ECS 这套叫 `ecs` 环境）。两边数据从同一份 dump 分叉，切流量前必须先冻结写入再重新 dump/restore，见「数据与备份」。
 >
 > 首次部署（建 `.env`、装 nginx、导数据）看 [`README.md`](README.md)；本文件只讲**已有一台在跑、要换新镜像**的重复性动作。
@@ -38,11 +38,20 @@ workbench exec -i <i-xxx> -r cn-shanghai --timeout 120 -c 'bash /tmp/ft-prefligh
 workbench exec -i <i-xxx> -r cn-shanghai --timeout 300 -c 'cd /opt/family-tree && ./backup.sh; ls -lt backups | head -3'
 ```
 
+**备份的目标库必须看清**（2026-12-06 起，见 §16）：仓库版 [`backup.sh`](backup.sh) 的默认目标已改为宿主原生实例（`FT_BACKUP_TARGET=native`，走 unix socket + `/root/.my.cnf`，产出 `family_tree_native_<TS>.sql.gz`），要复核冻结锚点才显式 `FT_BACKUP_TARGET=container`。**实例上装的那份已于 2026-12-07 11:57:37 CST 换装为上述仓库版**（换装前的容器版留存在实例 `/root/backup.sh.pre-native-20261207`，hash `2205a02bf3ef00cf`）。在此之前的 8 天里，cron 每天 03:00 产出的其实是**锚点的旧副本**，`backups/` 目录看着「备份正常」但内容停在 2026-12-06 22:03（取证与换装过程见 §16.7，批次归属见 §17.0 批次 A）。~~⚠️ **换装的是当时尚未 commit 的工作树版**：实例 hash `48f20308ff9ce59b` 等于工作树而不等于 `HEAD`（`d03c77bd8ca9e5f3`），故在该文件提交之前，任何"照 `HEAD` 重装 `ecs-setup.sh`"的动作会把 cron 打回容器版而无人报错。~~ **该隐患已随 2026-12-07 本批提交消除**：`HEAD` 的 `backup.sh` 现为 `48f20308ff9ce59b`，与实例等值（提交前的 `HEAD` 是容器版 `d03c77bd8ca9e5f3`，两侧对照见 §16.7）。两级判据（弱→强）：
+
+```bash
+ls -l /opt/family-tree/backups/                      # 弱：文件名前缀 family_tree_native_ / family_tree_container_ / 裸 family_tree_
+for f in /opt/family-tree/backups/family_tree_*.sql.gz; do printf '%s ' "$(basename "$f")"; zcat "$f" | grep -m1 '^-- Server version'; done
+```
+
+**文件名前缀可被手工改名伪造，`-- Server version` 是 mysqldump 自己写进头注释的**：锚点容器镜像 `mysql:8.0` 实际跑 **8.0.27**，宿主原生是 **8.0.46**，两者必然不同，故该值是判断"这份备份来自主库还是锚点"的唯一硬判据（现窗内 `20261204_030001`/`20261205_030002`/`20261206_030002`/手工 `20261206_204650` 四份全为 `8.0.27`，见 16.7）。
+
 备份文件必须在实例上**验证可读**再往下走（gzip 截断是哑巴失败）：
 
 ```bash
-gz=$(ls -t /opt/family-tree/backups/*.sql.gz | head -1); gzip -t "$gz" && echo GZ_OK
-zcat "$gz" | grep -c "CREATE TABLE"        # 期望 = 表数（本例 29）
+gz=$(ls -t /opt/family-tree/backups/family_tree_native_*.sql.gz | head -1); gzip -t "$gz" && echo GZ_OK
+zcat "$gz" | grep -c "CREATE TABLE"        # 期望 = 表数（现网 35：34 业务表 + flyway_schema_history，见 §16）
 zcat "$gz" | grep -m1 "INSERT INTO \`family\`" | cut -c1-120   # 中文没乱码
 ```
 
@@ -87,7 +96,7 @@ systemctl list-timers ft-firewall-guard.timer # 开机 60s 后首跑，之后每
 
 **2026-11-24 重写，两件事必须记住**：
 
-1. **它按形态自适应**。compose app 在任时 `nsenter` 进 app 容器 netns 量（在宿主上另起临时容器属于另一个网络，ARP 都不通，量出来是假阳性），地址按容器名现查；compose app 退役后走 k3s 分支——pod 是 `hostNetwork`，它的 netns 就是宿主，所以直接量宿主发布端口 mysql `127.0.0.1:3308` / redis `127.0.0.1:6381`，应用端口从 nginx 反代现取，**不写死槽位**（蓝绿在任会随发版交替）。第一版输出会打印 `mode=compose|k3s base=...`，判读前先确认这行是不是当前拓扑。
+1. **它按形态自适应**。compose app 在任时 `nsenter` 进 app 容器 netns 量（在宿主上另起临时容器属于另一个网络，ARP 都不通，量出来是假阳性），地址按容器名现查；compose app 退役后走 k3s 分支——pod 是 `hostNetwork`，它的 netns 就是宿主，所以直接量宿主发布端口。**2026-12-06 数据面切宿主原生后默认量 mysql `127.0.0.1:3306` / redis `127.0.0.1:6379`**（现网真源，见 §16），compose 的 3308/6381 是冻结回滚锚——**量它必定「通」却证明不了应用连得上**，要复核锚点本身时显式 `MYSQL_HOST_PORT=3308 REDIS_HOST_PORT=6381`。应用端口从 nginx 反代现取，**不写死槽位**（蓝绿在任会随发版交替）。第一版输出会打印 `mode=compose|k3s base=...`，判读前先确认这行是不是当前拓扑。
 2. **旧版有两个「假通过」**，已修：容器已停时 `docker inspect -f {{.State.Pid}}` 返回 **0**，`nsenter -t 0 -n` 等于在宿主跑探针，compose 网络被拦也照样报 OK（现在按 `State.Running` 判形态，compose 模式要求 PID 非 0）；连接被拒时 curl 立刻返回且 `http_code` 为空/000，旧脚本只量耗时，于是把「根本没连上」判成「0s 返回，OK」（现在必须同时拿到非 000 的 HTTP 码）。
 
 > 反面教材：k3s 接管当天，这份旧哨兵在**健康的生产上**报 3 行 FAIL、`rc=1`——不是应用坏了，是闸门本身过时了。**闸门红先判闸门，别直接回滚**（用 `/opt/family-tree/ft-sentinel.sh.bak-20261124` 这类备份件对照，或手工 curl 复核）。旧版在 `/opt` 一直用到 2026-11-24，之后仓库 = 实例 = 同一份自适应脚本。
@@ -164,6 +173,8 @@ docker import --change 'ENTRYPOINT ["java", "-XX:+UseContainerSupport", "-XX:Max
 # ② FROM v74-baseexport COPY app.jar（v80 jar）→ family-tree:v80-rebased
 # ③ 对照：docker export 两镜像 tar -tvf|sort 逐条 diff = 2329 条目全等，仅 app.jar/COPY 层时间戳差异
 # ④ 实跑：临时容器接生产同网同 env（含 .sms.env）与同卷，55s 起、health 200、/api/auth/config 与 login.js?v 同生产、" ERROR " 0 条，验毕即删
+# ⑤ 其中 --change 'ENV JAVA_OPTS=…' 保留只为与基座 Config 逐字一致：该变量在运行时**永不生效**（ENTRYPOINT 是 exec 形式、不经 shell），
+#    实测现网 java cmdline 的两个 flag 来自 ENTRYPOINT 字面量。别指望改 secret 里的 JAVA_OPTS 能调 JVM 参数，口径见 §17.5
 ```
 
 结论：**后续发版可 `FROM family-tree:v74-baseexport` 建 jar 层，不再依赖 v75~v79 链镜像**；`v74-baseexport` 与 `v80-rebased` 已留存实例。**（2026-11-25 更正：这两个 tag 后来都不在实例上了，`docker images` 只剩在任的 `v81-local`；本段配方仍然可用，但要先照本节从任一完整镜像重做基座，否则按 §4c 链式继承在任镜像。）**偏差记账：baseexport 是扁平单层（5 个历史 jar 层叠加被 export 拍平，无 whiteout 残留，tar 序 diff 已证内容等价）；将来若 gcr 通路恢复，优先回到官方 `gcr.io/distroless/java21-debian12` 全量重建。v75~v79 链镜像的 prune 自此**技术上可安全**，但仍属破坏性操作，必须点名后才执行（执行前用路线三对当前在任版本再各验一次）。
@@ -259,14 +270,18 @@ sed -i.bak "s/^FT_IMAGE=.*/FT_IMAGE=family-tree:vNNN-local/" .env && rm -f .env.
 ```bash
 cd /opt/family-tree && ./ecs-setup.sh status
 # 注意：MySQL 默认 sql_mode 下 `||` 是 OR 不是字符串拼接（会输出 1 这种假读数），跨表计数必须用 CONCAT()
-docker exec family-tree-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N --default-character-set=utf8mb4 -e \
+# 2026-12-06 22:03 起现网库是宿主原生 mysqld，root 走 /root/.my.cnf 免口令（见 §16）
+mysql -N --default-character-set=utf8mb4 -e \
   "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=\"family_tree\"; \
    SELECT CONCAT((SELECT COUNT(*) FROM family_tree.family),\",\" ,(SELECT COUNT(*) FROM family_tree.account)); \
    SELECT version,checksum FROM family_tree.flyway_schema_history ORDER BY installed_rank DESC LIMIT 1; \
-   SELECT name FROM family_tree.family ORDER BY id DESC LIMIT 1;"'   # 中文必须正常，乱码=字符集回归
+   SELECT name FROM family_tree.family ORDER BY id DESC LIMIT 1;"   # 中文必须正常，乱码=字符集回归
 curl -s -o /dev/null -w "nginx80=%{http_code}\n" http://127.0.0.1/
 ls -lt /opt/family-tree/logs | head -3   # 日志在往前走，且没有 ERROR 刷屏
 ```
+
+> 要复核**冻结锚点**里那份旧库（回滚对照用），显式走容器：`docker exec family-tree-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N --default-character-set=utf8mb4 -e "…"'`。两侧表数都应是 35（34 业务表 + `flyway_schema_history`），但锚点里的行数据自 22:03 起不再增长——**用表数判「连上了哪个库」是无效的，判据是 `SELECT @@datadir` = `/data/mysql-native/` 或 `information_schema.processlist` 里应用账号的来源**（取证口径见 §16）。
+
 
 > k3s 形态下别拿 `./ecs-setup.sh status` 当应用状态：compose app 已退役，它恒显示 app 停。应用侧看 `k3s kubectl -n prod get deploy,pods -o wide` + `logs deploy/family-tree-app-<在任槽>`；`/opt/family-tree/logs` 仍是有效证据（pod 把 hostPath 同一目录挂进 `/app/logs`）。日志时间戳是 **UTC**，nginx access.log 是 **CST**，差 8 小时。
 
@@ -287,22 +302,22 @@ echo "throttle_last=$code"   # 期望 429（第 31 次起）；若一直是 200 
 # 反证限流桶用的是解析后的 IP 而不是别的：换一个假 IP 立刻恢复可用
 curl -s -o /dev/null -w "other_ip=%{http_code}\n" -X POST -H 'Content-Type: application/json' \
   -H 'X-Forwarded-For: 203.0.113.251' -d '{"username":"__probe__","password":"x"}' http://127.0.0.1:8091/api/auth/login   # 期望非 429
-# Redis 侧账本（redis 无 requirepass）：应看到短窗/长窗两个 key 且带 TTL，值等于打进去的次数
-docker exec family-tree-redis redis-cli --scan --pattern 'rate:limit:auth-ip:203.0.113.250:*'
-docker exec family-tree-redis redis-cli ttl "$(docker exec family-tree-redis redis-cli --scan --pattern 'rate:limit:auth-ip:203.0.113.250:*' | head -1)"
+# Redis 侧账本（redis 无 requirepass；2026-12-06 22:03 起现网 redis 是宿主原生 6379，见 §16）：应看到短窗/长窗两个 key 且带 TTL，值等于打进去的次数
+redis-cli -h 127.0.0.1 -p 6379 --scan --pattern 'rate:limit:auth-ip:203.0.113.250:*'
+redis-cli -h 127.0.0.1 -p 6379 ttl "$(redis-cli -h 127.0.0.1 -p 6379 --scan --pattern 'rate:limit:auth-ip:203.0.113.250:*' | head -1)"
 ```
 
 > 想立刻复白名单（把探针 IP 的额度清掉）只 `DEL` Redis key **不够**——本地 Caffeine 那份还在，判定取大。清不动就等 60 秒窗口翻篇，或滚动重启在任槽。
 > 判据只看 **HTTP 状态**：业务失败（口令错、账号不存在）经全局异常处理照样回 HTTP 200，错误码在响应体 `code` 里；只有被限流才回 `429`。本机 2026-11-25 实测（H2 profile、Redis 故意指向空端口）：同一 XFF 连打 30 次全 200，第 31–33 次 `429 + Retry-After: 27` + 体 `{"code":429,"message":"登录尝试过于频繁…"}`，换 `203.0.113.251` 立即恢复 200——顺带证伪了「Redis 不可用就放开限流」的旧口径。
 > 副作用：这会往 `operation_log` 灌 31 行 `LOGIN_FAIL`（target 为 `__probe__`、IP 为 `203.0.113.250`），并把标识 `__probe__` 自身锁 10 分钟——都不影响真实用户，正好也验证了「按 IP 的额度是各自独立的」。发版当天可用 `SELECT COUNT(*) FROM family_tree.operation_log WHERE username='__probe__'` 数一下。
 > 顺带一条真流量证据：发版后新产生的 `operation_log.ip_address` 应是用户公网 IP，不再是清一色 `127.0.0.1`——这同时证明 nginx 那条链路把 `X-Real-IP`/XFF 传到了应用。
-> redis 侧 `--maxmemory 64mb` + `volatile-lru` 只淘汰带 TTL 的 key，限流键正在其列：内存吃紧时账本可能先掉限流键，这时靠本地窗口兜底——双写的意义之一。
+> redis 侧 `maxmemory 67108864`（64mb）+ `volatile-lru`（2026-12-06 22:08 复核：宿主原生实例与 compose 锚点两侧同名同值，见 §16）只淘汰带 TTL 的 key，限流键正在其列：内存吃紧时账本可能先掉限流键，这时靠本地窗口兜底——双写的意义之一。
 
 补三条 2026-11-25 发 v82 时踩到的口径：
 
 - **TTL 不是窗口长度，是「窗口 + 60」**（`RateLimiter.remoteCount` 首次自增时留跨界余量）。60s 窗口的 key 观测到 `ttl=117` 属正常，别当 bug 报。
 - **抓 `Retry-After` 必须和 flood 在同一条 exec 里连着打**。`workbench exec` 一次调用几十秒，60s 窗口在两次调用之间就翻篇了——实测第一轮 flood 完（第 31–32 次已 `429`），隔约 90s 再打同一个 IP 回到 200：那不是限流失效，是 `rate:limit:auth-ip:<ip>:<slot>` 的 slot 换了（`--scan` 能看到相邻两个 slot 的 key 并存）。
-- 宿主上没有 `mysql` 客户端（`mysql: command not found`），查库要 `docker exec family-tree-mysql sh -c "mysql -uroot -p\"\$MYSQL_ROOT_PASSWORD\" -N --default-character-set=utf8mb4 -e \"…\""`；`operation_log` 的时间列是 **`create_time`**（不是 `created_at`），值是 **UTC**。生产实测一轮：同一 `X-Real-IP` 连打 34 次按窗口放行，第 35 次 `429 + Retry-After: 39`，账本值 35，换 IP 立即恢复；`operation_log.ip_address` 记的就是解析后的来源 IP（探针为 TEST-NET 段、真实用户为公网 IP）。
+- **宿主现在自带 mysql 客户端**（2026-12-06 22:08 复核：`/usr/bin/mysql`、`/usr/bin/mysqldump`、`/usr/bin/redis-cli` 三件齐全，随宿主原生 mysqld 的包一起装）——切换前该机器「宿主上没有 `mysql` 客户端（`mysql: command not found`），查库要 `docker exec family-tree-mysql …`」的写法自此只对**复核冻结锚点**时成立（见 §16）。现网查库直接 `mysql -N --default-character-set=utf8mb4 -e "…"`（root 免参数，凭据在 `/root/.my.cnf`，**严禁把该文件内容打进日志或提交**）；`operation_log` 的时间列是 **`create_time`**（不是 `created_at`），值是 **UTC**。生产实测一轮：同一 `X-Real-IP` 连打 34 次按窗口放行，第 35 次 `429 + Retry-After: 39`，账本值 35，换 IP 立即恢复；`operation_log.ip_address` 记的就是解析后的来源 IP（探针为 TEST-NET 段、真实用户为公网 IP）。
 
 ### 7c. Redis 失联时的降级验收（本机就能演，别拿生产 redis 试手）
 
@@ -383,11 +398,11 @@ v73 一层的实测数（下次发版拿它当对照，别看旧文档里的数�
 | 路径 | 作用 |
 |---|---|
 | `/opt/family-tree/ft-sentinel.sh` | 第 3/6/7 步的验收脚本 |
-| `/opt/family-tree/ft-sidecar-accept.sh` | 空闲槽切流前的旁路验收电池（18 项断言，参数为槽口 8091/8092），源头见下表 `ops/ft-sidecar-accept.sh` |
+| `/opt/family-tree/ft-sidecar-accept.sh` | 空闲槽切流前的旁路验收电池（**22 项 OK 断言**，参数为槽口 8091/8092；2026-12-06 复测 `grep -cE '^ *check_'` = 19 个 `check_status` + 3 个 `check_method`），源头见下表 `ops/ft-sidecar-accept.sh` |
 | `/usr/local/sbin/ft-firewall-guard.sh` | 网桥 → trusted 的幂等重绑 |
 | `/etc/systemd/system/ft-firewall-guard.{service,timer}` | 开机 60s + 每 5min 兜底（面板重启 firewalld 会自己长回来） |
-| `/etc/systemd/system/ft-boot-recover.service` | 开机自愈：补数据盘 bind → 清陈旧 trusted 绑定 → 拉起 compose mysql/redis → 确认在任应用槽 health（见 §12、§13） |
-| `/usr/local/sbin/ft-boot-recover.sh` | 上面那个 unit 的执行体，日志 `/opt/family-tree/logs/ft-boot-recover.log`，可手动 `systemctl start` 重跑（幂等） |
+| `/etc/systemd/system/ft-boot-recover.service` | 开机自愈：补数据盘 bind → 清陈旧 trusted 绑定 → 拉起数据面 → 确认在任应用槽 health（见 §12、§13）。⚠️ **实例上装的那份仍是 compose 版**（拉 compose mysql/redis），仓库版已随数据面迁移改为「守原生 datadir → 起宿主 `mysqld`/`redis` → 尽力带锚点」的四级形态；换装需点名授权，台账见 §16.1/§16.7 |
+| `/usr/local/sbin/ft-boot-recover.sh` | 上面那个 unit 的执行体，日志 `/opt/family-tree/logs/ft-boot-recover.log`，可手动重跑（幂等）——⚠️ 该 unit 是 `Type=oneshot`+`RemainAfterExit`，`systemctl start` 是静默 no-op，须用 `restart` 并读 `ExecMainStatus`（见 §12.3） |
 | `/etc/firewalld/zones/trusted.xml` | `--permanent` 落盘的网桥名。**2026-11-28 实测它才是重启不自恢的根因**（陈旧名撞上同名新网桥 → ZONE_CONFLICT），现由 `ft-boot-recover.sh` 每次开机剪掉指向已死网络的条目 |
 | `/opt/family-tree/RELEASE-SOP.md` | 本文件的实例侧副本（systemd unit 的 `Docs:` 指这儿）；仓库改了要重传 |
 | `/opt/family-tree/RELEASE-LOG.md` | 2026-11-27 起的独立发版台账；每次发版追加记录并重传 |
@@ -402,20 +417,24 @@ v73 一层的实测数（下次发版拿它当对照，别看旧文档里的数�
 | `ops/ft-firewall-guard.{service,timer}` | `/etc/systemd/system/` | guard 的开机/定时触发 |
 | `ops/ft-sentinel.sh` | `/opt/family-tree/` | 验收哨兵（2026-11-24 重写为形态自适应，入库 `681d974`；实例上旧 compose-only 版留 `/opt/family-tree/ft-sentinel.sh.bak-20261124`，`md5 10d5ab9a…`，重装后实例 md5 = 仓库 `e9d7c6f2…`） |
 | `ops/ft-v7-checksum-fix.sh` | `/tmp/` | 第 5 节的 SQL 兜底（带旧值守卫，只对 V7 这一行） |
-| `ops/ft-boot-recover.sh` | `/usr/local/sbin/`（755） | 开机/手动自愈执行体（见 §12、§13），2026-11-28 20:29 重传（加数据盘 bind 守卫 + 槽位自适应），sha256 前缀 `4a35c8d1744666a3`；上一版 `c841381a19d134c0` 留 `/usr/local/sbin/ft-boot-recover.sh.bak.pre-datadisk` |
+| `ops/ft-boot-recover.sh` | `/usr/local/sbin/`（755） | 开机/手动自愈执行体（见 §12、§13），2026-11-28 20:29 重传（加数据盘 bind 守卫 + 槽位自适应），sha256 前缀 `4a35c8d1744666a3`；上一版 `c841381a19d134c0` 留 `/usr/local/sbin/ft-boot-recover.sh.bak.pre-datadisk`。**实例仍是这一版**：仓库自 2026-12-06 起为守原生 datadir 的 `9322c600e9b2118b`，未换装（§16.7 / §17 批次 D） |
+| `mysql/family-tree-native.cnf` | `/etc/my.cnf.d/zz-family-tree.cnf` | 宿主原生 `mysqld` 的 drop-in（datadir / 仅环回 / collation / `default-time-zone` / 认证插件 / `performance_schema`）。**副本与现网不同值**：副本 `default-time-zone='+08:00'` 是 §17 目标值，现网仍 `'+00:00'`（实测 sha256 前缀 `91b7fec1d5d03480`、19 行）——**apply 前必读 §17.4 窗口顺序**，现网全文见 §16.5 |
 | `ops/ft-boot-recover.service` | `/etc/systemd/system/` + `enable`（进 `multi-user.target.wants`） | 上面脚本的开机触发，`Type=oneshot`+`RemainAfterExit`，`TimeoutStartSec=1800` |
 | `ops/ft-sidecar-accept.sh` | `/opt/family-tree/ft-sidecar-accept.sh`（755） | 空闲槽切流前的旁路验收电池：health/公开开关/静态页与 `?v=` 资产/匿名 401/405/403/指标不泄露/登录失败语义/匿名写不进闸门，**22 项 OK 断言**，末行 `FT_SIDECAR_ACCEPTANCE_OK port=`。2026-11-30 发 v100 时由 `/tmp/ft-v100-sidecar.sh` 转正入库。**每次发版必须就地改两处**：静态资产的 `?v=` 缓存版本号与探针用户名（形如 `__vNNN_sidecar_missing__`），否则会把上一版的资产当成新版；HTTP 语义断言随本版错误映射变化同步调整（v100 起登录失败 = HTTP 400/429、`/actuator/prometheus` 匿名 = 403）。两处并非都要动——v101 是纯 Java 侧热修、静态资源未变，故只把探针用户名改成 `__v101_sidecar_missing__`，`?v=` 断言保持 `20261130a`。v102 补写锁自愈断言：portal/family-setup 不加载 `api.js`，靠 `core.js` 的 `FT.retryAfterLock`，故逐页 grep 各脚本 `?v=` 与 `retryAfterLock`，并断言匿名 `POST /api/auth/login` 既不 409 也不带 `X-Session-Lock-Remaining`；当前口径 `?v=20261201a`、探针 `__v102_sidecar_missing__`、仓库 SHA256 `0ca26693c46ff86d55d5dc53151a6883a30b6df57a6dc1f27983c3cad1b7ed67` |
 
+> ⚠️ 本表的 hash / md5 记录取证于 2026-11-24 ~ 11-30，**2026-12-06 数据面迁移后已就地复测一遍**（三方对照：仓库工作树 / `HEAD` / 实例已装），结论是 `ft-boot-recover.sh` 与 `ft-sidecar-accept.sh` 两条记录准确、其余脚本因当日改动而两侧分叉——复测表与「换装需点名授权」的口径见 **§16.7**；换装任一脚本时**本表与 §16.7 两处都要改**。
+> **2026-12-07 提交后复核**：本批 §16/§17 改动已 commit，故对 `backup.sh` / `ft-sentinel.sh` / `ft-boot-recover.sh` / `family-tree-native.cnf` 而言 **`HEAD` = 工作树**（哈希取 §16.7 的「仓库工作树」列）。**实例侧只有 `backup.sh` 跟上**（实测 `/opt/family-tree/backup.sh` = `48f20308ff9ce59b`），`ft-sentinel.sh` 仍 `e4d86775701b6e9f`、`/usr/local/sbin/ft-boot-recover.sh` 仍 `4a35c8d1744666a3`、`/etc/my.cnf.d/zz-family-tree.cnf` 仍 `91b7fec1d5d03480`——三条差异全部属**待换装**（批次 D 与时区批），不是文档漂移。
+
 ## 11. ECS 单机 k3s 蓝绿发版（2026-11-24 起新增部署面）
 
-ECS 上另装了单机 k3s v1.30.14（cgroup v1 主机锁 1.30；严禁升 1.31+）。compose 栈继续承担 MySQL(:3308)/Redis(:6381) 数据面（2026-11-28 起两者的数据目录已落数据盘，见 §13）；应用层在 k3s 蓝绿双槽（蓝 :8091 / 绿 :8092）间零停机互切。当前在任=**绿槽 8092（`family-tree:v103-local`）**：v103 于 2026-12-06 20:52:05 CST（12:52:05 UTC）发绿槽并切流（用户可读内容＝上传图片未填标题时按文件名主干派生标题、六类畸形请求由 500「系统内部错误」改判 400/415，另含 2026-12-05 规范整改批与 Checkstyle 红线门禁，均不改对外 wire）。**本版无迁移变更**（jar 内 MySQL 顶版仍 V47 == 历史表顶 47、35 表），故蓝绿同库重叠安全、无需 `repair`。回滚锚=**蓝槽 `family-tree-app-blue`（spec.replicas=0、镜像 `v102-local`**，docker `18071605e817` / containerd `sha256:13eb32046a11…`），回滚动作 = nginx 六处反向 sed 8092→8091（本次切流备份 `/root/family-tree.conf.bak.pre-v103-20261206_205205`）秒级生效，或蓝槽 `scale --replicas=1` 后切回（`type: Recreate`，冷启动 ≤3.5min）。上一轮：v102 于 2026-12-01 19:08:43 CST 首发绿槽 8092（`GET /api/auth/me` 不再占用会话写闸门且只纠偏失效会话，前端撞锁改为按锁剩余时长排队重发一次，并新增写锁四项指标），同日 21:10:38 CST（13:10:38 UTC）为给应用注入 `PROMETHEUS_SCRAPE_TOKEN`（§15）而重建 secret 并把蓝槽 `set image v102-local` + `scale 1`、nginx 六处上游 8092→8091 回切、绿槽缩 0；更早的 `v101-local`（containerd `sha256:bdce40013880…`）与 `v100b-local`（`0e0ecc9fa9f2`）镜像仍在实例，但已非首选回滚锚。v102 基于 v101 `bbc5f20`（+文档 `d868ed4`）之上的 `ac7ea88`，无新迁移，故蓝绿可同镜像重叠（与 §11.3 那条破坏性迁移禁令不冲突）。被取代且缺 405 修复的 `v100-local`（docker `40e2a52e3ebd` / containerd `a869a23b3e74`）已于 2026-12-01 20:44 CST（归档目录 mtime 20:43:58）经点名授权删除，jar 先归档到 `/opt/family-tree/backup/jars-pre-prune-20261201/v100.jar`（sha256 `1007fb89271dd4b5…`）。镜像摘要与验收见 [`RELEASE-LOG.md`](RELEASE-LOG.md)。**compose app 已于 2026-11-24 退役**（容器 Exited 保留、其父镜像 `v81-local` 暂保留）。
+ECS 上另装了单机 k3s v1.30.14（cgroup v1 主机锁 1.30；严禁升 1.31+）。**数据面自 2026-12-06 22:03 CST 起是宿主原生 mysqld（`127.0.0.1:3306`）+ redis（`127.0.0.1:6379`）**（现网真源与迁移台账见 §16）；compose 栈的 MySQL(:3308)/Redis(:6381) 已降级为**冻结回滚锚**，不再承接应用写入（两者的数据目录自 2026-11-28 起已落数据盘，见 §13）；应用层在 k3s 蓝绿双槽（蓝 :8091 / 绿 :8092）间零停机互切。当前在任=**绿槽 8092（`family-tree:v103-local`）**：v103 于 2026-12-06 20:52:05 CST（12:52:05 UTC）发绿槽并切流（用户可读内容＝上传图片未填标题时按文件名主干派生标题、六类畸形请求由 500「系统内部错误」改判 400/415，另含 2026-12-05 规范整改批与 Checkstyle 红线门禁，均不改对外 wire）。**本版无迁移变更**（jar 内 MySQL 顶版仍 V47 == 历史表顶 47、35 表），故蓝绿同库重叠安全、无需 `repair`。回滚锚=**蓝槽 `family-tree-app-blue`（spec.replicas=0、镜像 `v102-local`**，docker `18071605e817` / containerd `sha256:13eb32046a11…`），回滚动作 = nginx 六处反向 sed 8092→8091（本次切流备份 `/root/family-tree.conf.bak.pre-v103-20261206_205205`）秒级生效，或蓝槽 `scale --replicas=1` 后切回（`type: Recreate`，冷启动 ≤3.5min）。上一轮：v102 于 2026-12-01 19:08:43 CST 首发绿槽 8092（`GET /api/auth/me` 不再占用会话写闸门且只纠偏失效会话，前端撞锁改为按锁剩余时长排队重发一次，并新增写锁四项指标），同日 21:10:38 CST（13:10:38 UTC）为给应用注入 `PROMETHEUS_SCRAPE_TOKEN`（§15）而重建 secret 并把蓝槽 `set image v102-local` + `scale 1`、nginx 六处上游 8092→8091 回切、绿槽缩 0；更早的 `v101-local`（containerd `sha256:bdce40013880…`）与 `v100b-local`（`0e0ecc9fa9f2`）镜像仍在实例，但已非首选回滚锚。v102 基于 v101 `bbc5f20`（+文档 `d868ed4`）之上的 `ac7ea88`，无新迁移，故蓝绿可同镜像重叠（与 §11.3 那条破坏性迁移禁令不冲突）。被取代且缺 405 修复的 `v100-local`（docker `40e2a52e3ebd` / containerd `a869a23b3e74`）已于 2026-12-01 20:44 CST（归档目录 mtime 20:43:58）经点名授权删除，jar 先归档到 `/opt/family-tree/backup/jars-pre-prune-20261201/v100.jar`（sha256 `1007fb89271dd4b5…`）。镜像摘要与验收见 [`RELEASE-LOG.md`](RELEASE-LOG.md)。**compose app 已于 2026-11-24 退役**（容器 Exited 保留、其父镜像 `v81-local` 暂保留）。
 
 > ⚠️ 退役后的 compose app **不是版本回滚锚**：它的镜像已经是 `family-tree:v81-local`，`docker start family-tree-app` + nginx 切回 8090 只是把「应用跑在哪个面」换回去（拓扑回滚），代码版本仍是当前版。要回旧版本得按 [`RELEASE-LOG.md`](RELEASE-LOG.md) 的镜像/jar 记录重建（v79/v80 镜像已 prune，只有归档 jar）。
 
 ### 11.1 一次性环境（已就绪，重建实例才需要重跑）
 
 - k3s 安装：本机下载二进制+sha256 校验→workbench upload→`INSTALL_K3S_SKIP_DOWNLOAD=true INSTALL_K3S_SKIP_SELINUX_RPM=true INSTALL_K3S_EXEC="--disable=traefik --disable=servicelb --write-kubeconfig-mode=644"`；系统镜像走 `/etc/rancher/k3s/registries.yaml` daocloud 镜像。
-- namespace `prod`；secret：`k3s kubectl -n prod create secret generic ft-app-env --from-env-file=/opt/family-tree/k8s/green.env`（env 源自 `docker inspect family-tree-app`，改写 DB→`127.0.0.1:3308`、Redis→`127.0.0.1:6381`，**删掉裸 `-XX:` 行否则 key 名非法**；green.env chmod 600，严禁入库）。
+- namespace `prod`；secret：`k3s kubectl -n prod create secret generic ft-app-env --from-env-file=/opt/family-tree/k8s/green.env`（env 源自 `docker inspect family-tree-app`，**2026-12-06 22:03 起 `DB_URL` 指向宿主原生 `127.0.0.1:3306`、`SPRING_DATA_REDIS_HOST/PORT` 指向 `127.0.0.1:6379`**（该时刻之前是改写 DB→`127.0.0.1:3308`、Redis→`127.0.0.1:6381`，即 compose 锚点端口；现值与切换证据见 §16），**删掉裸 `-XX:` 行否则 key 名非法**；green.env chmod 600，严禁入库）。
 - 清单入库：本目录 [`k8s/`](k8s)（`deployment-green.yaml`/`deployment-blue.yaml`/`app-env.keys.txt` 仅键名），实例落位 `/opt/family-tree/k8s/`。
 - 网络约束（实测）：pod overlay 无 SNAT、pod→宿主 eth0 端口不通 → app pod 必须 `hostNetwork: true + dnsPolicy: Default`；镜像 `imagePullPolicy: Never`，每版需导入 containerd。
 
@@ -427,13 +446,13 @@ ECS 上另装了单机 k3s v1.30.14（cgroup v1 主机锁 1.30；严禁升 1.31+
 2. 导入 k3s：`docker save family-tree:vNN-local | k3s ctr -n k8s.io images import -`
 3. 起**空闲槽**（当前在任的反面）：`sed 's/green/blue/g; s/8092/8091/g' deployment-green.yaml > deployment-blue.yaml`（反向同理），改 image tag 后 `k3s kubectl -n prod apply -f` + `rollout status --timeout=180s`（实测 ~87s）。
 4. 旁路验收打空闲槽端口（8091/8092）：直接跑 `sh /opt/family-tree/ft-sidecar-accept.sh <槽口>`（先按 §10 说明把 `?v=` 与探针用户名改成本版），期望末行 `FT_SIDECAR_ACCEPTANCE_OK`、`rc=0`；任一项 FAIL 先判是断言口径过期还是应用缺陷，再决定改脚本还是重打镜像（v100 首轮两处 FAIL 是口径，一处 500 是真缺陷）。同时补读数。日志按 §9 的口径读**宿主文件**（`/opt/family-tree/logs/family-tree-error.log` 切启动时间戳之后的切片），**不要用 `k3s kubectl logs` 的 stdout 判 ERROR**——profile 是 `mysql`，stdout 里只有启动横幅，`grep " ERROR "` 恒 0 属假绿。
-5. 切流：备份 conf → `sed -i 's|127.0.0.1:809X|127.0.0.1:809Y|g' /etc/nginx/conf.d/family-tree.conf`（6 处全量，sed 后要拿 `grep -c 127.0.0.1:809X` 复确认 =0、新端口 =6）→ `nginx -t && systemctl reload nginx` → 入口复验（root80/config/login.html/公网）。会话在 Redis，切流本身不销毁会话数据——**但「用户端不掉线」要能验才有意义**：`docker exec family-tree-redis redis-cli --scan --pattern "spring:session:sessions:*" | wc -l` 得 >0 才有活会话可对照；用户空闲（会话 TTL 30m）时键数本来就是 0，既不能当证据也不能当反证，那种窗口只能靠「流量确实落到新槽」间接判：`grep -oE "http-nio-809[12]" /opt/family-tree/logs/family-tree.log | tail -400 | sort | uniq -c` 看线程名（2026-11-25 20:48 那次切流即属此类：入口四项 200、末 400 行里 351 行是 `8092`，`spring:session` 0 键是因为最后一次真实 LOGIN 在 09:45 CST）。
+5. 切流：备份 conf → `sed -i 's|127.0.0.1:809X|127.0.0.1:809Y|g' /etc/nginx/conf.d/family-tree.conf`（6 处全量，sed 后要拿 `grep -c 127.0.0.1:809X` 复确认 =0、新端口 =6）→ `nginx -t && systemctl reload nginx` → 入口复验（root80/config/login.html/公网）。会话在 Redis，切流本身不销毁会话数据——**但「用户端不掉线」要能验才有意义**：`redis-cli -h 127.0.0.1 -p 6379 --scan --pattern "spring:session:sessions:*" | wc -l` 得 >0 才有活会话可对照（2026-12-06 22:03 起现网会话落在**宿主原生 redis**，命令此前写作 `docker exec family-tree-redis …`；锚点里那份是冻结副本，扫它恒 0 属假绿/假红，见 §16）；用户空闲（会话 TTL 30m）时键数本来就是 0，既不能当证据也不能当反证，那种窗口只能靠「流量确实落到新槽」间接判：`grep -oE "http-nio-809[12]" /opt/family-tree/logs/family-tree.log | tail -400 | sort | uniq -c` 看线程名（2026-11-25 20:48 那次切流即属此类：入口四项 200、末 400 行里 351 行是 `8092`，`spring:session` 0 键是因为最后一次真实 LOGIN 在 09:45 CST）。
    - 若要用 nginx access log 的时间戳做「切流之后」切片，nginx 格式是 `01/Dec/2026:07:29:38 +0800`，**小时从第 13 位开始**：`awk -F"[][]" '{t=substr($2,13,5); if (t>="08:01") …}'`。取 14 位会截成 `7:29:`，字符串比较恒真，把切流前的 409 记成切流后的假绿/假红（v101 首轮即如此，408 行全落进「切流后」）；报告里的「切流后 409=0」必须是改正偏移后的数。
    - **切流后立即扫一次残留写锁**（固定动作，不等告警）。锁键在 Redis，切流不会带走它，旧槽未释放的锁会跟着会话继续挡新槽的写请求，表象就是切流后仍有用户报「另一请求处理中」：
 
      ```bash
-     docker exec family-tree-redis redis-cli --scan --pattern 'session:write:*' \
-       | while read k; do echo "$k ttl=$(docker exec family-tree-redis redis-cli ttl "$k")"; done
+     redis-cli -h 127.0.0.1 -p 6379 --scan --pattern 'session:write:*' \
+       | while read k; do echo "$k ttl=$(redis-cli -h 127.0.0.1 -p 6379 ttl "$k")"; done
      ```
 
      租约 30m，正常持有时间等于请求耗时，故按 **held = 1800 − ttl > 90s 判可疑**（无业务写会跑 90 秒）；
@@ -442,7 +461,7 @@ ECS 上另装了单机 k3s v1.30.14（cgroup v1 主机锁 1.30；严禁升 1.31+
      （后者删了把在线用户踢下线）。全量口径与告警联动见 [`../DEPLOY.md`](../DEPLOY.md) §5.3。
      v102 起 `GET /api/auth/me` 已从写闸门例外里摘出（只读方法一律放行，且只纠偏失效会话、正常请求不回写），
      所以空闲窗口扫到任何 `session:write:*` 都是需要查的残留，不再是 v101 那种「/me 占锁属残余」的解释空间。
-6. 旧槽 `scale --replicas=0` 转休眠锚（内存即回 ~700MB）。compose 数据面全程不动。
+6. 旧槽 `scale --replicas=0` 转休眠锚（内存即回 ~700MB）。数据面（2026-12-06 22:03 起为宿主原生 mysqld/redis，见 §16）与 compose 冻结锚点全程不动。
 7. 登记 [`RELEASE-LOG.md`](RELEASE-LOG.md)：记录实际切流完成的 **CST/UTC 发布时间**、用户可读的 **发布内容**、commit、镜像/jar 摘要、备份、验收结果、在任槽位与回滚锚；台账与 SOP 同步上传实例后按 ECS 发版约定 commit+push。
 
 ### 11.3 回滚
@@ -484,16 +503,18 @@ MySQL 起来后蓝槽 pod 会自己收敛（探针转 ready），**不需要**�
 
 ### 12.3 固化：`ft-boot-recover.service`
 
-`ops/ft-boot-recover.sh` + `ops/ft-boot-recover.service` 已上传实例并 `systemctl enable`（见 §10 落位表），每次开机 `multi-user.target` 后跑一遍，幂等可手摇重跑（`systemctl start ft-boot-recover.service`，日志 `/opt/family-tree/logs/ft-boot-recover.log`）。四步：
+`ops/ft-boot-recover.sh` + `ops/ft-boot-recover.service` 已上传实例并 `systemctl enable`（见 §10 落位表），每次开机 `multi-user.target` 后跑一遍，幂等可手摇重跑（`systemctl start ft-boot-recover.service`，日志 `/opt/family-tree/logs/ft-boot-recover.log`）。**⚠️ 实例上装的那份仍是 2026-12-06 切换前的 compose 版**——仓库里的脚本已随数据面迁移改写（现网真源是宿主原生单元，compose 栈降级为冻结回滚锚，台账见 §16），换装属生产写入、需点名授权；在换装之前，本节描述的是**仓库版**行为，实例版行为见 12.2/12.3 末尾那段 2026-11-28 留痕。
 
-1. **剪根因**：遍历 `firewall-cmd --permanent --zone=trusted --list-interfaces`，只挑 `br-*` 且对应 docker 网络已不存在的条目删掉（runtime 绑定同删），若网桥已无成员口则 `ip link delete` 收孤儿网桥；
-2. **四级兜底拉起** mysql / redis：`compose up -d <svc>` → `docker start` → `network disconnect -f` + `connect` + `start` → `compose up -d --force-recreate`（正是 12.2 那套 ladder 的代码化）；
-3. **等就绪**：mysql healthy（≤300s）、redis `PONG`（≤60s）；
+仓库版做四件事（等 docker daemon 就绪之后）：
+
+1. **补数据盘 bind + 剪根因**：先查 `/proc/mounts` 有没有 `/data`（ fstab 的 `/dev/vdb1` 行没生效时只告警继续），再补挂 `/data/family-tree/{logs,data,backup,backups}` → `/opt/family-tree/…`；随后遍历 `firewall-cmd --permanent --zone=trusted --list-interfaces`，只挑 `br-*` 且对应 docker 网络已不存在的条目删掉（runtime 绑定同删），若网桥已无成员口则 `ip link delete` 收孤儿网桥；
+2. **拉起宿主原生 mysqld / redis（失败即中止）**：先 `guard_native_datadir`——`/data/mysql-native/ibdata1` 不存在即判「数据盘没挂上」并**拒绝启动**原生 mysqld（否则它会对着空 datadir 初始化出一套新库）；通过后 `systemctl start mysqld redis`（⚠️ `RemainAfterExit` 的 oneshot 单元下 `start` 是静默 no-op，要看 `journalctl -u ft-boot-recover.service` 与 `ExecMainStatus`），再等 `mysql -N -e "SELECT 1"`（≤60s，就绪时日志带 `原生 mysqld 可查询（8.0.46//data/mysql-native/）`）与 `redis-cli -h 127.0.0.1 -p 6379 ping` = `PONG`（≤60s）；任一不就绪即 `exit 1` 并**跳过**应用槽检查——应用依赖的就是这一对原生实例；
+3. **compose 数据栈四级兜底（现降级为回滚锚，起不来只告警）**：`/data/family-tree/data/ibdata1` 存在时才按 `compose up -d <svc>` → `docker start` → `network disconnect -f` + `connect` + `start` → `compose up -d --force-recreate`（正是 12.2 那套 ladder 的代码化）拉起 `family-tree-mysql` / `family-tree-redis`，日志前缀改为 `compose 锚点 …`；失败写「锚点容器 … 未拉起（不影响应用，回滚时需人工处理）」并**不计入返回码**——锚点里的库自 2026-12-06 22:03 起就不再增长，它的 `healthy` 早已不代表应用可用，绝不能拿来做就绪判据；
 4. **确认应用槽**：遍历 `8091 / 8092` 任一端口出 200（≤300s），仍不通才**只对 `spec.replicas>0` 的那个 deployment** `rollout restart`（在任方随蓝绿切流换位，脚本只处理 `spec.replicas>0` 的槽，不按固定蓝绿槽位判断）。
 
-作用范围严格限定在这一套：不启动已退役的 compose app、不碰绿槽 `replicas=0`、不改 nginx 与防火墙端口/服务策略（只动指向已死网络的 trusted 区网桥条目）。
+作用范围严格限定在这一套：不启动已退役的 compose app、不碰绿槽 `replicas=0`、不改 nginx 与防火墙端口/服务策略（只动指向已死网络的 trusted 区网桥条目）；对 systemd 单元（含原生 `mysqld` / `redis`）**只做 start，绝不改 enable 状态**，发现未开机自起只写「提醒：$unit 未设置开机自起」。
 
-2026-11-28 19:34 在**当前健康状态**下手跑一次，全绿且零副作用：
+2026-11-28 19:34 在**当前健康状态**下手跑一次（**实例上装的 compose 版**，故第 2/3 步仍是容器 ladder 与 `healthy` 判据），全绿且零副作用：
 
 ```
 19:34:37 已清除陈旧 permanent 绑定 br-98737a40d76d（对应 docker 网络已不存在）
@@ -507,9 +528,9 @@ MySQL 起来后蓝槽 pod 会自己收敛（探针转 ready），**不需要**�
 
 ### 12.4 重启的固有副作用（不是 bug，别当故障查）
 
-- **会话会不会丢，先查 TTL 再下结论**（2026-11-28 21:0x 复核，推翻本条原判「容器重启 = `dbsize` 归零，所有在线用户需重新登录」）：redis 以 `--appendonly yes` + `appendfsync everysec` 运行，AOF 重载**实测有效**——把 `appendonlydir` 副本挂进一次性 `redis:8.8.0` 容器，`DBSIZE` 与键名同线上一致；受控 `docker restart family-tree-redis`（1.022s）后，带 TTL 的探针键（`rate:limit:*` 剩 578/600s）与用户真实会话键（`spring:session:sessions:*` 剩 1792s）都原样存活。所以判断「重启是否踢掉在线用户」的正确动作是：先查重启时刻往前 **30m** 内有没有成功 `LOGIN`（`operation_log.operation_type LIKE '%LOGIN%'`，⚠️ 库时钟是 UTC，`@@system_time_zone=UTC`，要换算）。会话是 30m 滑动 TTL（`application-prod.yml`），窗口内无登录 = `dbsize` 掉的全是自然过期的限流探针键，**当时根本没有活会话可丢**，不是 AOF 失效。真正会丢的只有 `everysec` 之后那 ≤1s 的写。同一套「先数活会话再断言」的口径见 §11.2 第 5 步。
+- **会话会不会丢，先查 TTL 再下结论**（2026-11-28 21:0x 复核，推翻本条原判「容器重启 = `dbsize` 归零，所有在线用户需重新登录」）：redis 以 `--appendonly yes` + `appendfsync everysec` 运行，AOF 重载**实测有效**——把 `appendonlydir` 副本挂进一次性 `redis:8.8.0` 容器，`DBSIZE` 与键名同线上一致；受控 `docker restart family-tree-redis`（1.022s）后，带 TTL 的探针键（`rate:limit:*` 剩 578/600s）与用户真实会话键（`spring:session:sessions:*` 剩 1792s）都原样存活。所以判断「重启是否踢掉在线用户」的正确动作是：先查重启时刻往前 **30m** 内有没有成功 `LOGIN`（`operation_log.operation_type LIKE '%LOGIN%'`，⚠️ 库时钟是 UTC，`@@system_time_zone=UTC`，要换算）。会话是 30m 滑动 TTL（`application-prod.yml`），窗口内无登录 = `dbsize` 掉的全是自然过期的限流探针键，**当时根本没有活会话可丢**，不是 AOF 失效。真正会丢的只有 `everysec` 之后那 ≤1s 的写。⚠️ **上述实测对象是 compose 容器 redis（AOF 在 `appendonlydir/`）；现网会话自 2026-12-06 22:03 起在宿主原生 redis（`dir /data/redis-native`，AOF 是单文件 `appendonly.aof` 而非目录，属 6.2 的旧布局），重启后是否保会话须按同一套「先数活会话再断言」的动作对原生实例重查，别把容器侧结论直接搬过来（见 §16）。**该「先数活会话再断言」口径的原始出处见 §11.2 第 5 步。
 - **活动表天然清空**：带 TTL 的临时键（限流、验证码）会自然过期，重启前后看到的数量差异多半来自这里，不必当成故障。
-- **备份与照片不受影响**：`/opt/family-tree/backup`（`0 3 * * * backup.sh`）与 hostPath `data/photos`、`logs` 都在宿主盘上。
+- **备份与照片不受影响**：`/opt/family-tree/backups`（cron `0 3 * * * backup.sh` 的落点，与存镜像 tar 的 `/opt/family-tree/backup` 是两个目录，见 §14 末「单/复数」条）与 hostPath `data/photos`、`logs` 都在宿主盘上。⚠️ 但**备份文件里装的是哪个库**要看实例上装的 `backup.sh` 版本：**2026-12-07 11:57 起现装那份已是原生口径**（默认 `FT_BACKUP_TARGET=native`，dump 的是 `127.0.0.1:3306` 的现网库）；在那之前每天 03:00 产出的是**冻结锚点的旧副本**而非现网库，取证与换装记录见 §2、§16.7 与 §17.0 批次 A。
 
 ### 12.5 演练状态（原「尚未做的验证」）
 
@@ -577,6 +598,8 @@ DB 读数迁移前后一致：32 表 / 19 家族 / 205 账号 / 246 节点 / 211
 ### 13.6 `ft-boot-recover.sh` 随之加固的两点
 
 数据落位让原脚本的两条假设失效，已修（sha256 `4a35c8d1744666a3…`，20:29 重传并 `systemctl restart ft-boot-recover.service` 空跑 `ExecMainStatus=0`，日志末行 `应用槽 8092 health=200`）：
+
+> ⚠️ 本行的 `4a35c8d1744666a3` 是**实例已装版**，2026-12-06 起仓库另有守原生 datadir 的 `9322c600e9b2118b`（新增 §16 数据面判据），**尚未换装**——换装属 §17 批次 D，两侧对照见 §16.7。
 
 1. **槽位自适应**：不再写死 `8091` / `family-tree-app-blue`，改为探测 8091 与 8092，卡住时只对 `spec.replicas>0` 的 deployment `rollout restart`（休眠槽是回滚锚，绝不拉起）。
 2. **数据盘守卫**：开机先 `ensure_datadisk_mounts`（`/data` 未挂即报警、四个 bind 缺失即补 `mount --bind`），再 `guard_mysql_datadir`——`/opt/family-tree/data/mysql/ibdata1` 不存在就**中止，拒绝启动数据面**，防止 mysqld 在空 datadir 上安静建出一套新库（README「已知限制」里那个最贵的事故）。
@@ -745,3 +768,283 @@ ss -ltn | grep -E "9090|3000"      # 只允许 127.0.0.1
 ### 15.5 对每次发版的影响
 
 常规发版**不需要**动监控栈，只有一条硬要求：**发版后确认 `up{job="family-tree",slot="<新在任槽>"}==1`**（新槽起来后 Prometheus 15s 内自动抓到，无需 reload）。若改动 Token 或 `application-*.yml` 的 `family-tree.monitoring.*`，按 §15.2 同步三处并 `--force-recreate`。资源上限 `PROM_MEM_LIMIT:-384m` / `GRAFANA_MEM_LIMIT:-256m`、`cpus 0.5`；实测启动后 Prometheus 占 22.7MiB、宿主 `available` 仍 ~1935MB，对 8GB 单机无可感影响。
+
+## 16. 宿主原生数据面迁移台账（2026-12-06）
+
+> 本节是「数据面从 compose 容器换成宿主原生 `mysqld`/`redis`」这件事的**唯一真源台账**。§0 适用范围行、§2 备份目标、§3 哨兵默认端口、§6/§7b 查库口径、§10 落位表、§11/§11.1/§11.2 secret 与切流、§12.3/§12.4 开机自愈与会话、[`../DEPLOY.md`](../DEPLOY.md) 第 8 项端口条，全部指向这里；任一处与本节读数冲突，以本节的实测值为准并回改它。
+
+### 16.1 做成了什么
+
+ECS `i-uf62f6628at8ehgwonbg` 的数据面自 **2026-12-06 22:03 CST** 起由 compose 容器（`family-tree-mysql` :3308 / `family-tree-redis` :6381）换成宿主 RPM 原生实例：
+
+| 对象 | 现网真源（2026-12-06 22:03 起） | 冻结回滚锚 |
+|---|---|---|
+| MySQL | `mysqld 8.0.46`，`127.0.0.1:3306`，`datadir=/data/mysql-native`，drop-in `/etc/my.cnf.d/zz-family-tree.cnf`（现网全文见 16.5；**仓库副本 [`mysql/family-tree-native.cnf`](mysql/family-tree-native.cnf) 已于 2026-12-06 入库**，但二者 `default-time-zone` 不同——副本取 §17 目标值 `+08:00`、现网仍 `+00:00`，属有意登记的待切换态而非漂移，见 16.8 末条） | `mysql:8.0` 镜像（实跑 **8.0.27**），宿主 `:3308`，数据目录 `/data/family-tree/data/mysql` |
+| Redis | `redis-server 6.2.24`，`127.0.0.1:6379`，`dir=/data/redis-native`，配置文件 `/etc/redis.conf` | `redis:8.8.0` 镜像（实跑 **8.8.0**），宿主 `:6381` |
+| 开机自起 | `mysqld.service` 与 `redis.service` 均 `active` + **`enabled`**（实测符号链接在 `multi-user.target.wants/`：`mysqld` mtime **Dec 6 21:38**（本次迁移所加）、`redis` mtime **Nov 22 00:39**（早于本次迁移，装包时就已 enable）） | `docker compose up` + `ft-boot-recover.sh` 四级兜底（见 §12.3） |
+| root 访问 | `/root/.my.cnf`（键 `user` / `password` / `socket`），故 `mysql -N -e "…"` 免参数直连；**该文件内容严禁打进日志或提交** | `docker exec family-tree-mysql` + 容器内 `$MYSQL_ROOT_PASSWORD` |
+| 应用账号 | `family_tree_app`@`%`：`GRANT USAGE ON *.*` + `GRANT ALL PRIVILEGES ON \`family\_tree\`.*`；`skip-name-resolve` 下不做反查 | 同名 |
+
+`/data` 独立数据盘（`/dev/vdb1` 49G，实测 used 16G / avail 32G / 33%）；原生 datadir 也在其上，与 §13 的 bind 目录同盘。
+
+### 16.2 时间线（每个时刻都有磁盘 mtime 佐证）
+
+| 时刻（CST） | 动作 | 佐证文件 / mtime | 该 dump 的 `-- Server version` |
+|---|---|---|---|
+| 13:50:16 | 迁移前基线备份（容器库） | `/opt/family-tree/backup/family_tree-pre-hostmig-20261206-135016.sql.gz` | `8.0.27` |
+| 21:38 → 21:57 | 钉 `mysqld` 配置（drop-in）+ `systemctl enable` + 重启；宿主 redis 首次落盘 | `multi-user.target.wants/mysqld.service` = Dec 6 21:38；`/data/redis-native/dump.rdb` = 21:57 | — |
+| 22:02:54 | **恢复演练**：把容器 dump 灌进原生实例，验「目标库真能吃下这份数据」 | `family_tree-rehearsal-20261206-220254.sql.gz`（+ `.sha256`） | `8.0.27` |
+| 22:03:10 | **切换前正式备份**（含明文 `.sql` 与 `.sha256` 三件套） | `family_tree-pre-cutover-20261206-220310.sql{,.gz,.sha256}` | `8.0.27` |
+| ~22:05 | 改 secret 两个 key（`DB_URL` → `127.0.0.1:3306`、`SPRING_DATA_REDIS_HOST/PORT` → `127.0.0.1:6379`）+ 在任槽 `scale 0` | — | — |
+| 22:05:58 | 应用落到原生实例；探针登录写入 `operation_log` id=**3629** | `mysql -N` 读数（见 16.4） | — |
+| ~22:07 | 稳定 200，**中断窗口 ≈104s**（`scale 0` → 首次稳定 200） | — | — |
+| 22:08:01 | **原生库验证备份** | `family_tree-native-verify-20261206_220801.sql.gz` | **`8.0.46`** ← 截至 2026-12-06，全实例 8 份近三日 dump 里**唯一**一份原生（2026-12-07 11:57 起 cron 口径换装，原生份成为日常产出，见 §16.7 末尾闭环记录） |
+
+### 16.3 判据：怎么确认应用连的是哪个库（**表数无效**）
+
+两侧表数**都是 35**（34 业务表 + `flyway_schema_history`），Flyway 顶版两侧都是 47、历史 47 行全 success——**所以「表数/Flyway 版本」根本判不出连的是哪个库**，这是本次切换最容易得出假结论的地方。有效判据按强度排序：
+
+1. **`SELECT @@datadir`** → `/data/mysql-native/` 即原生，容器侧是 `/var/lib/mysql/`。一条命令定论。
+2. **`information_schema.processlist` 里应用账号的来源与条数** → 原生侧 `family_tree_app` 有连接（实测 **10** 条，全来自 `127.0.0.1:*`），锚点侧 **0** 条。
+3. **mysqldump 文件头的 `-- Server version`** → `8.0.27` = 锚点，`8.0.46` = 现网。判「每天 03:00 那份备份里装的是哪个库」只能用它（或文件名前缀，见 16.6）。
+4. **计数器增量** → 打一次请求，看原生侧 `Questions` / `Com_select` 是否跟着涨。
+5. 反向证据：**`MAX(id)` 错位**。原生 `3629` vs 锚点 `3628`，多出的那行正是探针自己写的，说明写入确实落在原生侧。
+
+```bash
+# 一屏判定「现在活的是哪个库」
+mysql -N -e "SELECT @@datadir, @@port, (SELECT COUNT(*) FROM information_schema.processlist WHERE user='family_tree_app')"
+docker exec family-tree-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N -e "SELECT @@datadir, (SELECT COUNT(*) FROM information_schema.processlist WHERE user=\"family_tree_app\")"'
+```
+
+### 16.4 验证链（V.1~V.7，切换当轮 + 2026-12-06 复盘复测）
+
+| 项 | 断言 | 实测 |
+|---|---|---|
+| V.1 连接归属 | 原生侧有应用连接、锚点侧没有 | 原生 `family_tree_app`=**10**（`127.0.0.1:*`，`db=family_tree`）/ 锚点=**0**（复盘复测同值） |
+| V.2 写读真的落到原生 | 一轮 curl 前后计数器增量 | `Questions` 2042→2051、`Com_select` 230→235；累计 `Com_insert`=72、`Com_commit`=5 |
+| V.3 数据一致 | 两侧结构/关键读数等值 | 表数 35=35、Flyway 顶 47=47、历史 47 行/47 success、`family_node` 246、`account` 204、`family` 19、`operation_log` 1677 |
+| V.4 反向证据 | 探针行只在原生 | 原生 `max(id)`=3629 / 锚点=3628（复盘：末三行为 3629 `LOGIN_FAIL` 14:05:58 UTC、3628 `NODE_VIEW` 13:20:30、3627 `NODE_VIEW` 13:20:27） |
+| V.5 会话落到原生 redis | 假账号 `POST /api/auth/login` → 原生侧出现限流键 | 建出 `login:attempt:__ft_hostmig_probe__ = 1 ttl=599`，验后已删 |
+| V.6 对外无回归 | 匿名入口四项 200 | `/api/auth/config`、`/api/auth/status`、`/index.html`、`/` 全 200 |
+| V.7 无新错误 + 锚点仍在 | pod 日志、容器状态 | 切换后日志窗口 ERROR **0** 命中；`family-tree-mysql` / `family-tree-redis` 仍 `Up 8 days (healthy)` |
+
+**复盘读数（同日晚些）**：`operation_log` 原生 `cnt=1678 / max=3629`，与 V.4 之后完全一致 ⇒ **自 22:03 切换起零真实用户写入**（末条真实用户行是 21:20:30 CST 的 `NODE_VIEW`，id=3628，切换前）。原生 redis `dbsize=0`、`spring:session:sessions:*` 0 个、`requirepass` 空（与容器一致，见 §7b 口径）。
+
+### 16.5 引擎差异（含一处必须记住的**降级**）
+
+| 项 | 锚点（旧） | 原生（现） | 性质 |
+|---|---|---|---|
+| MySQL 版本 | 8.0.27 | 8.0.46 | 升级（同 8.0 线，无 SQL 语义风险） |
+| Redis 版本 | **8.8.0** | **6.2.24** | ⚠️ **跨两个大版本降级**——RDB/AOF 文件格式只向后兼容，**原生 6.2 无法加载容器 8.8 的持久化文件**，这正是 16.6「会话必然为空」的直接原因，不是「选择不清空」 |
+| AOF 布局 | `appendonlydir/`（7.0+ 多文件） | 单文件 `appendonly.aof`（实测 `/data/redis-native/appendonly.aof`，835B，mtime Dec 6 22:16） | §12.4 那条「重启后是否保会话」的实测对象因此必须重做，不能沿用容器结论 |
+| `max_connections` | 100 | **151**（RPM 默认） | 上调，单机无压力 |
+| `performance_schema` | OFF | **OFF**（drop-in 显式钉；宿主可用内存仅 ~1.5G，开着多占数百 M） | 刻意对齐容器，非疏漏 |
+| 时区 | UTC | **`default-time-zone='+00:00'`**（宿主 OS 是 CST） | 必须钉：不钉则 `NOW()` 跟随 `@@system_time_zone`（本机为 CST）而非容器口径。列普查实测（2026-12-06 夜间只读，明细见 §17.1）：全库 350 列中 `datetime` **58 个（32 张表）**、`timestamp` **4 个**、`date` **6 个**；`column_default LIKE '%CURRENT_TIMESTAMP%'` **58**、`extra LIKE '%CURRENT_TIMESTAMP%'`（即 `ON UPDATE`）**22**——§16.5 初版的「63 个列」是估数，已由该实测替换。**该值现列为 §17 待改项**（目标 `+08:00`，须与 JVM `TZ` 同窗口切） |
+| collation | `utf8mb4_unicode_ci` | `character-set-server=utf8mb4` + `collation-server=utf8mb4_unicode_ci` | 必须钉：MySQL 8 默认 `0900_ai_ci`，不钉会让新建表与存量表混排 → `ERROR 1267` |
+| 认证插件 | `caching_sha2_password` | 同（drop-in 覆盖回上游默认，RPM 自带文件强制 `native`） | 不钉则 Lettuce/Connector 侧行为改变 |
+| redis 内存策略 | `maxmemory 67108864` + `volatile-lru` | 同名同值（两侧复核一致） | §7b 关于「限流键可能被淘汰」的口径不变 |
+| `bind-address` | 容器 `127.0.0.1:3308/6381` 映射 | 原生 `127.0.0.1:3306` / `6379`（`mysqlx-bind-address` 同样钉环回） | 公网仍不可达，§2 防火墙与 [`../DEPLOY.md`](../DEPLOY.md) 第 8 项「仅开放 80/443」口径不变 |
+
+`/etc/my.cnf.d/zz-family-tree.cnf` 全文（2026-12-06 从实例只读取得，注释即原作者写的理由；sha256 `91b7fec1d5d03480…`，1040 字节，无 CRLF）：
+
+> **该文件已有仓库副本** [`mysql/family-tree-native.cnf`](mysql/family-tree-native.cnf)，但副本里 `default-time-zone` 写的是 §17 目标值 `+08:00`，**现网仍是下面这份 `+00:00`**——两者差异是有意登记的待切换态，不是漂移。apply 副本前必须先读 §17.4 的窗口顺序（57 列回填集与其不幂等性见 §17.3），否则会造出"历史行 UTC + 新行 CST"的混合语义。
+
+```ini
+# Family_Tree 宿主原生 MySQL（2026-12-06 自 docker compose 栈迁移）
+# 依据：与 family-tree-mysql 容器逐项 SHOW GLOBAL VARIABLES 比对，只改差异项
+[mysqld]
+datadir=/data/mysql-native
+# 仅环回：app 走 hostNetwork 经 127.0.0.1 连接，替代容器的 127.0.0.1:3308 映射
+bind-address=127.0.0.1
+mysqlx-bind-address=127.0.0.1
+# 对齐容器与库默认，避免新建表静默落到 0900_ai_ci 与存量表混排（ERROR 1267）
+character-set-server=utf8mb4
+collation-server=utf8mb4_unicode_ci
+# 容器 mysqld 为 UTC，宿主 OS 为 CST；63 个列依赖 CURRENT_TIMESTAMP/ON UPDATE，
+# 显式钉 UTC 以保持 NOW() 与应用写入值的语义不变
+default-time-zone='+00:00'
+# 容器账号插件是 caching_sha2_password，RPM 自带文件强制 native，此处覆盖回上游默认
+default_authentication_plugin=caching_sha2_password
+# 与容器一致：授权按 %/IP，不做反向 DNS
+skip-name-resolve
+# 容器为 OFF；宿主 ON 在本机仅 1.5G 可用内存下多占数百 M
+performance_schema=OFF
+```
+
+宿主 `/etc/redis.conf` 未内嵌（本次只读了判据所需的四项：`dir=/data/redis-native`、`appendonly=yes`、`appendfsync=everysec`、`maxmemory=67108864`，`requirepass` 为空）。要重建原生 redis 时按 `docker inspect family-tree-redis` 的命令行参数与上面四项比对，别照抄发行版默认。
+
+### 16.6 用户可见影响与回滚规则
+
+- **全员需重新登录**（已实际发生）：宿主 redis 是全新空实例，且因 16.5 的格式不兼容**无法**把容器里的会话搬过来。切换时刻 `dbsize=0`，会话数据没有迁移、只有自然重建。
+- **中断 ≈104s**：`scale 0` 到首次稳定 200 的窗口。这是本次唯一的对外不可用时段。
+- **回滚动作**：把 secret `ft-app-env` 的两个 key 改回 `DB_URL=…127.0.0.1:3308…` 与 `SPRING_DATA_REDIS_HOST/PORT=127.0.0.1:6381`，再 `k3s kubectl -n prod scale` 起在任槽（冷启动 ≤3.5min，`type: Recreate`）。锚点容器全程 `Up (healthy)`，数据停在 22:03。
+- **回滚代价随时间累积**：22:03 之后的任何写入**只存在于 `/data/mysql-native`**，锚点里没有。按 16.4 复盘读数，截至该次复测这类写入为**零**（唯一新增行 id=3629 是探针自身），所以**当下回滚仍是不丢数据的**；一旦有真实用户写入，回滚即等于丢那部分数据，须先做「原生 → 锚点」的反向 dump/restore。**每次真要回滚前必须重跑 16.3 判据第 5 条比对 `MAX(id)`，而不是引用本节的快照值。**
+- **切换前那份 dump 是回滚的唯一完整副本**：`family_tree-pre-cutover-20261206-220310.sql.gz`（sha256 同目录）+ 演练份 `…rehearsal-20261206-220254.sql.gz`。
+
+### 16.7 工具链漂移：脚本改了，实例上还是旧版
+
+仓库侧四个脚本已随迁移改默认目标（`native` 优先），并已于 **2026-12-07 随本批提交进入 `HEAD`**。**实例侧的换装进度是分开的**：`backup.sh` 已于 **2026-12-07 11:57:37 CST** 换装并三分支实测通过（用户在 §17 批次表前选定「先只跑批次 A」后执行，实测记录见下）；另两个**常驻**脚本（`ft-sentinel.sh` / `ft-boot-recover.sh`）实例上仍是 compose 时代版，`ft-preflight.sh` / `ft-release-check.sh` 无常驻落位（每次从仓库取到 `/tmp` 跑），故无"版本漂移"但**运行前提变了**（见下表末两行）。换装属生产写入，**每批各需点名授权**。sha256 前 16 位实测对照（2026-12-07 双侧复测）：
+
+| 文件 | 仓库工作树 | 仓库 `HEAD` | 实例安装位置 → 实测 | 结论 |
+|---|---|---|---|---|
+| `backup.sh` | `48f20308ff9ce59b` | 本批提交后 = 工作树（提交前 `d03c77bd8ca9e5f3`） | `/opt/family-tree/backup.sh` → **`48f20308ff9ce59b`** | ✅ **三方一致（2026-12-07 11:57:37 换装 + 本批提交）**。此前为 ⚠️ **三值互异**（实例那份连 `HEAD` 都不是，第 14 行硬编码 `docker exec family-tree-mysql`）；旧件留存 `/root/backup.sh.pre-native-20261207` → `2205a02bf3ef00cf`。**本批提交消除了"照 `HEAD` 重装即静默回退成容器版"这条隐患**——在提交之前，实例真源跑在未入库的脚本上 |
+| `ops/ft-sentinel.sh` | `98636a046a95dffb` | 本批提交后 = 工作树（提交前 `e4d86775701b6e9f`） | `/opt/family-tree/ft-sentinel.sh` → `e4d86775701b6e9f`（2026-12-07 复测未变） | ⚠️ **实例仍是 compose 时代版**（探针默认打 3308/6381 即锚点，属"通但证明不了应用可用"的假绿）；换装属 §17 批次 D |
+| `ops/ft-boot-recover.sh` | `9322c600e9b2118b` | 本批提交后 = 工作树（提交前 `4a35c8d1744666a3`） | `/usr/local/sbin/ft-boot-recover.sh` → `4a35c8d1744666a3`（2026-12-07 复测未变） | ⚠️ **实例版的"数据面是否就绪"判据仍指向锚点**：它 `ensure_up` 的是 compose `family-tree-mysql`/`-redis`，并以锚点 `healthy`/`PONG` 作为放行应用槽的条件，完全不碰原生 `mysqld`/`redis` 单元。现网原生单元已 `enabled`（§16.1）所以重启通常无事，但**真源起不来时这个脚本既不会拉起它、也不会判失败**——脚本报绿而应用连不上。仓库版把顺序倒过来（原生先、失败即中止，锚点降级为尽力恢复且只告警）。换装属 §17 批次 D，**须与 `ft-boot-recover.service` 同批**；§10 与 §13.6 的 `4a35c8d1744666a3` 记的是现装版，三处同步 |
+| `ops/ft-sidecar-accept.sh` | `0ca26693c46ff86d` | 同 | `/opt/family-tree/ft-sidecar-accept.sh` → `0ca26693c46ff86d` | 三方一致，未受本次改动影响 |
+| `ops/ft-firewall-guard.sh` | `09f07d7149a11e3d` | 同 | `/usr/local/sbin/ft-firewall-guard.sh` → `09f07d7149a11e3d` | 三方一致 |
+| `ops/ft-preflight.sh` | `f433cdaccaa3e44b` | 本批提交后 = 工作树（提交前该文件在 `HEAD` 里是容器口径版） | 仅 `/tmp/` 一次性上传，无常驻 | 无版本漂移，但**运行前提变了**：库读数默认走宿主 `mysql -N`（靠 `/root/.my.cnf`，命令行不出口令），**必须以 root 跑**且只在原生实例在跑时有输出；要复核锚点用 `FT_DB_TARGET=container`。新增的第 1 节会打印 `native_server=` / 3306 / 6379 监听与两个 systemd 单元状态 |
+| `ops/ft-release-check.sh` | `0aa753325da63b2f` | 同上 | 同上 | 同上：`Q()` 由 `docker exec` 改为宿主直连，并**删掉了从容器 env 抽 `MYSQL_ROOT_PASSWORD` 再 export 那两行**（原写法把口令放进进程 env）；首行改打印 `server=/datadir=/port=` 以自证读的是 `/data/mysql-native` 而非锚点 |
+
+**换装前的实际后果（2026-12-06 取证）**（cron `0 3 * * * /opt/family-tree/backup.sh >> /var/log/family-tree-backup.log 2>&1`，实测在 `/var/spool/cron/root` 第 3 行）：每天 03:00 产出的是**冻结锚点的旧副本**。`/opt/family-tree/backups/` 在 `-mtime -3` 窗内的四份（cron 的 `20261204_030001` / `20261205_030002` / `20261206_030002`，加一份 20:46:50 的手工份）**头部全是 `Server version 8.0.27`**，且文件名是裸 `family_tree_` 前缀而非仓库版新命名的 `family_tree_native_` / `family_tree_container_`（更早的 `20261203_030002` 也在同目录，只是没进那次 `-mtime -3` 扫描）。⇒ **现网库当时没有任何自动化备份**，只有手工 dump；在换装完成之前，任何发版第 2 步都必须手工确认 dump 头部是 `8.0.46`。
+
+**批次 A 闭环记录（2026-12-07 11:57 CST，全程实测非推断）**：
+
+1. **换装前提先核**：宿主 `mysqldump` = `Ver 8.0.46 for Linux on x86_64`，与 `SELECT VERSION()`=`8.0.46` **同版本**（客户端版本低于服务端是本类切换最常见的静默截断源）；`/root/.my.cnf` 实测 `-rw------- root root`、键为 `user` / `password` / `socket`（内容严禁外传，故脚本不在命令行写口令）；`@@datadir`=`/data/mysql-native/`、`family_tree` 表数 **35**。
+2. **先只读产出原生份**：`/opt/family-tree/backups/family_tree_native_20261207_115713.sql.gz`，sha256 `eebbc969726e8141158c4d241b4534530f46b4d7ac894b2885dc05b556d45149`，头部 `-- Server version	8.0.46`、`CREATE TABLE` **35**、含现网最新行 `operation_log` id=**3633**。**同窗反证**：cron 当天 03:00 的容器份 `family_tree_20261207_030001.sql.gz` 头部仍是 `8.0.27` 且**不含 3633**——两份大小只差 274 字节、文件名都在 `backups/` 里排着，光看目录根本判不出，这是"真空"的直接证据而不是推断。
+3. **换装**：`install -m 755 /tmp/ft-backup-native.sh /opt/family-tree/backup.sh`，上传件与安装后 sha256 均 `48f20308ff9ce59b`（与工作树逐字节相等），`bash -n` 通过；旧件先 `cp -a` 留存 `/root/backup.sh.pre-native-20261207`（`2205a02bf3ef00cf`）。
+4. **三分支各跑一次**：默认 → `family_tree_native_20261207_115737.sql.gz size=80K tables=35`；`FT_BACKUP_TARGET=container` → 头部 `8.0.27`、不含 3633（证明锚点分支仍可用，验证份已删）；`FT_BACKUP_TARGET=bogus` → 当场 `失败：… 既不是 native 也不是 container`、`rc=1`。
+5. **cron 未改动**：`/var/spool/cron/root` 第 3 行仍是 `0 3 * * * /opt/family-tree/backup.sh >> /var/log/family-tree-backup.log 2>&1`（同一路径，换的是脚本内容），故 **2026-12-08 03:00 起自动份即为现网库**。交互式通过不等于 cron 通过——脚本依赖 `/root/.my.cnf`（靠 `HOME`）且 `command -v mysqldump`（靠 `PATH`），故另按 cron 等价环境复跑一次：`env -i HOME=/root PATH=/usr/bin:/bin SHELL=/bin/sh /opt/family-tree/backup.sh` → 12:01:16 输出 `备份成功 … size=80K tables=35`、`rc=0`，且该份 `gzip -t` 通过、头部 `8.0.46`、含 3633（验证份已删，保留 115737 那份作换装后首份）。
+6. **换装后仍存的两点，别当成已全绿**：① 脚本第 59 行（工作树版行号，旧容器版是第 22 行）的 `find "${BACKUP_DIR}" -name "family_tree_*.sql.gz" -mtime +"${RETENTION_DAYS}" -delete` 会把 nightly 份删掉，**长期回滚副本必须另拷进 `/opt/family-tree/backup`（单数、无保留策略）**，发版 SOP 第 2 步仍是手工 dump；② 备份与数据库同盘（`/dev/vdb1`）的单点风险按用户 2026-11-28 的决定保持现状（见 §11.4 与 §14 末），本轮未改。③ 实例份与工作树等值（`48f20308ff9ce59b`）；**本批提交后 `HEAD` 亦等于该值**——提交前 `HEAD` 是容器版 `d03c77bd8ca9e5f3`，那段时间"照 `HEAD` 重装"会静默回退，隐患已随本批关闭。
+
+### 16.8 残余（已知未做，勿当成已完成）
+
+- **jar 内默认值仍指锚点端口**：[`docker-compose.yml`](docker-compose.yml) 的 3308/6381、[`application-mysql.yml`](../../family-tree-web/src/main/resources/application-mysql.yml) 的 `localhost:3308`、[`application.yml`](../../family-tree-web/src/main/resources/application.yml) 的 `REDIS_PORT: 6381`。现网靠 secret 显式覆盖，**不依赖这些默认**；但用 compose 起栈或漏配 env 时会连回锚点，属陷阱而非待修项（改默认值会让 compose 锚点失去「一键回滚」意义）。
+- **`/etc/my.cnf.d/zz-family-tree.cnf` 的仓库副本已于 2026-12-06 补齐**：[`mysql/family-tree-native.cnf`](mysql/family-tree-native.cnf)（内容差异只有一处：`default-time-zone` 取 §17 目标值 `+08:00`，其余逐项与现网等值，见 16.5 上方注）。此前该条写的是「仓库里没有副本」（实测 `find . -name "*family-tree*.cnf"` 仅命中 `ft-boot-recover.sh` 里那句日志文案）。16.5 表里时区 / collation / 认证插件 / `performance_schema` 四项**全靠这个文件钉**，宿主重装或换机后若照 RPM 默认起 `mysqld`，会静默得到 CST 时钟 + `0900_ai_ci` 新表 + `native` 认证插件——**没有报错，只是数据慢慢错位**。副本入库只是消除「现网真源无对照」，**不代表已 apply**：真源仍是实例上那份，重传前必须先 `diff`，别拿副本盖住现网已漂移的值。
+- **compose 数据栈继续跑着**（`Up 8 days (healthy)`，2026-12-07 10:25 CST 只读复核读数一致）：这是设计如此，它是冻结回滚锚，不是遗留进程。回收它属破坏性动作，需点名授权；回收的前置之一「16.7 的备份真空」**已于 2026-12-07 11:57 随批次 A 解除**（cron 现在 dump 的是原生库），其余前置（监控栈在 docker 上、发版链依赖 docker、脚本与 systemd 单元仍调 docker）**仍未满足**。**用户已于 2026-12-06 提出「切换之后直接删除 docker」**——四项拦路的实测与批次编排见 §17.7 与 §17.0（批次表），**B/C/D/E 当前仍未执行**，本节措辞在 §17 完成前仍是现状真源。
+- **§10 落位表里的 hash 记录是 2026-11-28/11-30 取证**，与 16.7 的 2026-12-06 复测并存不冲突（本次复测恰好证实 `ft-boot-recover.sh` 与 `ft-sidecar-accept.sh` 两条记录准确）；后续任一处换装时**两处都要改**。
+- **宿主 redis 会话保活尚未按原生实例重验**：§12.4 的「先数活会话再断言」动作需要一个真实登录窗口才能跑，目前原生侧 `dbsize=0` 属无活会话窗口，既非证据也非反证。
+
+---
+
+## 17. 时区统一（东八区）与 docker 退役批次（2026-12-06 立案）
+
+> 用户 2026-12-06 提出两件事：**① JVM 与 MySQL 的默认时区设为东八区；② 数据面切换完成后直接删除 docker**。
+> **本节的执行状态（2026-12-07 提交后更新）：只读取证 17.1~17.5 已完成；批次 0（仓库侧）改动已 commit 进入 `HEAD`（仍**未 apply 到现网**：manifest 未重跑、镜像未重建）；批次 A 已执行（现网文件系统写入 + 只读 dump，取证见 §16.7 末尾闭环记录）。B / C / D / E 与时区批次仍未动。** 引用本节任何一条为"已生效"之前，先看 17.0 的状态列。
+
+### 17.0 状态一览
+
+| 批次 | 动作 | 现网 delta | 状态（2026-12-07 本批提交后） |
+|---|---|---|---|
+| 0 | 仓库侧：drop-in 副本入库、`TZ` 注入 Dockerfile + 两个 manifest、16.5/16.8 订正、本节立案 | **零**（不发版就不进运行时；manifest 未 apply） | ✅ **已 commit（2026-12-07 本批）**，含 `deploy/ecs/mysql/family-tree-native.cnf` 首次入库；`TZ` 仍未进现网（见 §17.5 实测） |
+| A | 换装 `/opt/family-tree/backup.sh` 为原生实例口径，并产出可验证的 8.0.46 dump | 写实例文件系统 + 一次只读 dump | ✅ **已于 2026-12-07 11:57:37 CST 完成**（16.7 备份真空随之解除；六步取证见 §16.7 批次 A 闭环记录） |
+| B | Prometheus/Grafana 从 docker 迁到宿主原生 systemd | 新增 2 个 unit + 下载二进制 | ⏸ 待授权 |
+| C | 发版链路 `docker build/save` → `nerdctl`+`buildkitd`（k3s containerd） | 新增 2 个二进制 + 迁移 `app-base` 镜像 | ⏸ 待授权，须先演练一次完整发版 |
+| D | 剩余脚本换装：常驻两个（`/opt/family-tree/ft-sentinel.sh`、`/usr/local/sbin/ft-boot-recover.sh`）+ 无常驻三个（`ecs-setup.sh`、`ft-preflight.sh`、`ft-release-check.sh` 随取随用）+ 两个 unit 的 `After=/Wants=docker.service` 清理 | 替换 `/usr/local/sbin` 与 `/opt/family-tree` 下的脚本；`ft-boot-recover` 换装须 `systemctl restart` 空跑复测 | ⏸ 待授权（§10 落位表与 §16.7 hash 同步改）。**`backup.sh` 不在此批**——已随批次 A 于 2026-12-07 11:57 换装，其实例版仍留 2 处 docker 引用（`FT_BACKUP_TARGET=container` 的锚点分支，属有意保留） |
+| E | 卸载 dockerd + 删 compose 锚点栈 + 回收 `/var/lib/docker`（7.7G） | **不可逆**（回滚锚随之消失） | ⏸ 待授权，且必须在 A/B/C/D 全绿之后 |
+| 时区 | drop-in 改 `+08:00` + 重启 mysqld + 57 列回填 + JVM `TZ` 上线 | **写生产数据**（一次约 1.5~4min 停写窗口） | ⏸ 待授权，须先定夺 17.6 那个不默认替你选的点 |
+
+### 17.1 取证：现在每一个时间都比墙上时钟早 8 小时
+
+三个时钟各说各话，实测于 2026-12-06 22:41:25 CST：
+
+| 侧 | 读数 / 配置 | 结论 |
+|---|---|---|
+| 宿主 OS | `date` = `2026-12-06 22:41:25 CST` | 基准 |
+| mysqld | `@@global.time_zone`=`+00:00`、`@@session.time_zone`=`+00:00`、`@@system_time_zone`=`CST`、`NOW()` = `UTC_TIMESTAMP()` = **`2026-12-06 14:41:25`** | 服务端按 drop-in 钉在 UTC |
+| JVM | 镜像 `gcr.io/distroless/java21-debian12` 无 `TZ`；两个 manifest 只有 `SERVER_PORT` + `envFrom: ft-app-env`（仓库与 `k3s kubectl get deploy -o yaml` 双向核对，无 `-Duser.timezone`、无 `/etc/localtime` hostPath） | `ZoneId.systemDefault()` = **UTC** |
+
+**写库路径全是无时区的本地字面值**（这决定了不能只改一侧）：`LocalDateTime.now()` **116 处**；`Instant.now()` / `ZonedDateTime.now()` / `ZoneId` **0 处**；`java.util.Date` / `java.sql.Timestamp` / `new Date(` **0 处**；**没有** MyBatis-Plus `MetaObjectHandler` / `FieldFill`。所以时间落库只有两条路：① 代码显式赋值（`set(CreateTime|UpdateTime)(LocalDateTime.now())` 68 处，`setCreateTime/UpdateTime/Gmt*` 调用共 231 处）→ 取 JVM 时钟；② DDL `DEFAULT CURRENT_TIMESTAMP` / `ON UPDATE CURRENT_TIMESTAMP` → 取 MySQL 会话时区。**两条现在都是 UTC，必须同窗口一起翻，否则同一列会混两种口径。**
+
+用户可见缺陷证据：`operation_log` 第 3629 行由 22:05:58 CST 的探针写入，库里存的是 `2026-12-06 14:05:58`。前端 [application.yml:12-13](../../family-tree-web/src/main/resources/application.yml) 配了 `date-format: yyyy-MM-dd HH:mm:ss` + `time-zone: Asia/Shanghai`，但 Jackson 的 `time-zone` 只作用于 `Date`/`Instant`，`LocalDateTime` 按字面值原样序列化 → **页面显示即库内 UTC 字面值，早 8 小时**。第三处不一致：`DB_URL` 已声明 `serverTimezone=Asia/Shanghai` 而服务端跑 `+00:00`。
+
+**2026-12-07 11:57 CST 复测（证明这不是历史遗留而是仍在累积的缺陷）**：原生库 `MAX(id)` 已从切换当日的 3629 推进到 **3633**（即切换后新增 4 行真实用户写入），最新三行的 `create_time` 字面值是 `2026-12-07 02:09:29` / `02:08:58` / `02:08:43`。这三行**不是**凌晨写的——承载写入的那个 java 进程实测环境里 `TZ=[]`、其容器 rootfs 无 `/etc/localtime`（见 17.5 的 `/proc/<pid>/root` 复测），故 `LocalDateTime.now()` 取的就是 UTC 时刻：**字面值比业务时区整差 8 小时**（真实 CST 时刻分别约为 10:09:29 / 10:08:58 / 10:08:43，均落在探针复测前约 1h48m）。判据不要用"字面值 vs 我查表的时刻"相减，那两者本就不同刻；要用**同一行**的 `NOW()`（会话时区 `+00:00`）与宿主 `date` 对照，或直接读该进程的 `TZ`/`/etc/localtime`。这 4 行本身也在 17.3 的 57 列回填射程内（`operation_log.create_time` 属 `datetime`），拖得越久需要平移的行越多——**回填集随时间增长**，17.6 的决策不宜长期挂起。
+
+Redis 与本批次无关：Redis 无时区概念，TTL 全是相对值。16.6 那次「全员重新登录」是 Redis 8.8.0 → 6.2.24 跨两个大版本降级 + AOF 布局差异所致，不是时区。
+
+### 17.2 订正一条上一轮的结论（重要，别照旧结论办事）
+
+本轮复测**推翻**了先前"这台 mysqld 拒绝运行期改时区、报 ERROR 1270"的记录：
+
+| 动作（2026-12-06 22:41 实测，逐字） | 结果 |
+|---|---|
+| `SET time_zone='+08:00'`（单连接内） | **成功**：同连接内 `@@session.time_zone`=`+08:00`、`NOW()`=`2026-12-06 22:41:43`、`UTC_TIMESTAMP()`=`2026-12-06 14:41:43` |
+| `SET time_zone='Asia/Shanghai'` | **`ERROR 1298 (HY000): Unknown or incorrect time zone: 'Asia/Shanghai'`**（不是 1270） |
+| `CONVERT_TZ('2026-01-01 00:00:00','+00:00','+08:00')` | `2026-01-01 08:00:00`（**可用**） |
+| `CONVERT_TZ(...,'UTC','Asia/Shanghai')` | **`NULL`（静默，不报错）** |
+| `mysql.time_zone_name` / `mysql.time_zone` 行数 | **0 / 0** ⇒ tz 表从未导入 |
+| 连接结束后新会话 | 回到 `+00:00`（session 级改动不留痕） |
+| 3306 是否真是宿主原生 | `VERSION()`=8.0.46、`@@datadir`=`/data/mysql-native/`、`@@hostname`=`iZuf62f6628at8ehgwonbgZ`、`ss` 显示 `127.0.0.1:3306` 由 `mysqld` pid 2901229 持有 |
+
+**这条订正改变的是风险形态，不改变做法**：固定偏移在运行期可用，但 `SET GLOBAL` 不持久（重启即回到 drop-in 的 `+00:00`），所以仍然只能**改 drop-in + `systemctl restart mysqld`**。真正要记住的新事实是最后两行——**具名区时区在这台库上会静默变 NULL**，回填语句若写成 `CONVERT_TZ(col,'UTC','Asia/Shanghai')`，不会报错，只会把 57 个列全刷成 `NULL`，属于"全绿但数据没了"的最坏形态。
+
+### 17.3 列普查与回填集（57 列，32 张表）
+
+`information_schema` 实测（库内共 **350** 列）：`datetime` **58**、`date` **6**、`timestamp` **4**；`column_default LIKE '%CURRENT_TIMESTAMP%'` **58**、`extra LIKE '%CURRENT_TIMESTAMP%'` **22**。58 个 `datetime` 分解为：**54 个** `create_time`/`update_time` + **3 个** `now()` 派生的业务列（`family_member.joined_time`、`family_node_link_proposal.expire_at`、`.reviewed_at`）+ **1 个用户录入列**（`family_event.event_time`，见 [FamilyEventApplicationService.java:71](../../family-tree-application/src/main/java/com/mouhin/family/tree/application/service/FamilyEventApplicationService.java) 的 `event.setEventTime(parseEventTime(dto.getEventTime()))`）。
+
+| 处置 | 对象 | 理由 |
+|---|---|---|
+| **回填 `+ INTERVAL 8 HOUR`** | 上述 **57 列**（58 减 `event_time`） | 这些值是"写入那一刻的 JVM 时钟"，当时 JVM=UTC，所以字面值比业务时区早 8h |
+| **严禁回填** | `family_event.event_time` | 族人在表单里填的"事件发生日期时间"是**意图值**不是时刻快照，平移会让用户亲眼看到自己录的历史被改 |
+| **严禁回填** | 4 个 `timestamp`：`family_offering.{create_time,update_time}`、`family_message_like.create_time`、`flyway_schema_history.installed_on` | `TIMESTAMP` 按会话时区换算存储，global 翻到 `+08:00` 后**显示值自动 +8h**；再手写 UPDATE 就是**双重平移**（偏 16h） |
+| **不受影响** | 6 个 `date`：`family_anniversary.anniversary_date`、`family_node.{birth_date,death_date}`、`family_relation.{divorce_date,marriage_date}`、`family_timeline.event_date` | 无时间分量，`DATE` 不参与时区换算。族谱里 1949 年前的出生年也不会踩到"具名区历史 LMT 偏移"，正因为它们落在 `date` |
+
+现网行数极小（实测 `SELECT COUNT(*)`）：`operation_log` **1678**、`family_node` 246、`account` 204、`family_member` 211、`family_timeline` 78、`family_offering` 63、`family_node_link` 30、`family_message` 16，`family_photo` / `family_anniversary` / `family_snapshot` 为 **0** ⇒ 回填是**亚秒级**，不是长事务。
+
+**回填语句不手写、由查询生成**（避免人抄 57 个列名抄错，且 `NULL + INTERVAL` 仍是 `NULL`，天然不污染空值）：
+
+```sql
+SELECT CONCAT('UPDATE ', TABLE_NAME, ' SET ',
+       GROUP_CONCAT(CONCAT(COLUMN_NAME, ' = ', COLUMN_NAME, ' + INTERVAL 8 HOUR')
+                    SEPARATOR ', '), ';') AS stmt
+FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = 'family_tree' AND DATA_TYPE = 'datetime'
+  AND NOT (TABLE_NAME = 'family_event' AND COLUMN_NAME = 'event_time')
+GROUP BY TABLE_NAME ORDER BY TABLE_NAME;
+```
+
+期望输出 **32 行语句、覆盖 57 个列**；生成后先 `SELECT` 抽样对照（同一批主键的改前值），再执行。**该语句不幂等**——跑两遍就是 +16h，所以执行前必须先有一份当日 dump，执行后立刻用 17.4 的判据复验。
+
+### 17.4 切换窗口顺序（一个窗口内做完，任一项不过即停止不硬切）
+
+| 步 | 动作 | 判据（写进当轮记录） |
+|---|---|---|
+| 1 | 手工 dump 原生库到 **`/opt/family-tree/backup/`（单数）**，确认头部 `Server version 8.0.46` | sha256 落纸；这是本次唯一回滚副本。**落点必须是单数目录**：`backup/` 不受 `backup.sh` 管辖，历次命名份与 `.sha256` 全在此处（实测含 `family_tree-pre-cutover-20261206-220310.sql{,.gz,.sha256}` / `family_tree-native-verify-20261206_220801.sql.gz` / `family_tree-pre-hostmig-…`）；而 `backups/`（复数）是 cron 落点、末段带 `find … -name 'family_tree_*.sql.gz' -mtime +7 -delete`，**下划线命名**的份满 8 天即被静默删（实测该目录里 `family_tree_native_20261207_11*` 两份就是这种命名，`family_tree_20261130_030001` 因恰好 7.0 天当轮未被删，次日即删） |
+| 2 | `k3s kubectl -n prod scale deploy/family-tree-app-<在任槽> --replicas=0` 停写 | 原生库 `family_tree_app` 连接数=0（16.3 判据第 5 条），且**不许**在这一步打生产接口 |
+| 3 | 改 `/etc/my.cnf.d/zz-family-tree.cnf` 的 `default-time-zone='+08:00'` → `systemctl restart mysqld` | `SELECT @@global.time_zone, NOW(), UTC_TIMESTAMP()` → `+08:00` / 与宿主 `date` 同分同秒 / 仍 UTC |
+| 4 | 跑 17.3 生成的 32 条 `UPDATE` | 影响行数合计与 17.3 行数表一致；抽样 3 张表的 `MAX(create_time)` 落在"停写前 8h+现在"的合理区间 |
+| 5 | `k3s kubectl apply -f` 带 `TZ=Asia/Shanghai` 的 manifest，起在任槽，等探针 200 | 容器内 `ZoneId`：以应用日志/`/actuator/info` 或新建一行 `operation_log` 的字面值==宿主 CST 为准，**用例全绿不等于时区生效**，必须看落库字面值 |
+| 6 | 页面复验 + 哨兵 + `up{slot="新在任槽"}==1`（§15.5） | 新的写库行、`NOW()`、宿主时钟三者同秒 |
+
+预计停写窗口 **1.5~4min**（16.6 的 104s 是同形态冷启动的先例；本次多一步 mysqld 重启与 32 条 UPDATE）。
+**代价必须写明**：翻完之后，任何"回滚到 v102/v103 旧镜像"或"restore 一份切换前的 dump"都会重新引入混合语义（旧 JVM=UTC 写 UTC 字面值进一个 `NOW()` 已是 +08 的库）。所以本批次实际是**单向门**，缓解手段是把 `TZ` 烧进 Dockerfile，让后续镜像自带。
+
+### 17.5 JVM 侧为什么用 `TZ` 而不是 `-Duser.timezone`
+
+**先订正本节原句**：此前写的是"JDK 用的是自带 `lib/tzdb.dat`，**不依赖 distroless 里不存在的 `/usr/share/zoneinfo`**——实测该镜像内无任何 zoneinfo 文件也能生效"。**后半句是未经核实的断言，2026-12-07 实测推翻**：经 `/proc/<java pid>/root` 直读 v103 运行容器的 rootfs，`/usr/share/zoneinfo` **存在**且含 **71** 个条目、`Asia/Shanghai` 是一份 561 字节的真文件（mtime 2025-08-25），`/usr/lib/jvm/temurin21_jre_amd64/lib/tzdb.dat`（102,492 字节）也在——**两套 tz 数据都在**。对照组：宿主 `/etc/localtime` 是指向 `/usr/share/zoneinfo/Asia/Shanghai` 的符号链接、宿主 `/usr/lib/jvm` 是 `java-11-openjdk-…` 与 `jdk-21.0.12+8`，而容器内是 `temurin21_jre_amd64` 且 **`/etc/localtime` 不存在**，故读到的确是容器 rootfs 而非宿主。**这不改变做法，只改变依据**：JVM 落 UTC 的真因是 `TZ` 未设**且** `/etc/localtime` 缺失（两个来源都读不到才回落 UTC），实测该进程环境里 `TZ=[]`、`LANG=C.UTF-8`。
+
+**本地同 major JDK 21（`openjdk 21.0.11`，单文件源码启动）实测 `TZ` 真被读取**，四次读数：
+
+| 注入 | `ZoneId.systemDefault()` | `LocalDateTime.now()` | 结论 |
+|---|---|---|---|
+| `TZ=Asia/Shanghai` | `Asia/Shanghai` | `2026-12-07T12:06:19` = 宿主墙钟 | 生效 |
+| `TZ=America/New_York` | `America/New_York` | `2026-12-06T23:06:20` | 跟着变 ⇒ 不是巧合 |
+| `TZ=Etc/UTC` | `Etc/UTC` | `2026-12-07T04:06:20` | **复现现网"早 8 小时"的形态** |
+| `-Duser.timezone=Asia/Shanghai` | `Asia/Shanghai` | `2026-12-07T12:06:21` | **同样有效** |
+
+末行是必须写明的一条：**"为什么用 `TZ` 而不是 `-Duser.timezone`"的真实理由不是"另一条不通"**，而是代价不同——实测现网 java 进程 cmdline 为 `java -XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -jar app.jar`，与 [`Dockerfile`:55](../../Dockerfile) 的 **exec 形式** `ENTRYPOINT` 逐字一致，而该形式不经 shell、**永远不会展开 `$JAVA_OPTS`**；尽管 `Dockerfile`:49 有 `ENV JAVA_OPTS=…`、`ft-app-env` secret 里也确有 `JAVA_OPTS` 这个键（实测键名清单含它），**它在运行时是一个死变量**（cmdline 里那两个 flag 来自 ENTRYPOINT 字面量，不是来自该键）。⇒ 想走 `-Duser.timezone` 必须改 `ENTRYPOINT` = **重建镜像**才能生效，而 `TZ` 走 manifest env **当场生效**。误以为可以靠改 secret 里的 `JAVA_OPTS` 调 JVM 参数，属"全绿但没生效"的静默失败，故在此留档。
+
+两处注入都已落在仓库批次 0：[`Dockerfile`](../../Dockerfile) 的 `ENV TZ=Asia/Shanghai`（**只对重建后的新镜像生效，v103 镜像里没有**——实测该进程 `TZ=[]` 即反证）+ [`deployment-blue.yaml`](k8s/deployment-blue.yaml) / [`deployment-green.yaml`](k8s/deployment-green.yaml) 的 `TZ` env（两份清单已用 YAML 解析复验：容器 `env` 键名依次为 `SERVER_PORT` / `TZ`，`envFrom` 仍是 `ft-app-env`，`strategy=Recreate`；蓝槽 image `v102-local`/replicas 0、绿槽 `v103-local`/replicas 1。**现网两个 deploy 的 `env` 实测只有 `SERVER_PORT`，即 `TZ` 尚未 apply**，且 `ft-app-env` 的键名清单里**没有 `TZ`**，故不存在同名覆盖冲突）。JVM 用 `Asia/Shanghai` 与 MySQL 用 `+08:00` 的不对称是**有意的**：中国大陆自 1991 年后无 DST，本库不存在 1986–1991 年的时间戳，两者等价；而库侧的具名区时区因 tz 表为空会**静默变 NULL**（见 17.2），没有第二条路可走。
+
+### 17.6 一个不默认替你定的点
+
+**57 个历史列到底回不回填。** 两个选项的真实差别：
+
+- **回填（推荐）**：历史行与切换后的新行同口径，页面上"祖先 2025-03-05 14:00 录入"就是当时真实的 CST 时刻。代价：一次不幂等的生产数据 UPDATE（需先 dump），且切换前那份 dump 与旧镜像从此带混合语义（见 17.4 末段）。
+- **只往前（不回填）**：零数据改写、随时可回滚。代价：**1678 条操作日志 + 246 个节点 + 211 个成员等全部历史时间戳在页面上永久比真值早 8 小时**，且"标记为我""提案过期"这类按时间比较的功能会带着 8h 偏差继续跑。
+
+按"用户可见数据一致性优先"我默认按**回填**编排，但这属生产数据迁移，**要你在 17.0 批次表上点名才动**。
+
+### 17.7 删除 docker：四项当场拦路（都实测过）
+
+「mysql 和 redis 切换之后直接删除 docker」的前提是这四件事先有着落，否则删的是生产能力而不是残余：
+
+| # | 拦路 | 实测证据 | 后果 |
+|---|---|---|---|
+| 1 | ~~**备份真空**~~ **已解除（2026-12-07 11:57，批次 A）** | 换装前：cron `0 3 * * * /opt/family-tree/backup.sh`（`/var/spool/cron/root` 第 3 行）指向的实例版第 14 行硬编码 `docker exec family-tree-mysql`；`-mtime -3` 窗内 4 份 dump 头部全是 `Server version 8.0.27`。换装后：实例版 sha256 `48f20308ff9ce59b` = 工作树版，默认走 `/root/.my.cnf` + unix socket 直连原生 3306，产出份头部 `8.0.46` 且含现网最新 `operation_log` id=3633（六步取证见 §16.7 末尾） | ~~删 docker 当天，"唯一在跑的自动备份"变成一条必然失败的命令~~ 删 dockerd 后 cron 不再受影响；**但 8.0.27 那批历史份仍是锚点副本，不可当作现网回滚件** |
+| 2 | **监控栈本身就跑在 docker 上** | `family-tree-prometheus`（`prom/prometheus:v2.53.0`，host network，`--web.listen-address=127.0.0.1:9090`，`restart=unless-stopped`）与 `family-tree-grafana`（`grafana/grafana:11.1.0`，`GF_SERVER_HTTP_ADDR=127.0.0.1`，`:3000`）由 `/opt/family-tree/docker-compose.monitoring.yml` 管；`rpm -q grafana prometheus` = not installed、无 `prometheus.service`、无 `ft-monitoring-boot.service` | dockerd 一停，Prometheus/Grafana 一起没，§15.5 的发版后 `up{slot}==1` 断言同时失效。批次 B 迁原生时**沿用 §15 落点表同一对 tag**（复核结果：§15 第 731 行记录的 `v2.53.0` / `11.1.0` 与实例实测**完全一致**，无漂移；本批次早期口头提到的 `v2.55.1` / `11.4.0` 是我误记，非文档失真） |
+| 3 | **发版链在 docker 里** | §4b/§4c 的 `docker build -t family-tree:vNNN-local .` 以 `FROM family-tree:app-base` 起，`app-base`（192MB）**只在 docker 镜像库**；k3s containerd 有 20 条 `docker.io/library/family-tree:*`（v85…v103）但**没有 app-base**，故 `docker save \| k3s ctr -n k8s.io images import -` 这一步不能省 | 直接删 = 下一次发版做不了。迁 `nerdctl`+`buildkitd` 时版本必须配 k3s 的 containerd **1.7.27**（用 nerdctl-full **1.7.x**，不是 2.x），并先把 `app-base` 导入 `k8s.io` 命名空间。`https://github.com` 实测 200 可达，二进制可现场下 |
+| 4 | **脚本与 systemd 单元仍调 docker** | 工作树计数：`ecs-setup.sh` 35、`ops/ft-boot-recover.sh` 17、`ops/ft-firewall-guard.sh` 7（实例版 57）、`ops/ft-preflight.sh` 7、`ops/ft-release-check.sh` 6、`ops/ft-sentinel.sh` 4、`backup.sh` 2；常驻单元 `ft-boot-recover.service`、`ft-firewall-guard.service` | 删完这些脚本会在开机自愈链里静默失败——最坏情形是重启后 ZONE_CONFLICT 复发而 `ft-boot-recover` 已看不见数据面 |
+
+**唯一的好消息（也已实测）**：`k3s.service` 对 docker **0 引用**（`After=` 只有 `network-online.target`），pod 走自己的 `/run/k3s/containerd/containerd.sock`（containerd `v1.7.27-k3s1`），nginx 反代的是 `hostNetwork` 的 `127.0.0.1:809x`。⇒ **删 dockerd 不动在跑的应用，也不动蓝绿回滚锚（v102/v103 镜像都在 containerd 里）**。另外 `/var/lib/docker` 是 **7.7G**，且经 fstab 第 20 行 `/data/docker /var/lib/docker none bind 0 0` 落在数据盘 —— 卸载后要一并回收这条 bind 与 `/data/docker`，否则 7.7G 白占。
+
+批次顺序按影响面升序即 17.0 表的 A → B → C → D → E（时区批次可与 A~D 并行，但**必须早于 E 里对锚点的删除**，因为 dump 一旦要回滚，唯一完整副本只能落在原生库上）。

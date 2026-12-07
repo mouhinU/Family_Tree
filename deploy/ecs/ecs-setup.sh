@@ -331,15 +331,15 @@ stage_status() {
     echo "===== 内存 ====="
     free -m
     echo "===== 监听 ====="
-    ss -tlnp | grep -E ":80 |:8090|:3308|:6381" || echo "无"
+    ss -tlnp | grep -E ":80 |:8090|:3306|:6379|:3308|:6381" || echo "无"
     echo "===== 健康 ====="
     curl -s -o /dev/null -w "8090/actuator/health -> %{http_code}\n" --max-time 5 http://127.0.0.1:8090/actuator/health || true
     curl -s -o /dev/null -w "80/ -> %{http_code}\n" --max-time 5 http://127.0.0.1/ || true
     echo "===== 容器内存占用 ====="
     docker stats --no-stream --format "{{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}" || true
     echo "===== 宿主数据目录 ====="
-    du -sh "${APP_DIR}"/data/* "${APP_DIR}/logs" 2>/dev/null || echo "无 data 目录"
-    df -h / | tail -1
+    du -sh "${APP_DIR}"/data/* "${APP_DIR}/logs" /data/mysql-native /data/redis-native 2>/dev/null || echo "无 data 目录"
+    df -h / /data | tail -2
     echo "===== 最近备份 ====="
     ls -lt "${APP_DIR}/backups" 2>/dev/null | head -4 || echo "尚无备份（跑 backup 阶段安装 cron，或手工执行 backup.sh）"
 }

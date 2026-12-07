@@ -11,8 +11,10 @@
 #   compose 形态（app 容器 Running）：app 在独立 bridge 网络，必须 nsenter 进 app 的 netns 量；
 #     宿主上另起临时容器属于另一个网络，ARP 都不通，量出来是假阳性。地址按容器名现查。
 #   k3s 形态（compose app 已退役）：pod 是 hostNetwork，它的 netns 就是宿主，所以直接从宿主量
-#     127.0.0.1 的发布端口（mysql 3308 / redis 6381）；应用端口取 nginx 反代实际指向的 8091/8092，
-#     不写死槽位（蓝绿在任会随发版交替）。
+#     127.0.0.1 的发布端口。**2026-12-06 数据面切到宿主原生后是 mysql 3306 / redis 6379**
+#     （见 RELEASE-SOP.md §16）；compose 的 3308/6381 如今是冻结回滚锚，量它必定「通」却证明不了
+#     应用连得上——要复核锚点本身时显式 MYSQL_HOST_PORT=3308 REDIS_HOST_PORT=6381。
+#     应用端口取 nginx 反代实际指向的 8091/8092，不写死槽位（蓝绿在任会随发版交替）。
 #
 # 历史坑（本次修掉的两个假通过）：
 #   - 容器已停时 `docker inspect -f {{.State.Pid}}` 返回 **0**，`nsenter -t 0 -n` 等于在宿主跑探针，
@@ -26,8 +28,8 @@ APP_CTR=${APP_CTR:-family-tree-app}
 MYSQL_CTR=${MYSQL_CTR:-family-tree-mysql}
 REDIS_CTR=${REDIS_CTR:-family-tree-redis}
 NGINX_CONF=${NGINX_CONF:-/etc/nginx/conf.d/family-tree.conf}
-MYSQL_HOST_PORT=${MYSQL_HOST_PORT:-3308}
-REDIS_HOST_PORT=${REDIS_HOST_PORT:-6381}
+MYSQL_HOST_PORT=${MYSQL_HOST_PORT:-3306}
+REDIS_HOST_PORT=${REDIS_HOST_PORT:-6379}
 COMPOSE_BASE=${COMPOSE_BASE:-http://127.0.0.1:8090}
 NS=''
 
