@@ -1,0 +1,10 @@
+# §17 批次 C：发版链构建器（替代 docker build）
+# worker 直接挂 k3s 的 containerd，产物落 k8s.io 命名空间 ⇒ 不再需要 docker save | k3s ctr import
+root = "/data/family-tree/buildkit"
+
+[worker.oci]
+  enabled = false
+
+[worker.containerd]
+  enabled = true
+  namespace = "k8s.io"

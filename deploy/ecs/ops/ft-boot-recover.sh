@@ -12,6 +12,7 @@
 # 本脚本做四件事：
 #   ① 补齐数据盘 bind 挂载（/data 掉线时拒绝启动数据面，避免 mysql 对着空目录初始化出一套新库）；
 #   ② 清掉指向「已不存在的 docker 网络」的陈旧 permanent 绑定，并删掉无端口挂载的孤儿网桥（根因）；
+#      批次 E 卸掉 docker 后，docker network ls 无输出即所有 br-* 绑定都算陈旧，全清属预期。
 #   ③ 拉起**宿主原生 mysqld / redis**（2026-12-06 数据面切换后的现网真源，见 RELEASE-SOP.md §16）；
 #   ④ 按 compose up → docker start → 重连网络再 start → compose force-recreate 四级兜底拉起 compose
 #      数据栈（现降级为**冻结回滚锚**，起不来只告警、不判失败），再等当前在任的应用槽就绪（卡 BackOff 时 rollout restart）。
@@ -25,7 +26,7 @@
 # 也不动休眠槽 replicas=0（回滚锚）、不动 nginx、不动任何防火墙端口/服务策略。
 #
 # @author Family-Tree
-# @date 2026-11-28（2026-12-06 随数据面切换补 ③）
+# @date 2026-11-28（2026-12-06 随数据面切换补 ③；2026-12-07 随 §17 批次 D 去掉对 docker 的硬依赖）
 set -u
 
 APP_DIR=/opt/family-tree
@@ -44,6 +45,10 @@ NATIVE_MYSQL_UNIT=mysqld
 NATIVE_REDIS_UNIT=redis
 NATIVE_MYSQL_DATADIR=/data/mysql-native
 NATIVE_REDIS_DATADIR=/data/redis-native
+# 2026-12-07 批次 D 实测：systemd 单元里 **HOME 为空**（`systemd-run` 探针打印 `HOME=`），
+# mysql 客户端因此读不到 ~/.my.cnf，原生探针 60s 全报 `ERROR 1045 … (using password: NO)`
+# 而被误判成「mysqld 不可查询」。故一律显式给绝对路径（同 backup.sh 的 --defaults-extra-file 口径）。
+MYSQL_NATIVE="mysql --defaults-extra-file=/root/.my.cnf -N --default-character-set=utf8mb4"
 # 应用槽会随蓝绿切换换位在任方，两个端口都要探
 SLOTS="8091:family-tree-app-blue 8092:family-tree-app-green"
 
@@ -237,14 +242,14 @@ ensure_native_unit() {
 wait_native_mysql() {
     i=0
     while [ $i -lt 30 ]; do
-        if [ "$(mysql -N -e 'SELECT 1' 2>/dev/null)" = 1 ]; then
-            log "原生 mysqld 可查询（$(mysql -N -e "SELECT CONCAT(VERSION(), '/', @@datadir)" 2>/dev/null)）"
+        if [ "$($MYSQL_NATIVE -e 'SELECT 1' 2>/dev/null)" = 1 ]; then
+            log "原生 mysqld 可查询（$($MYSQL_NATIVE -e "SELECT CONCAT(VERSION(), '/', @@datadir, '/', @@port)" 2>/dev/null)）"
             return 0
         fi
         i=$((i + 1))
         sleep 2
     done
-    log "原生 mysqld 60s 内不可查询"
+    log "原生 mysqld 60s 内不可查询（口令读取见 MYSQL_NATIVE，失败原因用 journalctl -u ft-boot-recover 或 \$MYSQL_NATIVE -e 'SELECT 1' 复现）"
     return 1
 }
 
@@ -261,8 +266,16 @@ wait_native_redis() {
 
 mkdir -p "$APP_DIR/logs"
 log "=== ft-boot-recover 开始 ==="
-command -v docker >/dev/null 2>&1 || { log "docker 不在 PATH，放弃"; exit 1; }
-wait_docker || { log "docker daemon 未就绪，放弃"; exit 1; }
+# docker 自 2026-12-07 批次 D 起降级为「锚点可选件」：数据面真源是宿主原生 mysqld/redis，批次 E 卸掉
+# dockerd 之后本脚本仍必须能自愈，故不再因 docker 缺席而整体中止（原顶层硬退出会让重启后应用槽无人拉起）。
+# 两种缺席区别对待：二进制不存在 = 已卸载，跳过锚点段继续；二进制在但 daemon 未就绪 = 开机竞态或故障，放弃。
+if command -v docker >/dev/null 2>&1; then
+    HAVE_DOCKER=1
+    wait_docker || { log "docker daemon 未就绪（120s 内 docker info 不通），放弃"; exit 1; }
+else
+    HAVE_DOCKER=0
+    log "docker 不在 PATH：按已卸载处理，compose 锚点段跳过（§17 批次 E 之后属预期）"
+fi
 
 prune_stale_zone_bindings
 ensure_datadisk_mounts || log "数据盘 bind 未全部就位，按现有挂载继续"
@@ -283,8 +296,10 @@ if [ $rc -ne 0 ]; then
     exit 1
 fi
 
-# ④ compose 数据栈：冻结回滚锚，尽力恢复；起不来不影响判定（datadir 缺失时也不启动它）
-if guard_mysql_datadir; then
+# ④ compose 数据栈：冻结回滚锚，尽力恢复；起不来不影响判定（datadir 缺失或 docker 已卸载时不启动它）
+if [ "$HAVE_DOCKER" -eq 0 ]; then
+    log "跳过 compose 锚点：本机无 docker"
+elif guard_mysql_datadir; then
     ensure_up mysql "$MYSQL" || log "锚点容器 $MYSQL 未拉起（不影响应用，回滚时需人工处理）"
     ensure_up redis "$REDIS" || log "锚点容器 $REDIS 未拉起（不影响应用，回滚时需人工处理）"
     wait_mysql || true

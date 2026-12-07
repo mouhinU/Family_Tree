@@ -1,5 +1,7 @@
 # 阿里云 ECS 部署（deploy/ecs）
 
+> ⚠️ **本 README 的主体是 compose 时代文档**：现网（2026-12-07 起）为 **k3s 单节点 + 宿主原生 `mysqld`/`redis` + buildkit 发版**，dockerd 已于 **2026-12-07 15:14 CST 随 §17 批次 E 卸载**（连同 compose 锚点栈、`ft-firewall-guard` 三件与 `/data/docker` 7.0G），本文里的 `docker compose up` / `docker save|load` / `docker exec` 一类命令**在本机不可执行**，只作"重装实例时的参考形态"与历史留档保留。**现役真源是 [RELEASE-SOP.md](RELEASE-SOP.md)**：发版链 §4c、数据面与哨兵 §16、监控栈 §15.1、退役全程 §17。本文件只在下表与「前置条件」两处做了最小订正（避免照它装机即失败），未逐段重写——重写整份 compose 手册属独立任务，不在批次 E 射程内。
+
 单机 docker compose 栈。内存配额是照 **2 vCPU / 1870MiB**（`ecs.e-c1m1.large`）调出来的；实例 2026-11-22 变配到
 **`ecs.e-c1m2.large`（2 vCPU / 3563MiB）**后这套值没有改动，属于偏保守的下限，要放宽就改 `.env` 的三个 `*_MEM_LIMIT` 重跑 `data`/`app`。
 与仓库根的 `docker-compose.yml`（面向 8GB 宿主 + ghcr 镜像）和 `k8s/`（Docker Desktop 蓝绿）**三套并存，互不覆盖**。
@@ -8,20 +10,20 @@
 
 | 文件 | 作用 |
 |---|---|
-| `docker-compose.yml` | mysql + redis + app 三容器，端口只绑 127.0.0.1 |
+| `docker-compose.yml` | mysql + redis + app 三容器，端口只绑 127.0.0.1。**批次 E 后仅作历史/参考形态**：实例侧该文件已改名 `docker-compose.yml.retired-s17e-20261207_151436`，本机无 dockerd 可用 |
 | `.env.example` | 变量与内存依据；复制成 `.env`（`.gitignore` 已忽略，勿提交） |
 | `ecs-setup.sh` | 分阶段部署：`env → images → data → import → app → nginx → backup`（老环境先加跑 `tobind`；改过既有迁移文件的版本先跑 `repair`） |
 | `nginx-family-tree.conf` | 宿主 nginx 反代（80 = IP 明文 HTTP，443 = 域名 HTTPS 已装待备案，现状见下） |
-| `backup.sh` | 容器内 mysqldump → gzip，保留 7 天 |
+| `backup.sh` | **2026-12-07 批次 A 起默认 `TARGET=native`**：直接对宿主 `mysqld`（`--protocol=socket`，凭 `--defaults-extra-file=/root/.my.cnf`）dump → gzip，保留 7 天；`FT_BACKUP_TARGET=container` 的锚点分支保留但**自批次 E 起不可用**（无 docker，脚本第 42 行 `command -v docker` 守卫直接跳过） |
 | `RELEASE-SOP.md` | 发版/升级 SOP（预检 → 备份 → 容器网络自检 → 构建导入 → repair 判定 → 切换 → 验收 → 回滚），已有环境换镜像照它跑 |
-| `ops/` | 配套探针与自愈脚本（预检、状态复查、验收哨兵、网桥 trusted 自愈 + systemd timer、**开机自愈 `ft-boot-recover`**、V7 checksum 兜底），实例落位见 SOP 第 10 节、重启处置见 SOP 第 12 节、磁盘与业务数据落位见 SOP 第 13 节、docker/k3s 数据根迁盘与重启演练见 SOP 第 14 节 |
+| `ops/` | 配套探针与自愈脚本（预检、状态复查、验收哨兵、**开机自愈 `ft-boot-recover`**、V7 checksum 兜底；`ft-firewall-guard.{sh,service,timer}` 仍在仓库，但**已于批次 E 改名退役、现网不装**——它治的 docker 网桥 → permanent `trusted` 故障族随 dockerd 消失），实例落位见 SOP 第 10 节、重启处置见 SOP 第 12 节、磁盘与业务数据落位见 SOP 第 13 节、docker/k3s 数据根迁盘与重启演练见 SOP 第 14 节 |
 
 应用侧还有一份配套配置：`family-tree-web/src/main/resources/application-ecs.yml`（profile `ecs`，随镜像打包），
 compose 以 `SPRING_PROFILES_ACTIVE=mysql,ecs` 加载它。
 
 ## 前置条件
 
-- ECS 实例已装 Docker + Docker Compose v2（`ecs-setup.sh` 不装这些，只装 nginx）
+- ~~ECS 实例已装 Docker + Docker Compose v2（`ecs-setup.sh` 不装这些，只装 nginx）~~ **2026-12-07 15:14 CST 起不再成立**：批次 E 已 `dnf remove` 掉 docker 六包（连带 6 个自动依赖），`command -v docker` 在干净 shell 下 `absent`、`systemctl list-unit-files 'docker*'` 0 条。现役形态是 **k3s 内嵌 containerd（`k8s.io`）+ buildkitd（直写该 socket）+ 宿主原生 mysqld/redis systemd 单元**；照 `ecs-setup.sh` 装机需先自行重装 docker，且要清楚它与 §16 的原生数据面**互斥**（3306/6379 已被宿主单元占用，容器只能另配端口或走 §17.5 的锚点冷数据）。取证见 [RELEASE-SOP.md](RELEASE-SOP.md) §16.7 批次 E 闭环记录
 - 安全组放行 **80 与 443**（443 于 2026-11-22 放行）；22 端口不需要对外开放
 - 跑 `nginx` 阶段前，`/etc/nginx/ssl/msjzp.xyz.pem` 与 `.key` 必须已就位（`mkdir -m 700 -p` 建目录，
   权限 644/600）：仓库版配置里有引用它们的 443 块，缺文件 `nginx -t` 直接失败、reload 不会执行

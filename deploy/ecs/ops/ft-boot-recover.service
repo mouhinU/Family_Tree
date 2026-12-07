@@ -1,8 +1,9 @@
 [Unit]
-Description=family-tree: 开机自愈（拉起 compose 数据面 mysql/redis 并确认 k3s 应用槽就绪）
+Description=family-tree: 开机自愈（拉起宿主原生数据面 mysqld/redis 并确认 k3s 应用槽就绪）
 Documentation=file:/opt/family-tree/RELEASE-SOP.md
-After=network-online.target docker.service firewalld.service k3s.service
-Wants=docker.service
+# 2026-12-07 批次 D 去掉 docker.service：数据面真源已是 systemd 单元 mysqld/redis（§16），
+# 脚本自身也不再因 docker 缺席而中止（锚点段 best-effort）。保留 k3s/firewalld 顺序。
+After=network-online.target firewalld.service k3s.service
 
 [Service]
 Type=oneshot

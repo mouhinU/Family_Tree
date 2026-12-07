@@ -1,8 +1,9 @@
 [Unit]
 Description=family-tree: 将 docker 网桥绑入 firewalld trusted 区（防容器间 TCP 被 reject）
 Documentation=file:/opt/family-tree/RELEASE-SOP.md
-After=docker.service firewalld.service
-Wants=docker.service
+# 2026-12-07 批次 D 去掉 docker.service：脚本第 18 行本就因 docker 缺席自行 exit 0，
+# 借 Wants 拉一个已卸载的单元只会在批次 E 之后制造开机失败项。
+After=firewalld.service
 
 [Service]
 Type=oneshot

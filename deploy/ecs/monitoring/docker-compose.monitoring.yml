@@ -1,21 +1,29 @@
-# ECS 侧监控栈（Prometheus + Grafana）
+# ECS 侧监控栈（Prometheus + Grafana）——**回滚锚**，在任形态是宿主原生 systemd 单元
+#
+# 2026-12-07 随 §17 批次 B 换装：常态由 `prometheus.service` / `grafana-server.service`
+# 以宿主原生进程运行（二进制来自本文件同版本镜像 `docker cp`，版本口径不变）。
+# 本 compose 保留为"原生单元起不来时按原口径拉起容器"的回滚副本，且**挂载同一份 /etc 真源**，
+# 因此两套形态不需要各持一份配置。原生形态的落点与验收见 RELEASE-SOP.md §15。
 #
 # 用法（在实例上，与数据面 docker-compose.yml 完全隔离，不参与其 profile）：
 #   1. 本文件放 /opt/family-tree/docker-compose.monitoring.yml
-#   2. 配置目录 /opt/family-tree/monitoring/ 内放（仓库 deploy/ecs/monitoring/ 与 deploy/monitoring/ 同源）：
-#        prometheus.ecs.yml（本目录，抓取两个蓝绿槽环回端口）
-#        family-tree-alerts.yml（本目录，告警规则）
-#        scrape-token（0400 且属主 65534，值 = secret ft-app-env 里的 PROMETHEUS_SCRAPE_TOKEN；
-#                     Prometheus 以 nobody 运行，root/0400 会导致抓取报 permission denied）
-#        grafana-datasource.yml（仓库源文件为本目录 grafana-datasource.ecs.yml，落实例时改此名；
-#                                url 必须走宿主环回，compose 服务名在 host 网络下解析不到）
-#        grafana-dashboard-provider.yml / grafana-dashboard.json（仓库 deploy/monitoring/，两端共用）
-#   3. /opt/family-tree/.monitoring.env（0600）写 GRAFANA_ADMIN_PASSWORD=...
+#   2. 配置真源（原生与容器共用；仓库 deploy/ecs/monitoring/ 为源，落实例即下述文件名）：
+#        /etc/prometheus/prometheus.yml        ← 仓库 prometheus.ecs.yml
+#        /etc/prometheus/family-tree-alerts.yml（告警规则，max by (job) 口径见 §15.3）
+#        /etc/prometheus/scrape-token（0400 且属主 65534=nobody，值 = secret ft-app-env 里的
+#                     PROMETHEUS_SCRAPE_TOKEN；Prometheus 以 nobody 运行，root/0400 会让抓取报 permission denied）
+#        /etc/grafana/provisioning/datasources/family-tree.yml ← 仓库 grafana-datasource.ecs.yml
+#        /etc/grafana/provisioning/dashboards/family-tree.yml  ← 仓库 grafana-dashboard-provider.yml
+#        /data/family-tree/monitoring/grafana/dashboards/family-tree.json ← 仓库 grafana-dashboard.json
+#      （datasource 真源是本目录 grafana-datasource.ecs.yml；provider 与面板 JSON 复用仓库
+#        deploy/monitoring/ 同名文件。⚠ 不要用 deploy/monitoring/grafana-datasource.yml——
+#        那份 url 是 http://prometheus:9090，只适用本地 DD 栈，host 网络下解析不到服务名）
+#   3. /opt/family-tree/.monitoring.env（0600）写 GRAFANA_ADMIN_PASSWORD=...（原生单元同源取用）
 #   4. mkdir -p /data/family-tree/monitoring/{prometheus,grafana}
 #      chown -R 65534:65534 /data/family-tree/monitoring/prometheus
-#      chown 65534:65534 /opt/family-tree/monitoring/scrape-token
 #      chown -R 472:472 /data/family-tree/monitoring/grafana
-#   5. docker compose -f docker-compose.monitoring.yml --env-file .monitoring.env up -d
+#   5. 回滚拉起：先 `systemctl disable --now prometheus grafana-server`（不得与容器同端口并存），
+#      再 docker compose -f docker-compose.monitoring.yml --env-file .monitoring.env up -d
 #
 # 安全边界：network_mode: host + 只绑 127.0.0.1，公网/局域网都摸不到 9090 与 3000。
 # 查看方式是在实例上做 SSH 隧道：ssh -L 9090:127.0.0.1:9090 -L 3000:127.0.0.1:3000 root@<实例>
@@ -30,9 +38,9 @@ services:
     mem_limit: ${PROM_MEM_LIMIT:-384m}
     cpus: 0.5
     volumes:
-      - /opt/family-tree/monitoring/prometheus.ecs.yml:/etc/prometheus/prometheus.yml:ro
-      - /opt/family-tree/monitoring/family-tree-alerts.yml:/etc/prometheus/family-tree-alerts.yml:ro
-      - /opt/family-tree/monitoring/scrape-token:/etc/prometheus/scrape-token:ro
+      - /etc/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - /etc/prometheus/family-tree-alerts.yml:/etc/prometheus/family-tree-alerts.yml:ro
+      - /etc/prometheus/scrape-token:/etc/prometheus/scrape-token:ro
       - /data/family-tree/monitoring/prometheus:/prometheus
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
@@ -57,9 +65,9 @@ services:
     cpus: 0.5
     volumes:
       - /data/family-tree/monitoring/grafana:/var/lib/grafana
-      - /opt/family-tree/monitoring/grafana-datasource.yml:/etc/grafana/provisioning/datasources/family-tree.yml:ro
-      - /opt/family-tree/monitoring/grafana-dashboard-provider.yml:/etc/grafana/provisioning/dashboards/family-tree.yml:ro
-      - /opt/family-tree/monitoring/grafana-dashboard.json:/var/lib/grafana/dashboards/family-tree.json:ro
+      - /etc/grafana/provisioning/datasources/family-tree.yml:/etc/grafana/provisioning/datasources/family-tree.yml:ro
+      - /etc/grafana/provisioning/dashboards/family-tree.yml:/etc/grafana/provisioning/dashboards/family-tree.yml:ro
+      - /data/family-tree/monitoring/grafana/dashboards/family-tree.json:/var/lib/grafana/dashboards/family-tree.json:ro
     environment:
       # host 网络下显式绑环回，否则 Grafana 默认 0.0.0.0:3000 直接暴露公网
       - GF_SERVER_HTTP_ADDR=127.0.0.1

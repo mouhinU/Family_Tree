@@ -5,6 +5,8 @@
 # 2026-12-06 数据面切到宿主原生 mysqld 后，本脚本的库读数改走原生（见 RELEASE-SOP.md §16）。
 # 原先的 `docker exec family-tree-mysql` 读的是冻结回滚锚：Flyway 顶版与行数永远停在切换那一刻，
 # 发版后拿它对照会误判成「迁移没跑」。口令来自 /root/.my.cnf，不在命令行里出现。
+# 2026-12-07 §17 批次 D：所有 docker 段改为「有 docker 才查」——批次 E 卸掉 dockerd 后本脚本仍要能跑完，
+# 且镜像清单的真源是 `k3s ctr -n k8s.io images ls`（发版链已改 buildkit 直写该命名空间，见 §4c）。
 Q() {
   mysql -N --default-character-set=utf8mb4 -e "$1" 2>/dev/null
 }
@@ -12,9 +14,12 @@ Q() {
 echo "=== 数据面真源（应为 /data/mysql-native，非容器）"
 Q "SELECT CONCAT('server=', VERSION(), '  datadir=', @@datadir, '  port=', @@port, '  host=', @@hostname);"
 
-echo "=== 镜像与容器"
-docker images | grep -E "flyway|family-tree" | awk '{print $1":"$2, $3}'
-docker ps -a --format '{{.Names}}\t{{.Status}}\t{{.Image}}' | grep family-tree
+echo "=== 镜像与容器（k3s containerd 为真源；docker 段仅批次 E 之前有输出）"
+k3s ctr -n k8s.io images ls 2>/dev/null | awk '/family-tree/ {print $1, $3}' || echo "k3s ctr 取不到镜像"
+if command -v docker >/dev/null 2>&1; then
+    docker images 2>/dev/null | grep -E "flyway|family-tree" | awk '{print $1":"$2, $3}'
+    docker ps -a --format '{{.Names}}\t{{.Status}}\t{{.Image}}' 2>/dev/null | grep family-tree
+fi
 
 echo "=== Flyway 历史（V7 / 顶部版本）"
 # 顶部版本必须按 installed_rank 取：version 是 VARCHAR，字符串序 '9' > '40'
@@ -37,7 +42,7 @@ echo -n "nginx_80="; curl -s -o /dev/null -w '%{http_code} ' --max-time 8 http:/
 echo -n "nginx_443_ip="; curl -sk -o /dev/null -w '%{http_code} ' --max-time 8 https://127.0.0.1/; echo
 
 echo "=== 应用日志尾部（compose 在任取 docker logs，否则取 k3s 在任槽）"
-if [ "$(docker inspect -f '{{.State.Running}}' family-tree-app 2>/dev/null)" = "true" ]; then
+if command -v docker >/dev/null 2>&1 && [ "$(docker inspect -f '{{.State.Running}}' family-tree-app 2>/dev/null)" = "true" ]; then
     docker logs --tail 15 family-tree-app 2>&1 | tail -15
     echo "host 日志（同一 hostPath，k3s pod 也写这儿）：$(ls -t /opt/family-tree/logs 2>/dev/null | head -1)"
 else

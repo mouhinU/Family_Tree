@@ -1,0 +1,15 @@
+[Unit]
+Description=BuildKit v0.13.2 containerd worker (S17 batch C)
+After=k3s.service
+Wants=k3s.service
+
+[Service]
+ExecStart=/usr/local/bin/buildkitd --addr unix:///run/buildkit/buildkitd.sock --root /data/family-tree/buildkit --config /etc/buildkit/buildkitd.toml --containerd-worker-addr /run/k3s/containerd/containerd.sock --containerd-worker-net=host
+Restart=on-failure
+RestartSec=5s
+LimitNOFILE=65536
+MemoryMax=1G
+CPUQuota=200%
+
+[Install]
+WantedBy=multi-user.target

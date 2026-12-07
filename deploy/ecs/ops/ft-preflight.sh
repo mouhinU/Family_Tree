@@ -39,7 +39,13 @@ APP_PORT=$(grep -oE '127\.0\.0\.1:809[0-9]' "$NGINX_CONF" 2>/dev/null | sed 's/.
 echo "nginx 反代在任应用端口=${APP_PORT:-未取到}（$(grep -cE '127\.0\.0\.1:809[0-9]' "$NGINX_CONF" 2>/dev/null) 处 proxy 引用）"
 
 echo "=== 1. 容器 ==="
-docker ps --format '{{.Names}}|{{.Image}}|{{.Status}}' || echo "docker ps 失败"
+# docker 段是「锚点是否还在」的证据，不是数据面判据；批次 E 卸掉 dockerd 后本段应显示无 docker，
+# 而不是把 "docker ps 失败" 当成一次故障（那会误导发版判定，与 §16 的原生段重复报警）。
+if command -v docker >/dev/null 2>&1; then
+    docker ps --format '{{.Names}}|{{.Image}}|{{.Status}}' || echo "docker ps 失败（docker 在 PATH 但 daemon 未就绪）"
+else
+    echo "本机无 docker（§17 批次 E 之后属预期）：compose 锚点已回收，容器状态看下面 k3s 段"
+fi
 echo "--- 宿主原生数据面（2026-12-06 起为现网真源，compose 的 mysql/redis 是冻结回滚锚）---"
 for u in mysqld redis; do
     printf '%s=active:%s enabled:%s  ' "$u" "$(systemctl is-active "$u" 2>/dev/null)" "$(systemctl is-enabled "$u" 2>/dev/null)"
@@ -98,7 +104,13 @@ echo "login_v=$(curl -s --max-time 6 http://127.0.0.1/login.html 2>/dev/null | g
 echo "auth_config=$(curl -s --max-time 6 http://127.0.0.1/api/auth/config 2>/dev/null)"
 
 echo "=== 9. 镜像清单 ==="
-docker images --format '{{.Repository}}:{{.Tag}}|{{.Size}}|{{.CreatedSince}}' 2>/dev/null | grep family-tree || echo "docker 侧无 family-tree 镜像"
+# 真源是 k3s 的 containerd（imagePullPolicy=Never 只认它）；docker 侧自 2026-12-07 批次 D 起仅作
+# 「锚点是否还在」的对照，批次 E 之后该行会显示无 docker，属预期而非缺件。
+if command -v docker >/dev/null 2>&1; then
+    docker images --format '{{.Repository}}:{{.Tag}}|{{.Size}}|{{.CreatedSince}}' 2>/dev/null | grep family-tree || echo "docker 侧无 family-tree 镜像"
+else
+    echo "docker 侧无镜像清单（本机无 docker）"
+fi
 echo "--- containerd（k3s 实际拉取用的库，imagePullPolicy=Never，导入缺失 pod 会 ImageNeverPull）---"
 k3s ctr -n k8s.io images list 2>/dev/null | awk '/family-tree/ {print $1, $3}' || echo "k3s ctr 不可用"
 
