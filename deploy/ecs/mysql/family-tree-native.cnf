@@ -1,8 +1,9 @@
 # Family_Tree 宿主原生 MySQL drop-in（仓库副本，2026-12-06 首次入库）
 # 现网落位：/etc/my.cnf.d/zz-family-tree.cnf（由 /etc/my.cnf:10 的 !includedir 载入）
-# 待切换登记：本副本的 default-time-zone='+08:00' 属 SOP §17 时区批次目标值。
-#   截至 2026-12-06 23:15，现网该文件仍为 '+00:00'（sha256 前缀 91b7fec1d5d03480，565→1040 字节，
-#   与本副本仅差本行注释与 tz 取值），切换须随 §17 的 57 列回填同窗口执行，不得单独 apply。
+# 切换登记：本副本的 default-time-zone='+08:00' 已随 SOP §17 时区批次于 2026-12-07 17:39 CST 生效
+#   （与 57 列回填同窗口，取证见 SOP §17.9）。此前现网该文件为 '+00:00'（sha256 前缀 91b7fec1d5d03480，
+#   1040 字节，与本副本仅差本段注释与 tz 取值）；窗口内先只改取值行（sha256 前缀 c1d7388b7aef7341），
+#   17:53:01 起再以本副本整体覆盖，使两侧字节等值——覆盖只动注释，生效指令 10 行 md5 前后同为 c9a644ddfee12dbafed267c597c97573，无需重启。
 # 依据：与 family-tree-mysql 容器逐项 SHOW GLOBAL VARIABLES 比对，只改差异项
 [mysqld]
 datadir=/data/mysql-native

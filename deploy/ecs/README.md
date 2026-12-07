@@ -1,6 +1,6 @@
 # 阿里云 ECS 部署（deploy/ecs）
 
-> ⚠️ **本 README 的主体是 compose 时代文档**：现网（2026-12-07 起）为 **k3s 单节点 + 宿主原生 `mysqld`/`redis` + buildkit 发版**，dockerd 已于 **2026-12-07 15:14 CST 随 §17 批次 E 卸载**（连同 compose 锚点栈、`ft-firewall-guard` 三件与 `/data/docker` 7.0G），本文里的 `docker compose up` / `docker save|load` / `docker exec` 一类命令**在本机不可执行**，只作"重装实例时的参考形态"与历史留档保留。**现役真源是 [RELEASE-SOP.md](RELEASE-SOP.md)**：发版链 §4c、数据面与哨兵 §16、监控栈 §15.1、退役全程 §17。本文件只在下表与「前置条件」两处做了最小订正（避免照它装机即失败），未逐段重写——重写整份 compose 手册属独立任务，不在批次 E 射程内。
+> ⚠️ **本 README 的主体是 compose 时代文档**：现网（2026-12-07 起）为 **k3s 单节点 + 宿主原生 `mysqld`/`redis` + buildkit 发版**，dockerd 已于 **2026-12-07 15:14 CST 随 §17 批次 E 卸载**（连同 compose 锚点栈、`ft-firewall-guard` 三件与 `/data/docker` 7.0G），本文里的 `docker compose up` / `docker save|load` / `docker exec` 一类命令**在本机不可执行**，只作"重装实例时的参考形态"与历史留档保留。**现役真源是 [RELEASE-SOP.md](RELEASE-SOP.md)**：发版链 §4c、数据面与哨兵 §16、监控栈 §15.1、退役全程 §17。本文件只在下表、「前置条件」与「数据与备份」三处做了最小订正（避免照它装机即失败），未逐段重写——重写整份 compose 手册属独立任务，不在批次 E 射程内。**「数据与备份」的订正取证于 2026-12-07 17:53 CST**（时区批后），该节里"数据在 `/opt/family-tree/data/mysql`"一类的说法已失效。
 
 单机 docker compose 栈。内存配额是照 **2 vCPU / 1870MiB**（`ecs.e-c1m1.large`）调出来的；实例 2026-11-22 变配到
 **`ecs.e-c1m2.large`（2 vCPU / 3563MiB）**后这套值没有改动，属于偏保守的下限，要放宽就改 `.env` 的三个 `*_MEM_LIMIT` 重跑 `data`/`app`。
@@ -23,7 +23,7 @@ compose 以 `SPRING_PROFILES_ACTIVE=mysql,ecs` 加载它。
 
 ## 前置条件
 
-- ~~ECS 实例已装 Docker + Docker Compose v2（`ecs-setup.sh` 不装这些，只装 nginx）~~ **2026-12-07 15:14 CST 起不再成立**：批次 E 已 `dnf remove` 掉 docker 六包（连带 6 个自动依赖），`command -v docker` 在干净 shell 下 `absent`、`systemctl list-unit-files 'docker*'` 0 条。现役形态是 **k3s 内嵌 containerd（`k8s.io`）+ buildkitd（直写该 socket）+ 宿主原生 mysqld/redis systemd 单元**；照 `ecs-setup.sh` 装机需先自行重装 docker，且要清楚它与 §16 的原生数据面**互斥**（3306/6379 已被宿主单元占用，容器只能另配端口或走 §17.5 的锚点冷数据）。取证见 [RELEASE-SOP.md](RELEASE-SOP.md) §16.7 批次 E 闭环记录
+- ~~ECS 实例已装 Docker + Docker Compose v2（`ecs-setup.sh` 不装这些，只装 nginx）~~ **2026-12-07 15:14 CST 起不再成立**：批次 E 已 `dnf remove` 掉 docker 六包（连带 6 个自动依赖），`command -v docker` 在干净 shell 下 `absent`、`systemctl list-unit-files 'docker*'` 0 条。现役形态是 **k3s 内嵌 containerd（`k8s.io`）+ buildkitd（直写该 socket）+ 宿主原生 mysqld/redis systemd 单元**；照 `ecs-setup.sh` 装机需先自行重装 docker，且要清楚它与 §16 的原生数据面**互斥**（3306/6379 已被宿主单元占用，容器只能另配端口）；原 compose 锚点库的冷数据（`data/mysql`+`data/redis` datadir 与其 dump 归档）**已于 2026-12-07 17:51 CST 复验后回收**，见 SOP §17.9.4——不存在"起个旧锚点库对照"这条路了。取证见 [RELEASE-SOP.md](RELEASE-SOP.md) §16.7 批次 E 闭环记录
 - 安全组放行 **80 与 443**（443 于 2026-11-22 放行）；22 端口不需要对外开放
 - 跑 `nginx` 阶段前，`/etc/nginx/ssl/msjzp.xyz.pem` 与 `.key` 必须已就位（`mkdir -m 700 -p` 建目录，
   权限 644/600）：仓库版配置里有引用它们的 443 块，缺文件 `nginx -t` 直接失败、reload 不会执行
@@ -95,13 +95,18 @@ sed -i 's/^FT_IMAGE=.*/FT_IMAGE=family-tree:vNNN-local/' .env
 ## 数据与备份
 
 - 数据全在宿主目录（bind 挂载，无命名卷）：`/opt/family-tree/data/mysql`、`data/redis`、`data/photos`、`logs`
+  - **⚠️ 上面这行是 compose 时代口径，现网已不同（2026-12-07 17:53 CST 实测）**：业务数据在**宿主原生实例**的 `/data/mysql-native`（mysqld，`127.0.0.1:3306`）与 `/data/redis-native`（redis，`127.0.0.1:6379`）；`/opt/family-tree/data` 下**只剩 `photos`**（两份 k3s manifest 的 hostPath 指它，`findmnt -T` 落 `/dev/vdb1`）——曾经挤在同目录的 compose 锚点 `mysql`/`redis` 两子目录属**死数据**，经复验后已于 **17:51 CST 删除**（复验链与注入反证见 [RELEASE-SOP.md](RELEASE-SOP.md) §17.9.4）。**照本行整目录操作会误伤在用照片**，真源以 SOP §16 为准。
+  - **时区口径（2026-12-07 17:39–17:41 CST 起）**：MySQL `default-time-zone='+08:00'`（drop-in `/etc/my.cnf.d/zz-family-tree.cnf`，仓库副本 [`mysql/family-tree-native.cnf`](mysql/family-tree-native.cnf)）+ 两个 deployment 的 pod env `TZ=Asia/Shanghai`，历史 57 个 `datetime` 列已一次性 +8h 回填；**镜像层 `ENV TZ` 要等下次重建才进产物**，绕过 manifest 手工起容器仍会写回 −8h（口径见 SOP §17.5 与 §17.9）。
   - **2026-11-28 起这些宿主目录本身是数据盘（`/dev/vdb1` → `/data/family-tree/…`）的 bind**，`/opt/family-tree` 下只剩代码与配置；实例侧口径见 [`RELEASE-SOP.md`](RELEASE-SOP.md) 第 13 节
   - **同日再把 `/var/lib/docker` 与 `/var/lib/rancher/k3s` 也 bind 到 `/data/{docker,k3s}`**（SOP 第 14 节），系统盘只剩 OS 与 `/usr`；这两行 fstab **不带 `nofail`**，配合三个 unit 的 `RequiresMountsFor=/data`，挂不上就挡服务而不是让 mysqld/k3s 对着空目录初始化
+    - **批次 E 后此条只剩一行**：fstab 的 `/data/docker` bind 行已随 dockerd 卸载删除（现 `/etc/fstab` 第 20 行是 `/data/k3s → /var/lib/rancher/k3s`，仍不带 `nofail`，设计如此）；第 15–19 行（`/data` 本体 + 四个 `logs/data/backup/backups` bind）全带 `nofail`，2026-12-07 17:45 的真机重启已复验数据盘自动就位
+    - **`RequiresMountsFor=/data` 现只有 `k3s.service` 带**（`systemctl cat` 实测：mysqld / redis / nginx / ft-boot-recover / prometheus / grafana-server 六个单元均无该指令）——原生的 `/data/mysql-native`、`/data/redis-native` 不再受单元级挂载守护，改由 `ft-boot-recover.sh` 的 `guard_native_datadir`（查 `/data/mysql-native/ibdata1`）兜底；`/data` 本体那行 fstab 不带 `nofail`，挂不上时 OS 会进紧急 shell 而不是让服务对着空目录初始化
   - 好处：`docker compose down -v` 毁不掉生产数据；备份/排查/换机直接对着 `./data` 操作
   - 目录属主必须是 uid 999（mysql/redis 官方镜像都以 uid 999 运行），`data` 阶段会建目录并 `chown 999:999` + `chmod 750`
   - 各自挂子目录而不是整个 `./data`：照片/日志与 InnoDB 文件不共用一套属主权限，一次误 `chmod -R` 不会同时带走
 - **老环境（命名卷版）升上来先跑一次 `./ecs-setup.sh tobind`**：停容器 → `cp -a` 卷内容到 `data/mysql`、`data/redis` → 校验 `auto.cnf` / `appendonlydir` 标记 → 再 `data`/`app`。目标目录非空即中止，不覆盖；确认数据在之后按提示手工 `docker volume rm` 旧卷腾出约 211MB
 - `backup.sh` 的 cron：`0 3 * * *`，产物 `/opt/family-tree/backups/family_tree_*.sql.gz`
+  - **批次 A（2026-12-07 11:57 CST）起默认 `TARGET=native`**：直连宿主 `mysqld` dump，产物名 `family_tree_native_<TS>.sql.gz`（原 compose 时代脚本不写 `native` 前缀）；现网最近一份在 `backups/`，切换前的冷归档另在 `backup/`（单数）如 `family_tree-pre-s17tz-20261207_173913.sql.gz`。命名规则、保留期与"单复数两个目录别混"的口径见 [RELEASE-SOP.md](RELEASE-SOP.md) §17.4
 - **备份、数据库、照片同盘（数据迁移后是 `/dev/vdb1`，不再是系统盘）**，只靠它不算异地副本：另配 ECS 控制台自动快照，或把 `backups/` 与 `data/photos` 同步到 OSS。**这两项 2026-11-28 由用户明确决定暂不做，按知情接受的现状保留**（见 [`RELEASE-SOP.md`](RELEASE-SOP.md) §14.7）
 - 同盘另有一份**镜像/配置回滚锚**：`/opt/family-tree/backups/rollback-20261128/`（在任镜像 tar + jar + 配置快照 + `RESTORE.md`，448M，`SHA256SUMS` 可校验）。它只防误删误改，**不含业务数据、也不防整盘故障**，口径见 SOP §14.4
 
