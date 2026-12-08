@@ -1,6 +1,6 @@
 # 阿里云 ECS 部署（deploy/ecs）
 
-> ⚠️ **本 README 的主体是 compose 时代文档**：现网（2026-12-07 起）为 **k3s 单节点 + 宿主原生 `mysqld`/`redis` + buildkit 发版**，dockerd 已于 **2026-12-07 15:14 CST 随 §17 批次 E 卸载**（连同 compose 锚点栈、`ft-firewall-guard` 三件与 `/data/docker` 7.0G），本文里的 `docker compose up` / `docker save|load` / `docker exec` 一类命令**在本机不可执行**，只作"重装实例时的参考形态"与历史留档保留。**现役真源是 [RELEASE-SOP.md](RELEASE-SOP.md)**：发版链 §4c、数据面与哨兵 §16、监控栈 §15.1、退役全程 §17。本文件只在下表、「前置条件」与「数据与备份」三处做了最小订正（避免照它装机即失败），未逐段重写——重写整份 compose 手册属独立任务，不在批次 E 射程内。**「数据与备份」的订正取证于 2026-12-07 17:53 CST**（时区批后），该节里"数据在 `/opt/family-tree/data/mysql`"一类的说法已失效。
+> ⚠️ **本 README 的主体是 compose 时代文档**：现网（2026-12-07 起）为 **k3s 单节点 + 宿主原生 `mysqld`/`redis` + buildkit 发版**，dockerd 已于 **2026-12-07 15:14 CST 随 §17 批次 E 卸载**（连同 compose 锚点栈、`ft-firewall-guard` 三件与 `/data/docker` 7.0G），本文里的 `docker compose up` / `docker save|load` / `docker exec` 一类命令**在本机不可执行**，只作"重装实例时的参考形态"与历史留档保留。**现役真源是 [RELEASE-SOP.md](RELEASE-SOP.md)**：发版链 §4c、数据面与哨兵 §16、监控栈 §15.1、退役全程 §17。本文件只在下表、「前置条件」、「数据与备份」与「应用配置：profile `ecs`」（含数据库形态表与迁移脚本计数）四处做了最小订正（避免照它装机即失败），未逐段重写——重写整份 compose 手册属独立任务，不在批次 E 射程内。**「数据与备份」的订正取证于 2026-12-07 17:53 CST**（时区批后），该节里"数据在 `/opt/family-tree/data/mysql`"一类的说法已失效；**profile 与迁移计数的订正取证于 2026-12-08**（SOP §16.10 的进程环境实测 + `ls .../db/migration/*`）。
 
 单机 docker compose 栈。内存配额是照 **2 vCPU / 1870MiB**（`ecs.e-c1m1.large`）调出来的；实例 2026-11-22 变配到
 **`ecs.e-c1m2.large`（2 vCPU / 3563MiB）**后这套值没有改动，属于偏保守的下限，要放宽就改 `.env` 的三个 `*_MEM_LIMIT` 重跑 `data`/`app`。
@@ -20,6 +20,7 @@
 
 应用侧还有一份配套配置：`family-tree-web/src/main/resources/application-ecs.yml`（profile `ecs`，随镜像打包），
 compose 以 `SPRING_PROFILES_ACTIVE=mysql,ecs` 加载它。
+**⚠️ 但现网不加载它**：k3s 蓝绿 pod 的进程环境实测 `SPRING_PROFILES_ACTIVE=`**`mysql`**（`/proc/<pid>/environ` 与 `ft-app-env` secret 同值，取证见 [RELEASE-SOP.md](RELEASE-SOP.md) §16.10 的「30m 滑窗得证」条（内含 `/proc/<pid>/environ` 与 secret 双侧实测）），`mysql,ecs` 只是 compose 时代的默认值。切到 `mysql,ecs` / `mysql,prod` 属**暂缓**动作，两条拦路（明文 HTTP 下 `Secure` Cookie 即 401、`forward-headers-strategy: framework` 按 XFF 最左段重写 `getRemoteAddr()` 与 `ClientIpResolver` 相反）见 SOP §0 边界表，不得随功能发版顺手带。
 
 ## 前置条件
 
@@ -129,11 +130,11 @@ sed -i 's/^FT_IMAGE=.*/FT_IMAGE=family-tree:vNNN-local/' .env
 
 证书：阿里云数字证书管理服务的免费 DV（DigiCert 签发），SAN 含 `msjzp.xyz` 与 `www.msjzp.xyz`，有效期至 **2027-02-19**（89 天）。它是靠 DNS 验证（`_dnsauth` TXT 记录）签出来的，不碰 80/443，因此未备案也能拿到——先前「拦截挡死 HTTP-01，所以备案前签不出证书」的判断只对 Let's Encrypt 成立，DV 邮件/DNS 验证不受影响。不想手动续期就改用实例上已有的 `acme.sh --dns dns_ali`（DNS-01）自动续签。
 
-备案通过后补三件事：80 → 443 的 301、HSTS、`SPRING_PROFILES_ACTIVE` 改回 `mysql,prod`（见下一节）。
+备案通过后补三件事：80 → 443 的 301、HSTS、`SPRING_PROFILES_ACTIVE` 改回 `mysql,prod`（见下一节）。**注意现网该值实测是 `mysql`**（不是下节表格里 `mysql,ecs` 那一行，实测口径见 SOP §16.10 的「30m 滑窗得证」条），所以这一步不是"改回"而是**首次把 `ecs`/`prod` 后缀带进 profile**，且属需单独复核的安全配置变更（拦路两条见 SOP §0 边界表）。
 
 ## 应用配置：profile `ecs`
 
-compose 用 `SPRING_PROFILES_ACTIVE=mysql,ecs`：`mysql` 给数据源与 Flyway，[`application-ecs.yml`](../../family-tree-web/src/main/resources/application-ecs.yml) 给「nginx 反代 + 明文 HTTP」形态和小机型配额。
+compose 用 `SPRING_PROFILES_ACTIVE=mysql,ecs`：`mysql` 给数据源与 Flyway，[`application-ecs.yml`](../../family-tree-web/src/main/resources/application-ecs.yml) 给「nginx 反代 + 明文 HTTP」形态和小机型配额。**现网（k3s）该值实测为 `mysql`，即这些 `ecs` 项未被应用**（实测口径见 SOP §16.10 的「30m 滑窗得证」条）——现网的会话 TTL 与 Cookie 属性来自 `application.yml` 基线而非本文件描述的 `ecs` 形态。
 
 ### 数据库形态（mysql / h2 按 profile 切换）
 
@@ -141,10 +142,10 @@ compose 用 `SPRING_PROFILES_ACTIVE=mysql,ecs`：`mysql` 给数据源与 Flyway�
 
 | `.env` 里的值 | 数据源定义 | Flyway 脚本 | 需要起的容器 |
 |---|---|---|---|
-| `SPRING_PROFILES_ACTIVE=mysql,ecs`（默认） | [`application-mysql.yml`](../../family-tree-web/src/main/resources/application-mysql.yml) | `db/migration/mysql` | mysql + redis + app |
+| `SPRING_PROFILES_ACTIVE=mysql,ecs`（compose 默认；**现网 k3s 是 `mysql`**） | [`application-mysql.yml`](../../family-tree-web/src/main/resources/application-mysql.yml) | `db/migration/mysql` | mysql + redis + app |
 | `SPRING_PROFILES_ACTIVE=h2,ecs` | [`application-h2.yml`](../../family-tree-web/src/main/resources/application-h2.yml) | `db/migration/h2` | redis + app |
 
-两侧迁移脚本各 40 个文件，表结构对齐。别把这里的 `h2` 和仓库里那份 `application-dev.yml` 混用：`dev` 是本地 `mvnw spring-boot:run` 的开发形态（库文件写死 `./data/family-tree`、控制台默认开、不带 `ecs` 的反代/Cookie 形态），ECS 上的备用形态是 `h2,ecs`（库文件走 `H2_DATA_PATH`，控制台默认关）。
+两侧迁移脚本各 **47** 个文件、顶版 **V47**、文件名集合互为等集（2026-12-08 复测 `ls .../db/migration/{h2,mysql} | wc -l` = 47 / 47，由 `MigrationConventionTest` 随 `./mvnw verify` 断言等集与版本不重复），表结构对齐。别把这里的 `h2` 和仓库里那份 `application-dev.yml` 混用：`dev` 是本地 `mvnw spring-boot:run` 的开发形态（库文件写死 `./data/family-tree`、控制台默认开、不带 `ecs` 的反代/Cookie 形态），ECS 上的备用形态是 `h2,ecs`（库文件走 `H2_DATA_PATH`，控制台默认关）。
 
 ```bash
 # 切到 H2（省掉 mysql 的 512m 配额 / 实测 149Mi）
@@ -157,7 +158,7 @@ docker compose -f docker-compose.yml --env-file .env up -d --no-deps family-tree
 三个必须知道的限制：
 
 1. **redis 省不掉**：`family-tree-web` 依赖 `spring-boot-starter-session-data-redis`，会话外置；`LoginAttemptService` 又直接用 `StringRedisTemplate` 数登录失败次数。实测（本机一次性容器，2026-11-22）：没有 redis 时应用**照样启动、health 照样 200**（Lettuce 是懒连接），但登录请求会先卡住约 **60s**（连接超时），然后返回 `{"code":500,"message":"系统内部错误"}` —— HTTP 状态码仍是 200，因为异常被 `Result` 包装兜住了。所以症状不是「报错」而是「转圈一分钟然后说系统内部错误」，别和「选错数据库」混为一谈。
-2. **切过去是空库**：H2 与 MySQL 之间没有数据搬运路径，`h2` 那 40 条迁移会从零建出一套 schema。现有 `family_tree` 库的数据不会跟过去；`backup.sh` 与 `ecs-setup.sh` 的 `data/import/repair` 阶段也全部按 MySQL 写死，H2 形态下这些阶段不要用。
+2. **切过去是空库**：H2 与 MySQL 之间没有数据搬运路径，`h2` 那 **47** 条迁移（顶版 V47）会从零建出一套 schema。现有 `family_tree` 库的数据不会跟过去；`backup.sh` 与 `ecs-setup.sh` 的 `data/import/repair` 阶段也全部按 MySQL 写死，H2 形态下这些阶段不要用。
 3. **`ecs-setup.sh` 不认识这个开关**：脚本各阶段仍按 mysql 三容器编排（`status` 会报 mysql 不在）。它就是「内存更小的机器上手起一套自用库」的备用形态，不是第二条受支持的发版路径。
 
 为什么不能直接用 `prod`（同一镜像、同一账号、本机实测）：
