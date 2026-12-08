@@ -5,7 +5,6 @@ import com.mouhin.family.tree.application.service.TimelineApplicationService;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.PageResult;
 import com.mouhin.family.tree.common.dto.TimelineEventVO;
-import com.mouhin.family.tree.domain.entity.TimelineEvent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -31,12 +30,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 时间线控制器的取数分支测试。
+ * 时间线控制器的取数入口与分页测试。
  * <p>
- * 锁定 2026-12-04 台账 G14 体量项抽出的 {@code loadEvents}：按类型取数仍需按年份二次过滤，
- * 而按年份取数不得重复过滤。
+ * 2026-12-08 把 {@code TimelineEvent → TimelineEventVO} 的转换与 {@code eventType} / {@code year}
+ * 组合取数分支下沉到 {@link TimelineApplicationService#listEventVOs}（web 不再 import 领域实体，
+ * 台账 G11 残余收口），三条分支锁定的用例随之迁到 {@code TimelineApplicationServiceTest}。
+ * 本类只锁控制器侧仍持有的两件事：<b>单点取数</b>（只经 {@code listEventVOs}，不再回退到取实体的旧端口）
+ * 与 <b>wire 缺省分页值</b>。
  * <p>
- * {@code timelineDefaultsToPageOneAndSize50OnTheWire} 另锁 wire 缺省值：前端
+ * {@code timelineDefaultsToPageOneAndSize50OnTheWire} 锁 wire 缺省值：前端
  * {@code static/js/ft/modal-tools.js} 以 {@code FT.api('/api/timeline')} 无参调用，
  * 页大小完全由服务端 {@code @RequestParam(defaultValue = ...)} 决定，
  * 该值曾随台账红线 #2 的常量上收被误替换为全局 {@code DEFAULT_PAGE_SIZE}（50 → 20，事件凭空少 30 条）。
@@ -66,9 +68,9 @@ class TimelineControllerTest {
     }
 
     @Test
-    void getTimelineWithoutEventTypeDelegatesYearToApplicationService() {
-        when(timelineApplicationService.listEventsByYear(FAMILY_ID, 2024)).thenReturn(List.of(
-                event(1L, LocalDate.of(2024, 3, 1), "BIRTH", 10L)));
+    void getTimelineFetchesThroughTheVoEntryPointOnly() {
+        when(timelineApplicationService.listEventVOs(FAMILY_ID, 2024, null))
+                .thenReturn(List.of(event(1L, "2024-03-01", "BIRTH", 10L)));
 
         PageResult<TimelineEventVO> result = controller.getTimeline(2024, null, 1, 50, session())
                 .getData();
@@ -76,14 +78,13 @@ class TimelineControllerTest {
         assertEquals(1, result.getTotal());
         assertEquals("2024-03-01", result.getRecords().get(0).getDate());
         verify(timelineApplicationService, never()).listEvents(anyLong(), anyString());
+        verify(timelineApplicationService, never()).listEventsByYear(anyLong(), any());
     }
 
     @Test
-    void getTimelineWithEventTypeStillAppliesYearFilterInMemory() {
-        when(timelineApplicationService.listEvents(FAMILY_ID, "DEATH")).thenReturn(List.of(
-                event(2L, LocalDate.of(2020, 1, 5), "DEATH", 11L),
-                event(3L, LocalDate.of(2019, 6, 7), "DEATH", 12L),
-                event(4L, null, "DEATH", 13L)));
+    void getTimelinePassesYearAndTypeThroughUntouched() {
+        when(timelineApplicationService.listEventVOs(FAMILY_ID, 2020, "DEATH"))
+                .thenReturn(List.of(event(2L, "2020-01-05", "DEATH", 11L)));
 
         PageResult<TimelineEventVO> result = controller.getTimeline(2020, "DEATH", 1, 50, session())
                 .getData();
@@ -93,23 +94,22 @@ class TimelineControllerTest {
     }
 
     @Test
-    void getTimelineWithEventTypeOnlyKeepsEveryYear() {
-        when(timelineApplicationService.listEvents(FAMILY_ID, "BIRTH")).thenReturn(List.of(
-                event(5L, LocalDate.of(2020, 1, 5), "BIRTH", 14L),
-                event(6L, LocalDate.of(2019, 6, 7), "BIRTH", 15L)));
+    void getTimelineKeepsEveryRecordWhenNoFilterGiven() {
+        when(timelineApplicationService.listEventVOs(FAMILY_ID, null, "BIRTH")).thenReturn(List.of(
+                event(5L, "2020-01-05", "BIRTH", 14L),
+                event(6L, "2019-06-07", "BIRTH", 15L)));
 
         PageResult<TimelineEventVO> result = controller.getTimeline(null, "BIRTH", 1, 50, session())
                 .getData();
 
         assertEquals(2, result.getTotal());
         assertFalse(result.getRecords().isEmpty());
-        verify(timelineApplicationService, never()).listEventsByYear(anyLong(), any());
     }
 
     @Test
     void timelineDefaultsToPageOneAndSize50OnTheWire() throws Exception {
-        when(timelineApplicationService.listEventsByYear(FAMILY_ID, null)).thenReturn(List.of(
-                event(7L, LocalDate.of(2020, 1, 5), "BIRTH", 16L)));
+        when(timelineApplicationService.listEventVOs(FAMILY_ID, null, null))
+                .thenReturn(List.of(event(7L, LocalDate.now().toString(), "BIRTH", 16L)));
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
 
         mockMvc.perform(get("/api/timeline").session(session()))
@@ -126,13 +126,7 @@ class TimelineControllerTest {
         return session;
     }
 
-    private static TimelineEvent event(Long id, LocalDate date, String type, Long nodeId) {
-        TimelineEvent event = new TimelineEvent();
-        event.setId(id);
-        event.setFamilyId(FAMILY_ID);
-        event.setEventDate(date);
-        event.setEventType(type);
-        event.setNodeId(nodeId);
-        return event;
+    private static TimelineEventVO event(Long id, String date, String type, Long nodeId) {
+        return new TimelineEventVO(date, type, "描述", nodeId, null, false, id);
     }
 }

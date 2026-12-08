@@ -6,7 +6,6 @@ import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.PageResult;
 import com.mouhin.family.tree.common.dto.TimelineEventVO;
 import com.mouhin.family.tree.common.result.Result;
-import com.mouhin.family.tree.domain.entity.TimelineEvent;
 import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.web.security.RequireFamilyManager;
 import jakarta.servlet.http.HttpSession;
@@ -63,28 +62,22 @@ public class TimelineController extends BaseController {
         Set<Long> visibleNodeIds = visibilityService.resolveDetailVisibleNodeIds(familyId, userId);
         Set<Long> visibleRelationIds = visibilityService.resolveVisibleRelationIds(familyId, visibleNodeIds);
 
-        List<TimelineEvent> events = loadEvents(familyId, year, eventType);
+        List<TimelineEventVO> events = timelineApplicationService.listEventVOs(familyId, year, eventType);
 
         // 节点事件按可见节点过滤；关系事件要求关系仍存在且两端均可见
-        List<TimelineEvent> visibleEvents = events.stream()
+        List<TimelineEventVO> visibleEvents = events.stream()
                 .filter(event -> isEventVisible(event, visibleNodeIds, visibleRelationIds))
                 .toList();
 
-        // 转换为前端格式
-        List<TimelineEventVO> eventVOs = new ArrayList<>(visibleEvents.size());
-        for (TimelineEvent event : visibleEvents) {
-            eventVOs.add(toTimelineEventVO(event));
-        }
-
         // 分页处理
-        long total = eventVOs.size();
+        long total = visibleEvents.size();
         int fromIndex = (page - 1) * size;
         List<TimelineEventVO> pageRecords;
         if (fromIndex >= total) {
             pageRecords = new ArrayList<>();
         } else {
             int toIndex = (int) Math.min(fromIndex + size, total);
-            pageRecords = new ArrayList<>(eventVOs.subList(fromIndex, toIndex));
+            pageRecords = new ArrayList<>(visibleEvents.subList(fromIndex, toIndex));
         }
 
         log.info("Timeline query: familyId={}, year={}, eventType={}, page={}, size={}, totalEvents={}",
@@ -94,39 +87,7 @@ public class TimelineController extends BaseController {
         return Result.success(pageResult);
     }
 
-    /**
-     * 按事件类型或年份取事件列表，并在两者同时给定时补上按 eventType 查询缺省的年份过滤。
-     *
-     * @param familyId  家族ID
-     * @param year      指定年份，可为空
-     * @param eventType 事件类型，可为空
-     * @return 待可见性过滤的原始事件
-     */
-    private List<TimelineEvent> loadEvents(Long familyId, Integer year, String eventType) {
-        if (eventType == null || eventType.isBlank()) {
-            return timelineApplicationService.listEventsByYear(familyId, year);
-        }
-        List<TimelineEvent> events = timelineApplicationService.listEvents(familyId, eventType);
-        if (year == null) {
-            return events;
-        }
-        return events.stream()
-                .filter(e -> e.getEventDate() != null && e.getEventDate().getYear() == year)
-                .toList();
-    }
-
-    private static TimelineEventVO toTimelineEventVO(TimelineEvent event) {
-        return new TimelineEventVO(
-                event.getEventDate() != null ? event.getEventDate().toString() : "",
-                event.getEventType(),
-                event.getDescription(),
-                event.getNodeId(),
-                event.getRelationId(),
-                event.getNewlyAdded(),
-                event.getId());
-    }
-
-    private boolean isEventVisible(TimelineEvent event, Set<Long> visibleNodeIds,
+    private boolean isEventVisible(TimelineEventVO event, Set<Long> visibleNodeIds,
                                    Set<Long> visibleRelationIds) {
         if (visibleNodeIds == null) {
             return true;

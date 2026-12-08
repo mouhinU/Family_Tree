@@ -3,12 +3,12 @@ package com.mouhin.family.tree.web.controller.user;
 import com.mouhin.family.tree.web.controller.BaseController;
 import com.mouhin.family.tree.application.service.PhotoApplicationService;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
+import com.mouhin.family.tree.common.dto.PhotoCreateDTO;
 import com.mouhin.family.tree.common.dto.PhotoTagDTO;
 import com.mouhin.family.tree.common.dto.PhotoTagVO;
 import com.mouhin.family.tree.common.dto.PhotoVO;
 import com.mouhin.family.tree.common.exception.BusinessException;
 import com.mouhin.family.tree.common.result.Result;
-import com.mouhin.family.tree.domain.entity.FamilyPhoto;
 import com.mouhin.family.tree.web.storage.PhotoStorage;
 import com.mouhin.family.tree.web.security.NodeAccessActionEnum;
 import com.mouhin.family.tree.web.security.RequireNodeAccess;
@@ -102,11 +102,11 @@ public class PhotoController extends BaseController {
             // 类型与魔数校验、家族子目录落盘都在 PhotoStorage 内完成，familyId 只取自会话
             String fileName = photoStorage.store(familyId, userId, file);
 
-            FamilyPhoto photo = new FamilyPhoto();
-            photo.setTitle(resolveTitle(title, file.getOriginalFilename()));
-            photo.setDescription(description != null ? description.trim() : null);
-            photo.setPhotoUrl(photoStorage.urlOf(familyId, fileName));
-            PhotoVO vo = photoApplicationService.savePhoto(familyId, userId, username, photo);
+            PhotoCreateDTO create = new PhotoCreateDTO(
+                    resolveTitle(title, file.getOriginalFilename()),
+                    description != null ? description.trim() : null,
+                    photoStorage.urlOf(familyId, fileName));
+            PhotoVO vo = photoApplicationService.savePhoto(familyId, userId, username, create);
             return Result.success(vo);
         } catch (IOException e) {
             log.error("Failed to upload photo for user={}: {}", userId, e.getMessage(), e);

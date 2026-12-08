@@ -12,7 +12,7 @@ import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.AnniversaryDTO;
 import com.mouhin.family.tree.common.dto.FamilyRelationDTO;
 import com.mouhin.family.tree.common.exception.BusinessException;
-import com.mouhin.family.tree.domain.entity.TimelineEvent;
+import com.mouhin.family.tree.common.dto.TimelineEventVO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -66,11 +66,11 @@ class NodeDataVisibilityControllerTest {
 
     @Test
     void timeline_filtersHiddenNodeAndRelationEndpointsBeforePagination() {
-        TimelineEvent visible = event(1L, 1L, null);
-        TimelineEvent hiddenNode = event(2L, 99L, null);
-        TimelineEvent visibleRelation = event(4L, null, 11L);
-        TimelineEvent hiddenRelation = event(3L, null, 10L);
-        when(timelineService.listEventsByYear(FAMILY_ID, null))
+        TimelineEventVO visible = event(1L, 1L, null);
+        TimelineEventVO hiddenNode = event(2L, 99L, null);
+        TimelineEventVO visibleRelation = event(4L, null, 11L);
+        TimelineEventVO hiddenRelation = event(3L, null, 10L);
+        when(timelineService.listEventVOs(FAMILY_ID, null, null))
                 .thenReturn(List.of(visible, hiddenNode, visibleRelation, hiddenRelation));
         when(visibilityService.resolveDetailVisibleNodeIds(FAMILY_ID, USER_ID)).thenReturn(Set.of(1L, 2L));
         when(visibilityService.resolveVisibleRelationIds(FAMILY_ID, Set.of(1L, 2L))).thenReturn(Set.of(11L));
@@ -83,7 +83,7 @@ class NodeDataVisibilityControllerTest {
 
     @Test
     void timeline_missingRelationFailsClosed() {
-        when(timelineService.listEventsByYear(FAMILY_ID, null)).thenReturn(List.of(event(1L, null, 10L)));
+        when(timelineService.listEventVOs(FAMILY_ID, null, null)).thenReturn(List.of(event(1L, null, 10L)));
         when(visibilityService.resolveDetailVisibleNodeIds(FAMILY_ID, USER_ID)).thenReturn(Set.of(1L, 2L));
         when(visibilityService.resolveVisibleRelationIds(FAMILY_ID, Set.of(1L, 2L))).thenReturn(Set.of());
 
@@ -149,13 +149,8 @@ class NodeDataVisibilityControllerTest {
         verify(deathService).getUpcoming(FAMILY_ID, USER_ID, 7);
     }
 
-    private TimelineEvent event(Long id, Long nodeId, Long relationId) {
-        TimelineEvent event = new TimelineEvent();
-        event.setId(id);
-        event.setNodeId(nodeId);
-        event.setRelationId(relationId);
-        event.setEventDate(LocalDate.now());
-        return event;
+    private TimelineEventVO event(Long id, Long nodeId, Long relationId) {
+        return new TimelineEventVO(LocalDate.now().toString(), "BIRTH", "描述", nodeId, relationId, false, id);
     }
 
     private MockHttpSession session() {

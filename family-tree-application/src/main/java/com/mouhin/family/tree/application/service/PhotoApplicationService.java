@@ -1,5 +1,6 @@
 package com.mouhin.family.tree.application.service;
 
+import com.mouhin.family.tree.common.dto.PhotoCreateDTO;
 import com.mouhin.family.tree.common.dto.PhotoTagDTO;
 import com.mouhin.family.tree.common.dto.PhotoTagVO;
 import com.mouhin.family.tree.common.dto.PhotoVO;
@@ -55,11 +56,15 @@ public class PhotoApplicationService {
      * @param familyId 家族ID
      * @param userId   上传用户ID
      * @param username 上传用户名
-     * @param photo    照片领域对象（含标题、描述、访问地址）
+     * @param create   照片元数据（标题、描述、访问地址），领域对象在本方法内组装
      * @return 保存后的照片展示对象
      */
     @Transactional(rollbackFor = Exception.class)
-    public PhotoVO savePhoto(Long familyId, Long userId, String username, FamilyPhoto photo) {
+    public PhotoVO savePhoto(Long familyId, Long userId, String username, PhotoCreateDTO create) {
+        FamilyPhoto photo = new FamilyPhoto();
+        photo.setTitle(create.getTitle());
+        photo.setDescription(create.getDescription());
+        photo.setPhotoUrl(create.getPhotoUrl());
         photo.setFamilyId(familyId);
         photo.setUserId(userId);
         photo.setUsername(username);

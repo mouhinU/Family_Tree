@@ -1,5 +1,6 @@
 package com.mouhin.family.tree.application.service;
 
+import com.mouhin.family.tree.common.dto.TimelineEventVO;
 import com.mouhin.family.tree.common.enums.TimelineEventTypeEnum;
 import com.mouhin.family.tree.common.enums.TimelineSourceTypeEnum;
 import com.mouhin.family.tree.domain.entity.FamilyEvent;
@@ -202,6 +203,45 @@ public class TimelineApplicationService {
         return all.stream()
                 .filter(e -> e.getEventDate() != null && e.getEventDate().getYear() == year)
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * 查询时间线事件的展示对象（web 侧不再接触领域实体）
+     * <p>
+     * {@code eventType} 与 {@code year} 可同时给出：按类型查得的列表再补一道年份过滤。
+     *
+     * @param familyId  家族ID
+     * @param year      年份（可选，null 表示不限年份）
+     * @param eventType 事件类型（可选，null / 空白表示查全部类型）
+     * @return 时间线事件 VO 列表
+     */
+    public List<TimelineEventVO> listEventVOs(Long familyId, Integer year, String eventType) {
+        List<TimelineEvent> events = (eventType == null || eventType.isBlank())
+                ? listEventsByYear(familyId, year)
+                : filterByYear(listEvents(familyId, eventType), year);
+        return events.stream()
+                .map(TimelineApplicationService::toEventVO)
+                .collect(Collectors.toList());
+    }
+
+    private static List<TimelineEvent> filterByYear(List<TimelineEvent> events, Integer year) {
+        if (year == null) {
+            return events;
+        }
+        return events.stream()
+                .filter(e -> e.getEventDate() != null && e.getEventDate().getYear() == year)
+                .collect(Collectors.toList());
+    }
+
+    private static TimelineEventVO toEventVO(TimelineEvent event) {
+        return new TimelineEventVO(
+                event.getEventDate() != null ? event.getEventDate().toString() : "",
+                event.getEventType(),
+                event.getDescription(),
+                event.getNodeId(),
+                event.getRelationId(),
+                event.getNewlyAdded(),
+                event.getId());
     }
 
     /**

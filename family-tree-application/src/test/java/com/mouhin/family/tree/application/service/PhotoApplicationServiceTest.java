@@ -1,5 +1,6 @@
 package com.mouhin.family.tree.application.service;
 
+import com.mouhin.family.tree.common.dto.PhotoCreateDTO;
 import com.mouhin.family.tree.common.dto.PhotoTagDTO;
 import com.mouhin.family.tree.common.dto.PhotoTagVO;
 import com.mouhin.family.tree.common.dto.PhotoVO;
@@ -71,7 +72,7 @@ class PhotoApplicationServiceTest {
 
     @Test
     void savePhoto_success() {
-        FamilyPhoto photo = buildPhoto(null, USER_ID, "全家福", "/api/photos/1.jpg");
+        PhotoCreateDTO create = new PhotoCreateDTO("全家福", " 一张旧照  ", "/api/photos/1.jpg");
         when(familyPhotoRepository.save(any(FamilyPhoto.class))).thenAnswer(invocation -> {
             FamilyPhoto arg = invocation.getArgument(0);
             arg.setId(PHOTO_ID);
@@ -79,9 +80,15 @@ class PhotoApplicationServiceTest {
         });
         when(familyPhotoRepository.findTagsByPhotoId(PHOTO_ID)).thenReturn(List.of());
 
-        PhotoVO vo = photoApplicationService.savePhoto(FAMILY_ID, USER_ID, "测试用户", photo);
+        PhotoVO vo = photoApplicationService.savePhoto(FAMILY_ID, USER_ID, "测试用户", create);
 
+        ArgumentCaptor<FamilyPhoto> savedPhoto = ArgumentCaptor.forClass(FamilyPhoto.class);
+        verify(familyPhotoRepository).save(savedPhoto.capture());
+        FamilyPhoto photo = savedPhoto.getValue();
         assertEquals(PHOTO_ID, vo.getId());
+        assertEquals("全家福", photo.getTitle());
+        assertEquals(create.getDescription(), photo.getDescription());
+        assertEquals("/api/photos/1.jpg", photo.getPhotoUrl());
         assertEquals(FAMILY_ID, photo.getFamilyId());
         assertEquals(USER_ID, photo.getUserId());
         assertEquals("测试用户", photo.getUsername());
@@ -101,7 +108,7 @@ class PhotoApplicationServiceTest {
 
     @Test
     void savePhoto_blankTitle_fallsBackToDefaultTitle() {
-        FamilyPhoto photo = buildPhoto(null, USER_ID, "  ", "/api/photos/1.jpg");
+        PhotoCreateDTO create = new PhotoCreateDTO("  ", null, "/api/photos/1.jpg");
         when(familyPhotoRepository.save(any(FamilyPhoto.class))).thenAnswer(invocation -> {
             FamilyPhoto arg = invocation.getArgument(0);
             arg.setId(PHOTO_ID);
@@ -109,11 +116,12 @@ class PhotoApplicationServiceTest {
         });
         when(familyPhotoRepository.findTagsByPhotoId(PHOTO_ID)).thenReturn(List.of());
 
-        PhotoVO vo = photoApplicationService.savePhoto(FAMILY_ID, USER_ID, "测试用户", photo);
+        PhotoVO vo = photoApplicationService.savePhoto(FAMILY_ID, USER_ID, "测试用户", create);
 
-        assertEquals(FamilyPhoto.DEFAULT_TITLE, photo.getTitle());
+        ArgumentCaptor<FamilyPhoto> savedPhoto = ArgumentCaptor.forClass(FamilyPhoto.class);
+        verify(familyPhotoRepository).save(savedPhoto.capture());
+        assertEquals(FamilyPhoto.DEFAULT_TITLE, savedPhoto.getValue().getTitle());
         assertEquals(FamilyPhoto.DEFAULT_TITLE, vo.getTitle());
-        verify(familyPhotoRepository).save(photo);
     }
 
     // ========== 列表查询 ==========

@@ -5,7 +5,7 @@ import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.PhotoVO;
 import com.mouhin.family.tree.common.exception.BusinessException;
 import com.mouhin.family.tree.common.result.Result;
-import com.mouhin.family.tree.domain.entity.FamilyPhoto;
+import com.mouhin.family.tree.common.dto.PhotoCreateDTO;
 import com.mouhin.family.tree.web.controller.user.PhotoController;
 import com.mouhin.family.tree.web.storage.PhotoStorage;
 import org.junit.jupiter.api.BeforeEach;
@@ -145,15 +145,15 @@ class PhotoControllerTest {
 
     @Test
     void upload_usesSessionFamilyForUrlAndPersistsScopedAddress() throws IOException {
-        when(photoApplicationService.savePhoto(eq(FAMILY_ID), eq(USER_ID), eq("tester"), any(FamilyPhoto.class)))
+        when(photoApplicationService.savePhoto(eq(FAMILY_ID), eq(USER_ID), eq("tester"), any(PhotoCreateDTO.class)))
                 .thenReturn(new PhotoVO());
 
         Result<PhotoVO> result = photoController.upload(image(), " 全家福 ", null, session(FAMILY_ID));
 
         assertEquals(200, result.getCode());
-        ArgumentCaptor<FamilyPhoto> captor = ArgumentCaptor.forClass(FamilyPhoto.class);
+        ArgumentCaptor<PhotoCreateDTO> captor = ArgumentCaptor.forClass(PhotoCreateDTO.class);
         verify(photoApplicationService).savePhoto(eq(FAMILY_ID), eq(USER_ID), eq("tester"), captor.capture());
-        FamilyPhoto saved = captor.getValue();
+        PhotoCreateDTO saved = captor.getValue();
         assertEquals("全家福", saved.getTitle());
         assertNotNull(saved.getPhotoUrl());
         assertTrueSavedFile(saved.getPhotoUrl());
@@ -306,7 +306,7 @@ class PhotoControllerTest {
 
     private String uploadAndCaptureTitle(MultipartFile file, String title) {
         photoController.upload(file, title, null, session(FAMILY_ID));
-        ArgumentCaptor<FamilyPhoto> captor = ArgumentCaptor.forClass(FamilyPhoto.class);
+        ArgumentCaptor<PhotoCreateDTO> captor = ArgumentCaptor.forClass(PhotoCreateDTO.class);
         verify(photoApplicationService).savePhoto(eq(FAMILY_ID), eq(USER_ID), eq("tester"), captor.capture());
         return captor.getValue().getTitle();
     }
