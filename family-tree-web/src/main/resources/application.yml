@@ -38,11 +38,16 @@ spring:
       port: ${REDIS_PORT:6381}
       password: ${REDIS_PASSWORD:}
       database: ${REDIS_DATABASE:0}
-      # 显式超时：默认命令超时 60s，Redis 黑洞时单个登录请求会占住线程 >45s（实测），
-      # 线程池被拖满后整站不可用；收紧到 500ms 让降级路径秒级生效（本机回环 O(1) 命令足够宽裕）
+      # 显式命令超时：Lettuce 默认 60s，Redis 黑洞时单个登录请求会占住线程到该上限。
+      # 实测（SDR 4.0.7 / Lettuce 6.8.2，握手黑洞探针）：本值同时封顶握手等待，500ms 时最坏 ≈1.1s 抛
+      # RedisConnectionFailureException；去掉本值则挂满 60s。connect-timeout 只经 SocketOptions
+      # 管 TCP 建连，管不到握手响应。口径见 docs/known-version-pitfalls.md 第 6 节
       timeout: 500ms
       connect-timeout: 500ms
       lettuce:
+        # ⚠️ 本块当前不生效：Boot 在 pool.enabled 未显式置 true 时按 commons-pool2 是否在类路径
+        # 决定池化，而本仓库未声明该依赖 ⇒ 连接工厂跑 shared 单连接，下列上限与 max-wait 从未应用。
+        # 启用属 Part F 依赖变更，删除属配置清理，两者都不得夹进功能 PR
         pool:
           max-active: 16
           max-idle: 8
