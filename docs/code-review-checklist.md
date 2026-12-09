@@ -86,10 +86,10 @@
 
 ### E. 数据库 / 迁移类
 
-31. 新建表是否含 `id` / `gmt_create` / `gmt_modified` / `creator` / `modifier` / `is_deleted` 六字段（类型与语义）？存量表是否被误夹进功能 PR 改名 / 加列？（AGENTS.md C1 / [ADR-006](architecture-decisions.md)）**该项自 2026-12-05 起由 `MigrationConventionTest` 随 `./mvnw verify` 硬拦截**（只判版本号 > 47 的 `CREATE TABLE`，模板见 [data-and-migration-guideline.md](data-and-migration-guideline.md) §一），评审不再靠人肉数列；同时须核对 `is_deleted` 的 DO 侧配套：字段名 `deleted` + `@TableField("is_deleted")` + 列 `NOT NULL DEFAULT 0`，且**不得**另加 `@TableLogic`（全局 `logic-delete-field` 已接管，见 [known-version-pitfalls.md](known-version-pitfalls.md) §2）。
+31. 新建表是否含 `id` / `gmt_create` / `gmt_modified` / `creator` / `modifier` / `is_deleted` 六字段（类型与语义）？存量表是否被误夹进功能 PR 改名 / 加列？**存量 DO 是否新增了 `deleted` 字段**（经全局 `logic-delete-field` 会让该表查询静默追加 `deleted = 0`、`deleteById` 静默变 UPDATE；2026-12-09 起由 `LegacyLogicDeleteGuardTest` 随 `verify` 拦截，启用须白名单 + 双侧 `is_deleted` 迁移 + 唯一键复活流处理）？（AGENTS.md C1 / [ADR-006](architecture-decisions.md)）**该项自 2026-12-05 起由 `MigrationConventionTest` 随 `./mvnw verify` 硬拦截**（只判版本号 > 47 的 `CREATE TABLE`，模板见 [data-and-migration-guideline.md](data-and-migration-guideline.md) §一），评审不再靠人肉数列；同时须核对 `is_deleted` 的 DO 侧配套：字段名 `deleted` + `@TableField("is_deleted")` + 列 `NOT NULL DEFAULT 0`，且**不得**另加 `@TableLogic`（全局 `logic-delete-field` 已接管，见 [known-version-pitfalls.md](known-version-pitfalls.md) §2）。
 32. 迁移是否 h2 + mysql **两份同时提交**、文件名与版本号一致、无 MySQL 特有语法落在 h2 侧、遵循四段式改列？（[data-and-migration-guideline.md](data-and-migration-guideline.md) §三 / §四）**两侧脚本名等集与版本号不重复同样由 `MigrationConventionTest` 拦截**；若某侧故意缺失（如仅 MySQL 需要的语法），须先修订该分册口径而非把测试改松。
 33. 是否同步了顶版本的多处断言（`MysqlPersistenceIntegrationTest.LATEST_MIGRATION_VERSION`、AGENTS.md §0.1、tech-stack、known-version-pitfalls、RELEASE-SOP / README）？**已落库脚本是否被就地改动**（checksum 变化即生产 `validate` 失败）？注意 `MigrationConventionTest` **不在**该同步点清单内——它以常量 `SIX_FIELD_BASELINE_VERSION = 47` 冻结边界、不写顶版本号，新增迁移无需改它；把该常量抬到自己的版本号属规避门禁，评审须拒（[data-and-migration-guideline.md](data-and-migration-guideline.md) §四）。
-34. 更新是否刷新时间列与操作人审计（存量 `update_time` / 新表 `gmt_modified` + `modifier`）？是否只更新有改动的字段？（AGENTS.md C4）
+34. 更新是否刷新时间列与操作人审计（存量 `update_time` / 新表 `gmt_modified` + `modifier`）？是否只更新有改动的字段？（AGENTS.md C4）存量侧实测口径（2026-12-09，台账 G16 评估批）：11 张无 `update_time` 的表中 10 张为纯追加写入、0 处 `update`，故本项在其上无射程；唯一有 UPDATE 路径的是 `family_private_message.markRead`（无时间列可刷，属已知缺口而非新增违规）。
 
 ### F. 方法、测试与产物类
 
