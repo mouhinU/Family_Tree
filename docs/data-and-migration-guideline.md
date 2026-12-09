@@ -15,7 +15,7 @@
 - 索引命名：主键 `pk_字段名`、唯一索引 `uk_字段名`、普通索引 `idx_字段名`（实测如 `uk_relation_family_directed`、
   V35 的 `idx_log_family_time`——注意该名称未含表名，属存量偏差，新索引仍按 `idx_字段名` 口径命名）。
 - **新建表必备六字段**（AGENTS.md C1 / [ADR-006](architecture-decisions.md)）：`id`（`bigint unsigned` 自增）、`gmt_create`、
-  `gmt_modified`、`creator`、`modifier`、`is_deleted`。**该基线的建表实例仍为空**：49 个迁移脚本中，最近一次建表是 V43（`menu` / `role_menu`），
+  `gmt_modified`、`creator`、`modifier`、`is_deleted`。**该基线至今无建表实例**：自该门禁设立（2026-12-05）起，两侧新增的 V48 / V49 均为纯 `ALTER` 批，49 个迁移脚本中最近一次建表仍是 V43（`menu` / `role_menu`），
   当年按 `create_time` / `update_time` 建表；`is_deleted` 在 V48 亦**刻意不建该列**（见下两条与 §一末条），直至 V49 才以 **ALTER** 形态为 9 张白名单内容表补上。
   V48（2026-12-09，台账 G16 存量对齐批）把 34 张存量表的时间列更名为 `gmt_create` / `gmt_modified` 并补 `creator` /
   `modifier`，故该列名组合自 V48 起在仓库脚本里以 **ALTER** 形态存在。"下一张新表必须自带六字段"仍是硬约束，
