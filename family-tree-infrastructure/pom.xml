@@ -15,8 +15,9 @@
     <description>基础设施层：Repository 实现、DO 实体、Mapper、转换器</description>
 
     <properties>
-        <!-- 2026-11-30 现有测试基线：行覆盖率 11.6776% -->
-        <jacoco.minimum.line-coverage>0.1167</jacoco.minimum.line-coverage>
+        <!-- 2026-12-09 上调：阈值取当次实测 47.20%（1154/2445）下取整到 0.45；
+             原 2026-11-30 基线 11.6776% 系 G08 双向回归落地前的实测，已被 4 倍超越 -->
+        <jacoco.minimum.line-coverage>0.45</jacoco.minimum.line-coverage>
     </properties>
 
     <dependencies>

@@ -6,8 +6,11 @@ scope: >-
   （2026-12-02 实测 34 个类，覆盖全部 DO ⇄ 领域对象转换；无 XML mapper，无 MapStruct）
 reason: >-
   本仓库从未引入 MapStruct：根 pom.xml 的 <properties> / <dependencyManagement> 无该依赖，
-  也没有 annotation processor 配置。红线要求"新代码优先 MapStruct"在此处无法直接执行——
-  凭空写 @Mapper interface + Mappers.getMapper 会编译失败。
+  也没有 annotation processor 配置。AGENTS.md 原 §0.2 / C4 写作"新代码优先 MapStruct"，
+  该表述在此处无法直接执行——凭空写 @Mapper interface + Mappers.getMapper 会编译失败；
+  2026-12-09 已把该两处措辞订正为本仓库 pom 事实（沿用 infrastructure.converter 手写形态，
+  见附录 A「层间转换」行），故本例外的射程自该日起收窄为
+  "防止转换形态散落"，不再承担"豁免一条无法执行的优先表述"。scope 与命中数未变。
   存量 34 个手写转换器形态一致（final 工具类 + toDomain / toDO / toDomainList 静态方法），
   逐类加 Javadoc 例外声明属无意义 churn，故按包级一条记录登记。
 alternative: >-

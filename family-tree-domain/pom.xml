@@ -15,8 +15,9 @@
     <description>领域层：实体、值对象、领域服务、仓储接口、领域事件</description>
 
     <properties>
-        <!-- 2026-11-30 现有测试基线：行覆盖率 44.0678% -->
-        <jacoco.minimum.line-coverage>0.4406</jacoco.minimum.line-coverage>
+        <!-- 2026-12-09 上调：阈值取当次实测 57.10%（1098/1923）下取整到 0.55（容忍新增未覆盖行 ≤73 条）；
+             原 2026-11-30 基线 44.0678%；G2 阶梯的 0.55 档在本模块达成 -->
+        <jacoco.minimum.line-coverage>0.55</jacoco.minimum.line-coverage>
     </properties>
 
     <dependencies>

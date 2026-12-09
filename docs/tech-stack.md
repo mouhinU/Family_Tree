@@ -25,7 +25,7 @@
 | `spring-ai.version` | 2.0.0 | `spring-ai-bom` import + `spring-ai-starter-model-openai` | [pom.xml:35](../pom.xml#L35)、[:82-88](../pom.xml#L82) |
 | `lunar.version` | 1.7.8 | 农历 ↔ 阳历换算（`cn.6tail:lunar`） | [pom.xml:37](../pom.xml#L37)；前端另有 `static/js/lib/lunar.js`，**前后端必须同版本**以保证换算表一致 |
 | `h2.version` | **2.3.232** | 测试 / 本地文件库 | [pom.xml:38-39](../pom.xml#L38)：H2 2.4 移除 `DATETIME` 类型会破坏存量迁移脚本，故钉死，不得随手升级 |
-| `jacoco.version` / `jacoco.minimum.line-coverage` | 0.8.14 / 根 `0.00`，四模块覆盖 | 覆盖率报告与 `verify` 阶段阈值 | [pom.xml:40-42](../pom.xml#L40)、[:163-182](../pom.xml#L163)：`coverage-check` 绑 `verify`，阈值由模块 pom 覆盖（application `0.7574` / common `0.0612` / domain `0.4406` / infrastructure `0.1167`，取证 2026-12-04），四模块为**零余量硬阻断**；仅 `family-tree-web` 继承根 `0.00` 只报告。AGENTS.md A11 的 70% 仍是趋势目标（口径同 A11 / G2） |
+| `jacoco.version` / `jacoco.minimum.line-coverage` | 0.8.14 / 根 `0.00`，四模块覆盖 | 覆盖率报告与 `verify` 阶段阈值 | [pom.xml:40-42](../pom.xml#L40)、[:163-182](../pom.xml#L163)：`coverage-check` 绑 `verify`，阈值由模块 pom 覆盖（application `0.7574` / common `0.15` / domain `0.55` / infrastructure `0.45`，**2026-12-09 上调**，上调前 `0.0612` / `0.4406` / `0.1167` 取证 2026-12-04），四模块为**硬阻断且余量以最紧的 common 为准**；仅 `family-tree-web` 继承根 `0.00` 只报告。AGENTS.md A11 的 70% 仍是趋势目标（口径同 A11 / G2） |
 | `aliyun-dypnsapi.version` | 1.2.3 | 短信认证服务 `com.aliyun:dypnsapi20170525`（`SendSmsVerifyCode`） | [pom.xml:44](../pom.xml#L44) |
 | `embedded-redis.version` | 1.4.3 | 集成测试内嵌 Redis（`com.github.codemonstur:embedded-redis`），跑真实 Lua 与 RESP 协议 | [pom.xml:46](../pom.xml#L46) |
 | `family-tree.version` | 1.0.0-SNAPSHOT | 五个内部模块互相引用 | [pom.xml:47](../pom.xml#L47)，Part F 口径 |
@@ -93,7 +93,8 @@ family-tree-web             可执行 jar：controller / interceptor / filter / 
 - **MinIO / Milvus / PDFBox / Tika / POI / Resilience4j / springdoc-Swagger**：均不存在。文件存储是本地磁盘目录（`family-tree.photo.dir`），无对象存储；无向量检索；无文档解析；无熔断库（外部调用的韧性靠超时与开关）；无在线 API 文档。
 - **Checkstyle（2026-12-05 起为构建期硬门禁）**：根 [pom.xml](../pom.xml) 的 `maven-checkstyle-plugin 3.2.2` + `checkstyle 10.12.0`，执行 `red-line-check` 绑 `validate`，规则集 [config/checkstyle/checkstyle.xml](../config/checkstyle/checkstyle.xml)（**18 个检查**，与 AGENTS.md「清单校验方式」表同口径、只扫 `src/main`；G17 当批为 17 个，第 18 项 `UnusedImports` 于 2026-12-06 随该形态清理归零后入表）+ [suppressions.xml](../config/checkstyle/suppressions.xml)（唯一豁免 `domain.event` 的 9 个 `of(...)` 工厂）。故红线 #1 / #3 / #4 / #5 / #6（`SELECT *`）/ #7 / #8 / #11 / #17 与 §0.3 的 `@TableLogic`、分页常量单点、A12 的未使用 import**确由 CI 拦截**，PR 描述可就这些项声称"CI 已拦截"。
 - **Spotless / google-java-format：曾完整评估后否决**（台账 G17）——GJF(AOSP) 实测在本仓库改动集上**新增**红线违规（7 行 >120 字符、8 个方法体 >50 行）且无列宽配置项，全仓收敛需 churn 623 文件，故未引入；格式化类要求改由 Checkstyle 的 `LineLength` / `FileTabCharacter` / 行尾空白三项承担。
-- **PMD：仍未配置**；#2 魔法值、#3 的 4 空格缩进形态、#10 控制语句与大括号、#13 跨层 import、#14 事务时长、#16 安全底线**无门禁**，靠评审与 CodeRabbit，不得声称 CI 已拦截（见 G2）。
+- **PMD：经评估不排期（2026-12-09，台账 G17 残余 ③）**——6 个 pom 与 `.github/workflows/` 对 `pmd` 均 0 命中，属现状而非待办；再议触发条件与「若落地须绑 `validate` 即成为镜像构建门禁」的代价见 AGENTS.md G2 与该台账节。
+- **PMD 不排期后仍无门禁的红线**：#2 魔法值、#3 的 4 空格缩进形态、#10 控制语句与大括号、#13 跨层 import、#14 事务时长、#16 安全底线**无门禁**，靠评审与 CodeRabbit，不得声称 CI 已拦截（见 G2）。
 
 静态分析的实际形态是另外两个（都不是构建期硬门禁）：[qodana.yaml](../qodana.yaml) + `.github/workflows/qodana_code_quality.yml`（JetBrains Qodana，需 `QODANA_TOKEN`），以及 [coderabbit.yaml](../coderabbit.yaml)（CodeRabbit 评审，`path_filters` 已排除 `docs/**`，其 `path_instructions` 显式要求按 AGENTS.md 评审 Java）。
 
