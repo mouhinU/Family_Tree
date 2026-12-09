@@ -15,9 +15,11 @@
 - 索引命名：主键 `pk_字段名`、唯一索引 `uk_字段名`、普通索引 `idx_字段名`（实测如 `uk_relation_family_directed`、
   V35 的 `idx_log_family_time`——注意该名称未含表名，属存量偏差，新索引仍按 `idx_字段名` 口径命名）。
 - **新建表必备六字段**（AGENTS.md C1 / [ADR-006](architecture-decisions.md)）：`id`（`bigint unsigned` 自增）、`gmt_create`、
-  `gmt_modified`、`creator`、`modifier`、`is_deleted`。**该基线在本仓库尚无实例**：47 个迁移脚本里 `gmt_create` / `creator` /
-  `is_deleted` 命中 0，最近一次建表 V43（`menu` / `role_menu`）仍用 `create_time` / `update_time`。它是"下一张新表"的约束，
-  不是"已合规"的声明。
+  `gmt_modified`、`creator`、`modifier`、`is_deleted`。**该基线的建表实例仍为空**：48 个迁移脚本中，最近一次建表是 V43（`menu` / `role_menu`），
+  当年按 `create_time` / `update_time` 建表；`is_deleted` 在 V48 之前命中 0，V48 亦**刻意不建该列**（见下条与 §一末条）。
+  V48（2026-12-09，台账 G16 存量对齐批）把 34 张存量表的时间列更名为 `gmt_create` / `gmt_modified` 并补 `creator` /
+  `modifier`，故该列名组合自 V48 起在仓库脚本里以 **ALTER** 形态存在。"下一张新表必须自带六字段"仍是硬约束，
+  而**存量侧 `is_deleted` 仍缺**——它是按表决策，不是遗漏。
 - **该约束自 2026-12-05 起是硬门禁，不再只靠评审**：[MigrationConventionTest](../family-tree-web/src/test/java/com/mouhin/family/tree/web/integration/MigrationConventionTest.java)
   （随 `./mvnw verify` 执行）扫 `classpath:db/migration/{h2,mysql}/*.sql`，对**版本号 > 47** 的每个 `CREATE TABLE` 断言六列齐备，
   并断言双方言脚本名集合互为等集、版本号不重复。基线号以常量 `SIX_FIELD_BASELINE_VERSION = 47` 冻结，V47 及以前的存量表
@@ -62,8 +64,13 @@
   `UPDATE`（无需 `@TableLogic`），若历史行是 `NULL` 会被整体过滤成"查不到"；② H2 侧无 `ON UPDATE`，`gmt_modified`
   与 `modifier` 必须由 app 层在更新时写入（AGENTS.md C4），两侧行为差异属评审项；③ `creator` 插入后不得改写，
   `modifier` 每次变更刷新。
-- **存量表冻结口径**（需点名授权才能动，禁止夹进功能 PR）：`create_time` / `update_time` 为同义过渡字段，更新时必须刷新；
-  操作人审计由 `operation_log` 承担；逻辑删除未启用，删除为物理删除。
+- **存量表口径（2026-12-09 随 V48 更新）**：34 张业务表的 `create_time` / `update_time` 已更名为 `gmt_create` /
+  `gmt_modified`（23 张纯更名 + 11 张纯追加表按 §三"四段式"补列并按 `gmt_create` 回填后收紧 `NOT NULL`），并全表补
+  `creator` / `modifier`（`varchar(64) NOT NULL DEFAULT 'sys'`）。三点仍成立：① **生产侧要等发版执行 V48**，发版前现网
+  列名仍是 `create_time` / `update_time`；② 全仓 **0 个 `MetaObjectHandler` / `FieldFill`**，故写入的 `creator` / `modifier`
+  恒为默认值 `'sys'`（仅 `family` / `family_snapshot` 由 V48 用 `creator_id` 回填），操作人真源仍由 `operation_log` 承担；
+  ③ 逻辑删除仍未启用（无 `is_deleted` 列、DO 无 `deleted` 字段），删除为物理删除。此后**禁止在功能 PR 中夹带任何
+  时间列改名**，也禁止为个别表补 `is_deleted`——启用须走 §一末条的白名单路径与点名授权（ADR-006）。
 - **惰性配置陷阱**（口径已按 C1 订正，2026-12-05）：`application.yml` 配置的 `logic-delete-field: deleted` 当前无行为，
   触发点是 **DO 字段名**而非列名。因此——新表按 C1 带 `is_deleted` 且 DO 写 `deleted` 字段，属**预期启用**逻辑删除，
   不受本条限制；本条禁止的是两种"半套"形态：**给存量表补 `deleted` 列 / 字段**（该表查询语义当场改变，须走 ADR-006
@@ -87,8 +94,10 @@
 ## 三、H2 与 MySQL 的方言差异
 
 - 迁移脚本**按方言分目录双份维护**，同版本号两份文件名一致：
-  `family-tree-web/src/main/resources/db/migration/h2`（47 个）与 `.../migration/mysql`（47 个），当前顶版 **V47**。
-- H2 侧不使用 MySQL 特有语法：`COMMENT`、`UNSIGNED`、`ON UPDATE CURRENT_TIMESTAMP`、内联 `INDEX`；H2 用
+  `family-tree-web/src/main/resources/db/migration/h2`（48 个）与 `.../migration/mysql`（48 个），当前顶版 **V48**。
+- H2 侧不使用 MySQL 特有语法：`COMMENT`、`UNSIGNED`、`ON UPDATE CURRENT_TIMESTAMP`、内联 `INDEX`；收紧非空用
+  `ALTER TABLE t ALTER COLUMN c SET NOT NULL` 而非 MySQL 的 `MODIFY COLUMN`（V48 两侧脚本即按此分写，
+  故两侧语句**条数不等而语义等集**——`MigrationConventionTest` 按"表集合等集"而非行数比对）；H2 用
   `ADD COLUMN IF NOT EXISTS` / `CREATE UNIQUE INDEX IF NOT EXISTS`，MySQL 用 `BIGINT UNSIGNED`、`ADD UNIQUE KEY`、
   生成列需 `STORED`。
 - H2 2.3.232 严格模式：`selectCount` 不能带 `ORDER BY`；标识符大小写敏感，故列名一律小写裸写（现状脚本未加引号，
@@ -127,7 +136,8 @@
 > # 双方言数量与顶版必须一致
 > for d in h2 mysql; do printf "%s %s " "$d" "$(ls family-tree-web/src/main/resources/db/migration/$d | wc -l)"; \
 >   ls family-tree-web/src/main/resources/db/migration/$d | sort -V | tail -1; done
-> # 六字段基线落地进度（V47 及以前现状全为 0，属 ADR-006 冻结；V48 起新表必须齐备，由测试拦截）
+> # 六字段基线落地进度（建表口径：V48 之前为 0，V49 起新建表必须齐备并由测试拦截；
+#   V48 为存量 ALTER 批，故该 grep 现会命中 V48 自身的 ALTER 语句与注释，is_deleted 仍 0 命中建列）
 > grep -rn -e 'gmt_create' -e 'creator' -e 'is_deleted' family-tree-web/src/main/resources/db/migration || echo 0
 > # 逻辑删除惰性配置未被存量表触发（新表按 C1 启用是预期，存量表出现即须评审）
 > grep -rn --include='*.java' 'private .*deleted' family-tree-*/src/main; grep -rn '@TableLogic' family-tree-*/src/main

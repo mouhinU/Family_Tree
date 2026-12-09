@@ -145,7 +145,7 @@ compose 用 `SPRING_PROFILES_ACTIVE=mysql,ecs`：`mysql` 给数据源与 Flyway�
 | `SPRING_PROFILES_ACTIVE=mysql,ecs`（compose 默认；**现网 k3s 是 `mysql`**） | [`application-mysql.yml`](../../family-tree-web/src/main/resources/application-mysql.yml) | `db/migration/mysql` | mysql + redis + app |
 | `SPRING_PROFILES_ACTIVE=h2,ecs` | [`application-h2.yml`](../../family-tree-web/src/main/resources/application-h2.yml) | `db/migration/h2` | redis + app |
 
-两侧迁移脚本各 **47** 个文件、顶版 **V47**、文件名集合互为等集（2026-12-08 复测 `ls .../db/migration/{h2,mysql} | wc -l` = 47 / 47，由 `MigrationConventionTest` 随 `./mvnw verify` 断言等集与版本不重复），表结构对齐。别把这里的 `h2` 和仓库里那份 `application-dev.yml` 混用：`dev` 是本地 `mvnw spring-boot:run` 的开发形态（库文件写死 `./data/family-tree`、控制台默认开、不带 `ecs` 的反代/Cookie 形态），ECS 上的备用形态是 `h2,ecs`（库文件走 `H2_DATA_PATH`，控制台默认关）。
+两侧迁移脚本各 **48** 个文件、顶版 **V48**、文件名集合互为等集（2026-12-09 复测 `ls .../db/migration/{h2,mysql} | wc -l` = 48 / 48，由 `MigrationConventionTest` 随 `./mvnw verify` 断言等集与版本不重复），表结构对齐。**⚠ V48 是 2026-12-09 经点名授权的存量审计列对齐批，只在仓库侧；生产 ECS 库当前仍停在顶版 47、时间列仍叫 `create_time` / `update_time`**——发版执行 V48 前不得把本行当作现网事实引用，执行须先 mysqldump 备份（见 `RELEASE-SOP.md`），执行后复测现网列名。别把这里的 `h2` 和仓库里那份 `application-dev.yml` 混用：`dev` 是本地 `mvnw spring-boot:run` 的开发形态（库文件写死 `./data/family-tree`、控制台默认开、不带 `ecs` 的反代/Cookie 形态），ECS 上的备用形态是 `h2,ecs`（库文件走 `H2_DATA_PATH`，控制台默认关）。
 
 ```bash
 # 切到 H2（省掉 mysql 的 512m 配额 / 实测 149Mi）
@@ -158,7 +158,7 @@ docker compose -f docker-compose.yml --env-file .env up -d --no-deps family-tree
 三个必须知道的限制：
 
 1. **redis 省不掉**：`family-tree-web` 依赖 `spring-boot-starter-session-data-redis`，会话外置；`LoginAttemptService` 又直接用 `StringRedisTemplate` 数登录失败次数。实测（本机一次性容器，2026-11-22）：没有 redis 时应用**照样启动、health 照样 200**（Lettuce 是懒连接），但登录请求会先卡住约 **60s**（连接超时），然后返回 `{"code":500,"message":"系统内部错误"}` —— HTTP 状态码仍是 200，因为异常被 `Result` 包装兜住了。所以症状不是「报错」而是「转圈一分钟然后说系统内部错误」，别和「选错数据库」混为一谈。
-2. **切过去是空库**：H2 与 MySQL 之间没有数据搬运路径，`h2` 那 **47** 条迁移（顶版 V47）会从零建出一套 schema。现有 `family_tree` 库的数据不会跟过去；`backup.sh` 与 `ecs-setup.sh` 的 `data/import/repair` 阶段也全部按 MySQL 写死，H2 形态下这些阶段不要用。
+2. **切过去是空库**：H2 与 MySQL 之间没有数据搬运路径，`h2` 那 **48** 条迁移（顶版 V48）会从零建出一套 schema。现有 `family_tree` 库的数据不会跟过去；`backup.sh` 与 `ecs-setup.sh` 的 `data/import/repair` 阶段也全部按 MySQL 写死，H2 形态下这些阶段不要用。
 3. **`ecs-setup.sh` 不认识这个开关**：脚本各阶段仍按 mysql 三容器编排（`status` 会报 mysql 不在）。它就是「内存更小的机器上手起一套自用库」的备用形态，不是第二条受支持的发版路径。
 
 为什么不能直接用 `prod`（同一镜像、同一账号、本机实测）：

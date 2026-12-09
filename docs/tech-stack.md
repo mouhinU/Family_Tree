@@ -148,7 +148,7 @@ docker compose up -d                             # 本机数据栈（ft-mysql / 
 ```
 
 - 改动入口：接口看 `family-tree-web`，用例与事务看 `family-tree-application`，业务规则看 `family-tree-domain`，SQL / DO / 外部适配看 `family-tree-infrastructure`，契约与工具看 `family-tree-common`。
-- 迁移脚本双份维护在 `family-tree-web/src/main/resources/db/migration/{h2,mysql}`（各 47 个，顶版 V47）。
+- 迁移脚本双份维护在 `family-tree-web/src/main/resources/db/migration/{h2,mysql}`（各 48 个，顶版 V48＝34 张存量表审计列对齐批，纯 ALTER 不含建表）。
 
 ## 9. CI 与发布链（真源是 workflow 文件）
 
