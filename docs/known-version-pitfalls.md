@@ -2,7 +2,7 @@
 
 > 从 [AGENTS.md](../AGENTS.md) 附录 B 迁出（附录 A"已知版本陷阱位置"行记录迁出理由）。
 > **适用范围**：仅当前版本组合生效——Java 21 / Spring Boot 4.0.8 / MyBatis-Plus 3.5.17（`mybatis-plus-spring-boot4-starter`）/ Flyway（**两侧顶版同为 V49**，生产侧 V48 随 v105、V49 随 v106 于 2026-12-09 停机执行）/ MySQL 8 + H2 2.3.232 / Redis（Spring Session Data Redis）。任一版本变动都须重新核对，不得把本文当作永恒规律。
-> **复核时间**：2026-12-02。真源优先级见 AGENTS.md §0.1：`pom.xml` > 磁盘目录 > 本文件。
+> **复核时间**：2026-12-02；第 8 节（`FieldFill`）取证于 2026-12-09，反编译对象为 `~/.m2` 内 `mybatis-plus-core-3.5.17.jar`。真源优先级见 AGENTS.md §0.1：`pom.xml` > 磁盘目录 > 本文件。
 
 ## 1. MyBatis-Plus 3.5.x `BaseMapper` 重载导致 Mockito 歧义
 
@@ -79,7 +79,20 @@
 
 详见 [deploy/ecs/RELEASE-SOP.md](../deploy/ecs/RELEASE-SOP.md)。
 
-## 8. 命中即停：不要在文档或代码里"顺手修"这些
+## 8. MyBatis-Plus 3.5.17 `FieldFill`：不登记 `fill` 就不回调，登记了就不再判空
+
+两条语义都在本批实测踩到（2026-12-09，随台账 G34 / ADR-008 落地 `creator` / `modifier` 审计填充器时），均由反编译 `~/.m2` 内的 `mybatis-plus-core-3.5.17.jar` 取证，不是推测：
+
+| 现象 | 根因（真源在 MP 源码，非本仓库配置） | 处理 |
+|---|---|---|
+| 写了 `@Component` 的 `MetaObjectHandler`，插入后 `creator` 仍是数据库默认值 `sys`——**填充器一次都没被调用** | `MybatisParameterHandler` 只在 `TableInfo.isWithInsertFill()` / `isWithUpdateFill()` 为真时才调 `insertFill` / `updateFill`，而这两个标志**仅由字段上的 `@TableField(fill = …)` 派生**。只在 yml 或 handler 里做文章永远不会生效 | 每个要填充的字段必须显式写 `fill`：`creator` 用 `FieldFill.INSERT`、`modifier` 用 `FieldFill.INSERT_UPDATE`。本批 34 个 DO 各补 2 处（共 68 处注解）；复核命令见台账 §8 G34 |
+| 加了 `fill` 之后，未绑定操作人的插入报 `NULL not allowed for column "CREATOR"`（H2 23502） | `TableFieldInfo.getInsertSqlPropertyMaybeIf` / `getInsertSqlColumnMaybeIf` / `getSqlSet` 在 `withInsertFill` / `withUpdateFill` 为真时**直接返回无条件片段**，跳过 `<if test="… != null">` 判空，故 `insertStrategy` / `updateStrategy` 对带 `fill` 的列**无效**——handler 留 null，SQL 就写 `creator = null` | handler 必须**保证有值**：本仓库 `AuditFieldMetaObjectHandler` 在插入时无登录态写 `sys`（与列的 `NOT NULL DEFAULT 'sys'` 同值），更新时无登录态则保留实体自带旧值、旧值缺失才写 `sys`。带 `fill` 的列**不能依赖数据库默认值兜底**，默认值只在完全不带该列时生效 |
+| `update(null, wrapper)` 后 `modifier` 没变，且无报错 | 该形态没有 `et` 实体参数，`MybatisParameterHandler` 的 `updateFill` 分支拿不到待填充对象，**静默不填充**（wrapper 里手写 `set` 是唯一出路） | 属已知缺口而非本表要修的坑：现仓 17 处 / 9 个仓储实现，逐处清单、影响与升级路径见 ADR-008 缺口 ①，行为锚 `AuditFieldFillPersistenceTest.wrapperUpdateWithoutEntityLeavesModifierStale` |
+
+- **`ThreadLocal` 侧的配套约束**（红线 #8）：填充器读的线程上下文由 [OperatorAuditContextFilter](../family-tree-web/src/main/java/com/mouhin/family/tree/web/filter/OperatorAuditContextFilter.java) 绑定、**必在 `finally` 解绑**——Tomcat 线程池复用线程时残留的操作人会把下一个用户的写标成上一个人的账号，且这种污染在功能测试里看不出来。异步 / `@TransactionalEventListener` / 虚拟线程内不继承该绑定（`OperatorContextHolderTest.workerThreadDoesNotInheritTheBinding` 锁住），故这类写入落 `sys` 属**预期**。
+- **不要顺手做的事**：① 为个别表另写第二个 `MetaObjectHandler`（全局装配点只有一个 `globalConfig.setMetaObjectHandler`，后注册者覆盖前者）；② 给 `creator` / `modifier` 去掉 `fill` 改回"业务代码手工 set"（正是本批消除的形态，C4 的 MUST 又回到靠纪律）；③ 为绕过 null 违规而把列改成可空（历史行的 `NULL` 与"系统写入"将不可区分）。
+
+## 9. 命中即停：不要在文档或代码里"顺手修"这些
 
 - 迁移文件校验和、已上线表结构、`is_deleted` / 逻辑删除启用属破坏性变更，需点名授权（AGENTS.md §0.3、C1；本文第 2 节）。
 - 覆盖率阈值、Checkstyle / Spotless 引入属构建配置变更，须单独提交（AGENTS.md G2 / A11）。**2026-12-05 实测补充**：Checkstyle 已按该规矩单独落地（`maven-checkstyle-plugin 3.2.2` + checkstyle 10.12.0，绑 `validate`），两处插件级踩坑记录在案——① 判定桶：规则集 `severity=error` 时命中落入插件的 errors 桶、由 `failsOnError` 而非 `failOnViolation` 控制，于是"只报告"模式失效；须 `severity=warning` + pom `violationSeverity=warning`，让 `checkstyle.failOnViolation` 成为唯一开关。② 容器归属：`FileTabCharacter` 只能挂 Checker（挂 TreeWalker 报 `TreeWalker is not allowed as a parent of FileTabCharacter`）且**没有** `message` 属性；写错时该检查不产出命中，首轮"0 命中"属假阴性，须用故意违规的探针复测。另 checkstyle 10.x 已移除 `LineSeparator` 模块（LF 判定改用 Checker 级 `NewlineAtEndOfFile(lineSeparator=lf)` + `RegexpMultiline` 匹配 `\r`）且 `LineLength` 上移 Checker 级、`MethodName` 的长度上限并入 `format` 正则表达。Spotless + google-java-format 同批**否决**（GJF 无列宽配置项、重排 Javadoc 与长 SQL 拼接会新增 >120 行与 >50 行方法），见台账 G17。
