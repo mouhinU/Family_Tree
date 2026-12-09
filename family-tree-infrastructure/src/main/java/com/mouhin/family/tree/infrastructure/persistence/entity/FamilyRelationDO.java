@@ -73,7 +73,9 @@ public class FamilyRelationDO {
     @Version
     private Integer version;
 
+    @TableField("gmt_create")
     private LocalDateTime createTime;
 
+    @TableField("gmt_modified")
     private LocalDateTime updateTime;
 }

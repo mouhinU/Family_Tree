@@ -21,7 +21,8 @@ public interface RoleMapper extends BaseMapper<RoleDO> {
      * @param roleKey 角色标识
      * @return 角色数据对象
      */
-    @Select("SELECT id, role_key, role_name, scope_type, role_weight, remark, create_time, update_time "
+    @Select("SELECT id, role_key, role_name, scope_type, role_weight, remark, "
+            + "gmt_create AS create_time, gmt_modified AS update_time "
             + "FROM role WHERE role_key = #{roleKey} FOR UPDATE")
     RoleDO selectByKeyForUpdate(@Param("roleKey") String roleKey);
 }

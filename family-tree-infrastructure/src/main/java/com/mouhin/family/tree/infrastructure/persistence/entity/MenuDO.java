@@ -35,6 +35,8 @@ public class MenuDO {
     @TableField("family_overridable")
     private Integer familyOverridable;
     private Integer orderNo;
+    @TableField("gmt_create")
     private LocalDateTime createTime;
+    @TableField("gmt_modified")
     private LocalDateTime updateTime;
 }

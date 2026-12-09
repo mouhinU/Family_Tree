@@ -1,6 +1,7 @@
 package com.mouhin.family.tree.infrastructure.persistence.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Getter;
@@ -37,6 +38,8 @@ public class FamilySettingDO {
      */
     private String settingValue;
 
+    @TableField("gmt_create")
     private LocalDateTime createTime;
+    @TableField("gmt_modified")
     private LocalDateTime updateTime;
 }

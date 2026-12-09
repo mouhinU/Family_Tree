@@ -76,10 +76,12 @@ public class TimelineEventDO {
     /**
      * 创建时间
      */
+    @TableField("gmt_create")
     private LocalDateTime createTime;
 
     /**
      * 更新时间
      */
+    @TableField("gmt_modified")
     private LocalDateTime updateTime;
 }

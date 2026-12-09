@@ -76,7 +76,9 @@ public class SysUserDO {
     @TableField("must_change_password")
     private Boolean mustChangePassword;
 
+    @TableField("gmt_create")
     private LocalDateTime createTime;
 
+    @TableField("gmt_modified")
     private LocalDateTime updateTime;
 }

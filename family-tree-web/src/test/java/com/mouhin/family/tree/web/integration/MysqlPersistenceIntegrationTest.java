@@ -45,7 +45,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class MysqlPersistenceIntegrationTest {
 
-    private static final String LATEST_MIGRATION_VERSION = "47";
+    private static final String LATEST_MIGRATION_VERSION = "48";
+
+    /** V48 存量对齐批覆盖的业务表数（不含 {@code flyway_schema_history}）。 */
+    private static final int ALIGNED_TABLE_COUNT = 34;
     private static final String REMOVED_ADD_ROOT_MENU_KEY = "ADD_ROOT";
     private static final int MENU_COUNT = 22;
     private static final int ROLE_GRANT_COUNT = 64;
@@ -101,6 +104,29 @@ class MysqlPersistenceIntegrationTest {
                 "SELECT column_default FROM information_schema.columns "
                         + "WHERE table_schema = DATABASE() AND table_name = 'family_node' AND column_name = 'version'",
                 String.class));
+    }
+
+    /**
+     * V48 存量对齐批在真实 MySQL 8 上的落库形态（H2 侧由 MigrationConventionTest 与全量集成测试覆盖）。
+     */
+    @Test
+    void legacyAuditColumnsAlignedOnRealMysql() {
+        assertEquals(Integer.valueOf(ALIGNED_TABLE_COUNT), jdbcTemplate.queryForObject(
+                "SELECT COUNT(DISTINCT table_name) FROM information_schema.columns "
+                        + "WHERE table_schema = DATABASE() AND column_name = 'gmt_create'",
+                Integer.class), "34 张业务表应全部完成 create_time 更名");
+        assertEquals(Integer.valueOf(0), jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.columns "
+                        + "WHERE table_schema = DATABASE() AND column_name IN ('create_time', 'update_time')",
+                Integer.class), "更名后不应残留旧时间列名");
+        assertEquals(Integer.valueOf(ALIGNED_TABLE_COUNT), jdbcTemplate.queryForObject(
+                "SELECT COUNT(DISTINCT table_name) FROM information_schema.columns "
+                        + "WHERE table_schema = DATABASE() AND column_name = 'creator' AND data_type = 'varchar'",
+                Integer.class), "creator 应为 varchar 审计列");
+        assertEquals(Integer.valueOf(0), jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.columns "
+                        + "WHERE table_schema = DATABASE() AND column_name = 'is_deleted'",
+                Integer.class), "V48 刻意不含 is_deleted，启用逻辑删除须按表另行授权");
     }
 
     @Test

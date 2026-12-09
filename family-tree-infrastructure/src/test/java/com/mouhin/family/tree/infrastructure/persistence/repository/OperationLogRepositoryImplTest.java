@@ -72,9 +72,9 @@ class OperationLogRepositoryImplTest {
         assertTrue(sql.contains("family_id = ?"), sql);
         assertTrue(sql.contains("operation_type = ?"), sql);
         assertTrue(sql.contains("(username LIKE ? OR operation_desc LIKE ?)"), sql);
-        assertTrue(sql.contains("create_time >= ?"), sql);
-        assertTrue(sql.contains("create_time <= ?"), sql);
-        assertTrue(sql.endsWith("ORDER BY create_time DESC,id DESC LIMIT 20 OFFSET 40"), sql);
+        assertTrue(sql.contains("gmt_create >= ?"), sql);
+        assertTrue(sql.contains("gmt_create <= ?"), sql);
+        assertTrue(sql.endsWith("ORDER BY gmt_create DESC,id DESC LIMIT 20 OFFSET 40"), sql);
     }
 
     @Test
@@ -90,8 +90,8 @@ class OperationLogRepositoryImplTest {
         assertTrue(sql.contains("(username LIKE ? OR operation_desc LIKE ?)"), sql);
         assertFalse(sql.contains("family_id = ?"), sql);
         assertFalse(sql.contains("operation_type = ?"), sql);
-        assertFalse(sql.contains("create_time >= ?"), sql);
-        assertFalse(sql.contains("create_time <= ?"), sql);
+        assertFalse(sql.contains("gmt_create >= ?"), sql);
+        assertFalse(sql.contains("gmt_create <= ?"), sql);
     }
 
     @Test
@@ -103,7 +103,7 @@ class OperationLogRepositoryImplTest {
         String sql = capturedListSql();
         assertFalse(sql.contains("operation_type"), sql);
         assertFalse(sql.contains("LIKE"), sql);
-        assertTrue(sql.endsWith("ORDER BY create_time DESC,id DESC LIMIT 20 OFFSET 0"), sql);
+        assertTrue(sql.endsWith("ORDER BY gmt_create DESC,id DESC LIMIT 20 OFFSET 0"), sql);
     }
 
     @Test

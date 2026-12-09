@@ -26,9 +26,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code ./mvnw verify} 硬拦截：
  * <ul>
  *   <li>h2 与 mysql 两侧脚本名逐一对应、版本号不重复；</li>
- *   <li>版本号 <b>大于</b> {@value #SIX_FIELD_BASELINE_VERSION} 的每个 {@code CREATE TABLE} 必须声明六个审计列。</li>
+ *   <li>版本号 <b>大于</b> {@value #SIX_FIELD_BASELINE_VERSION} 的每个 {@code CREATE TABLE} 必须声明六个审计列；</li>
+ *   <li>V48 存量审计列对齐批在 h2 与 mysql 两侧覆盖同一张表集合（{@link #legacyAuditColumnAlignmentCoversBothDialectsEqually()}）。</li>
  * </ul>
- * V47 及以前的建表脚本属 ADR-006 冻结的存量表（{@code create_time} / {@code update_time} 为同义过渡字段），不在射程内。
+ * V47 及以前的建表脚本属 ADR-006 冻结的存量表，不在该断言射程内；其 {@code create_time} / {@code update_time}
+ * 已由 V48 更名为 {@code gmt_create} / {@code gmt_modified}（见 {@link #legacyAuditColumnAlignmentCoversBothDialectsEqually()}）。
  * {@link #auditColumnDetectorFlagsBaselineEraScript()} 以真实的 V43 脚本反证检测器自身有效，
  * 不让「下一个新表」成为该逻辑的第一次也是唯一一次执行。
  *
@@ -37,15 +39,27 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class MigrationConventionTest {
 
-    /** 六字段基线生效边界：V47（含）之前为存量冻结，V48 起新建表必须齐备六字段。 */
+    /** 六字段基线生效边界：V47（含）之前为存量冻结，之后的新建表必须齐备六字段。 */
     private static final int SIX_FIELD_BASELINE_VERSION = 47;
 
-    /** 基线取证（2026-12-05，台账 G16）：双方言各 47 支脚本、各 34 条建表语句，作为下界防止扫描空转。 */
+    /** 基线取证（2026-12-05 登记，2026-12-09 随 V48 复跑）：双方言各 48 支脚本、各 34 条建表语句，作下界防空转。 */
     private static final int MIN_CREATE_TABLE_BLOCKS_PER_DIALECT = 34;
 
     /** 六个必备审计列（AGENTS.md C1）。 */
     private static final List<String> REQUIRED_AUDIT_COLUMNS =
             List.of("id", "gmt_create", "gmt_modified", "creator", "modifier", "is_deleted");
+
+    /** 存量审计列对齐批的版本号（台账 G16，2026-12-09）。 */
+    private static final int LEGACY_ALIGNMENT_VERSION = 48;
+
+    /** 存量业务表数（34 张 @TableName 表，不含 {@code flyway_schema_history}）。 */
+    private static final int LEGACY_TABLE_COUNT = 34;
+
+    /** 其中 V48 之前已有 {@code update_time}、走更名而非补列的表数。 */
+    private static final int LEGACY_UPDATE_RENAME_COUNT = 23;
+
+    /** 其中纯追加写入、由 V48 补 {@code gmt_modified} 的表数（= 上两者之差）。 */
+    private static final int LEGACY_MODIFIED_ADDED_COUNT = LEGACY_TABLE_COUNT - LEGACY_UPDATE_RENAME_COUNT;
 
     /** V43（{@code menu} / {@code role_menu}）为基线期最后一次建表，只含 {@code id} 一个必备列。 */
     private static final int BASELINE_ERA_VERSION = 43;
@@ -62,6 +76,20 @@ class MigrationConventionTest {
     /** 建表起始行：{@code CREATE TABLE [IF NOT EXISTS] 名称 (}，括号后余文计入列定义。 */
     private static final Pattern CREATE_TABLE_START = Pattern.compile(
             "(?i)^\\s*create\\s+table\\s+(?:if\\s+not\\s+exists\\s+)?[`\"]?(?<name>[a-z0-9_]+)[`\"]?\\s*\\((?<tail>.*)$");
+
+    /** 表名与列名两侧的反引号 / 双引号可选。 */
+    private static final String OPT_QUOTE = "[`\"]?";
+
+    /** {@code ALTER TABLE t RENAME COLUMN a TO b}，分组 1 表名、2 原列名、3 新列名。 */
+    private static final Pattern RENAME_COLUMN = Pattern.compile(
+            "(?i)^\\s*alter\\s+table\\s+" + OPT_QUOTE + "([a-z0-9_]+)" + OPT_QUOTE
+                    + "\\s+rename\\s+column\\s+" + OPT_QUOTE + "(\\w+)" + OPT_QUOTE
+                    + "\\s+to\\s+" + OPT_QUOTE + "(\\w+)");
+
+    /** {@code ALTER TABLE t ADD COLUMN c ...}，分组 1 表名、2 新列名。 */
+    private static final Pattern ADD_COLUMN = Pattern.compile(
+            "(?i)^\\s*alter\\s+table\\s+" + OPT_QUOTE + "([a-z0-9_]+)" + OPT_QUOTE
+                    + "\\s+add\\s+column\\s+" + OPT_QUOTE + "(\\w+)");
 
     /** 列定义行首的标识符（反引号可选）。 */
     private static final Pattern LEADING_IDENTIFIER = Pattern.compile("^\\s*[`\"]?([a-z0-9_]+)");
@@ -117,6 +145,43 @@ class MigrationConventionTest {
         }
     }
 
+    /**
+     * V48 存量对齐批护栏：时间列更名与 {@code creator} / {@code modifier} 补列在两侧覆盖<b>同一张表集合</b>，
+     * 且本批刻意<b>不含</b> {@code is_deleted}（只加列而 DO 无 {@code deleted} 字段属 C1 禁止的半套形态，
+     * 启用须按表走 {@code LegacyLogicDeleteGuardTest} 白名单与点名授权）。
+     * <p>
+     * 断言按集合等值而非计数，故"只改了一侧""漏了一张表""把 is_deleted 顺手加进来"三种漂移都会当场转红。
+     */
+    @Test
+    void legacyAuditColumnAlignmentCoversBothDialectsEqually() throws IOException {
+        Set<String> createRenamed = tablesRenamed(DIALECT_MYSQL, LEGACY_ALIGNMENT_VERSION, "create_time");
+        assertEquals(LEGACY_TABLE_COUNT, createRenamed.size(),
+                "mysql 侧 create_time 更名表数须等于存量表取证数，低于即说明有表被漏掉或脚本被改写");
+        assertEquals(createRenamed, tablesRenamed(DIALECT_H2, LEGACY_ALIGNMENT_VERSION, "create_time"),
+                "两侧 create_time 更名覆盖的表集合必须等集");
+
+        Set<String> updateRenamed = tablesRenamed(DIALECT_MYSQL, LEGACY_ALIGNMENT_VERSION, "update_time");
+        assertEquals(LEGACY_UPDATE_RENAME_COUNT, updateRenamed.size(), "已有 update_time 的存量表数为取证值");
+        assertEquals(updateRenamed, tablesRenamed(DIALECT_H2, LEGACY_ALIGNMENT_VERSION, "update_time"),
+                "两侧 update_time 更名覆盖的表集合必须等集");
+        assertEquals(LEGACY_MODIFIED_ADDED_COUNT, difference(createRenamed, updateRenamed).size(),
+                "更名 update_time 之外的存量表应由 V48 补 gmt_modified，两侧差集须等于纯追加表数");
+
+        for (String column : List.of("gmt_modified", "creator", "modifier")) {
+            Set<String> mysqlTables = tablesAdded(DIALECT_MYSQL, LEGACY_ALIGNMENT_VERSION, column);
+            assertEquals(mysqlTables, tablesAdded(DIALECT_H2, LEGACY_ALIGNMENT_VERSION, column),
+                    column + " 的补列覆盖集合在两侧必须等集");
+            int expected = "gmt_modified".equals(column)
+                    ? LEGACY_MODIFIED_ADDED_COUNT : LEGACY_TABLE_COUNT;
+            assertEquals(expected, mysqlTables.size(), column + " 补列覆盖的表数不符");
+        }
+
+        for (String dialect : List.of(DIALECT_H2, DIALECT_MYSQL)) {
+            assertTrue(tablesAdded(dialect, LEGACY_ALIGNMENT_VERSION, "is_deleted").isEmpty(),
+                    dialect + " 侧不得由 V48 引入 is_deleted：启用逻辑删除属按表决策");
+        }
+    }
+
     private Set<String> difference(Set<String> left, Set<String> right) {
         Set<String> only = new LinkedHashSet<>(left);
         only.removeAll(right);
@@ -127,6 +192,37 @@ class MigrationConventionTest {
         List<Integer> versions = scriptNames.stream().map(this::extractVersion).sorted().toList();
         Set<Integer> distinct = new LinkedHashSet<>(versions);
         assertEquals(distinct.size(), versions.size(), "迁移版本号不得重复：" + versions);
+    }
+
+    private Set<String> tablesRenamed(String dialect, int version, String fromColumn) throws IOException {
+        Set<String> tables = new LinkedHashSet<>();
+        for (String line : scriptLines(dialect, version)) {
+            Matcher matcher = RENAME_COLUMN.matcher(line);
+            if (matcher.find() && matcher.group(2).equalsIgnoreCase(fromColumn)) {
+                tables.add(matcher.group(1).toLowerCase(Locale.ROOT));
+            }
+        }
+        return tables;
+    }
+
+    private Set<String> tablesAdded(String dialect, int version, String column) throws IOException {
+        Set<String> tables = new LinkedHashSet<>();
+        for (String line : scriptLines(dialect, version)) {
+            Matcher matcher = ADD_COLUMN.matcher(line);
+            if (matcher.find() && matcher.group(2).equalsIgnoreCase(column)) {
+                tables.add(matcher.group(1).toLowerCase(Locale.ROOT));
+            }
+        }
+        return tables;
+    }
+
+    private List<String> scriptLines(String dialect, int version) throws IOException {
+        for (Resource resource : resources(dialect)) {
+            if (extractVersion(resource.getFilename()) == version) {
+                return read(resource).lines().toList();
+            }
+        }
+        throw new IllegalStateException("缺少 V" + version + " 迁移脚本：" + dialect);
     }
 
     private List<CreateTable> createTables(String dialect) throws IOException {
