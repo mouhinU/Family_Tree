@@ -21,7 +21,7 @@ spec:
       dnsPolicy: Default
       containers:
         - name: family-tree-app
-          image: docker.io/library/family-tree:v103-local
+          image: docker.io/library/family-tree:v105-local
           imagePullPolicy: Never
           ports:
             - containerPort: 8092

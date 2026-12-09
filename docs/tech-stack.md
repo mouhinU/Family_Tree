@@ -110,7 +110,7 @@ family-tree-web             可执行 jar：controller / interceptor / filter / 
 | `spring.servlet.multipart` | 单文件 5MB / 请求 6MB | 照片上传上限；头像另有 2MB 应用层校验 |
 | `spring.session.timeout` | 30m | 会话外置 Redis（v71 起），与切换前 Tomcat 默认一致 |
 | `spring.data.redis` | `timeout` / `connect-timeout` **500ms**，lettuce pool 16/8/2/2000ms | 500ms 是为 Redis 黑洞时降级秒级生效而显式收紧（[application.yml:41-50](../family-tree-web/src/main/resources/application.yml#L41)），握手黑洞仍不受该值约束，见 pitfalls §6 |
-| `mybatis-plus` | `map-underscore-to-camel-case: true`、`log-impl: Slf4jImpl`、`id-type: auto`、`logic-delete-field: deleted` | **最后一条已配置但惰性**：当前无 DO 字段 / 数据列叫 `deleted`，一旦新增即静默启用逻辑删除，见 pitfalls §2 与 ADR-006 |
+| `mybatis-plus` | `map-underscore-to-camel-case: true`、`log-impl: Slf4jImpl`、`id-type: auto`、`logic-delete-field: deleted` | **最后一条自 2026-12-09 的 V49 起在 9 张白名单内容表真生效**：该 9 张的 DO 写有 `@TableField("is_deleted") private Integer deleted;`，其 `deleteById` / `delete(wrapper)` 由 DELETE 改写为 UPDATE 且查询自动追加 `is_deleted = 0`（无 `@TableLogic`，命中仍 0）；余 25 张存量表对该配置仍无射程。给任何存量表新增 `deleted` 字段会当场改变该表查询语义，须走 `LegacyLogicDeleteGuardTest` 的白名单路径（改常量 + 双侧迁移 + DO 字段）并另行点名授权，见 pitfalls §2 与 ADR-006 |
 | `management.endpoints` | 仅 `health,info` | `/actuator/prometheus` 由 `PrometheusController` + `@RequireSystemAdmin` + `family-tree.monitoring.scrape-token`（≥32 字符）提供 |
 | `ai.llm.enabled` | false | 总开关；`spring.ai.openai.base-url` 默认 `https://api.deepseek.com`、模型 `deepseek-chat`，密钥走 `AI_API_KEY` |
 | `aliyun.sms.*` | `enabled: false`，AK / 签名 / 模板全走环境变量 | 凭据不入库不落日志 |
@@ -148,7 +148,7 @@ docker compose up -d                             # 本机数据栈（ft-mysql / 
 ```
 
 - 改动入口：接口看 `family-tree-web`，用例与事务看 `family-tree-application`，业务规则看 `family-tree-domain`，SQL / DO / 外部适配看 `family-tree-infrastructure`，契约与工具看 `family-tree-common`。
-- 迁移脚本双份维护在 `family-tree-web/src/main/resources/db/migration/{h2,mysql}`（各 48 个，顶版 V48＝34 张存量表审计列对齐批，纯 ALTER 不含建表）。
+- 迁移脚本双份维护在 `family-tree-web/src/main/resources/db/migration/{h2,mysql}`（各 49 个，**仓库顶版 V49**＝9 张内容表补 `is_deleted` 的逻辑删除启用批；V48＝34 张存量表审计列对齐批——两批均纯 `ALTER`、不含建表。**生产顶版仍为 V48**，V49 属破坏性迁移、待停机窗口另行点名授权）。
 
 ## 9. CI 与发布链（真源是 workflow 文件）
 

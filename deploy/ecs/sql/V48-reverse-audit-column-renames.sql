@@ -1,0 +1,63 @@
+-- V48 反向件（仅回滚时用）：把时间列改回 v104 及以前读取的 create_time / update_time。
+-- 刻意不删 creator / modifier 与 11 张新补的 gmt_modified：这些列对 v104 是惰性的
+--（MyBatis-Plus 按 DO 字段生成列清单，多余列既不读也不写，且全部带 DB 默认）。
+-- 用法：mysql --defaults-extra-file=/root/.my.cnf family_tree < 本文件
+-- 生成依据：V48__legacy_audit_field_alignment.sql 的 RENAME 语句集，非手抄。
+
+ALTER TABLE `account` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_anniversary` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_event` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_event_signup` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_forum_reply` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_forum_topic` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_generation` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_member` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_memorial_message` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_message` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_message_like` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_node` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_node_history` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_node_link` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_node_link_proposal` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_node_link_proposal_event` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_node_link_proposal_vote` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_offering` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_photo` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_photo_tag` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_private_message` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_relation` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_relation_history` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_setting` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_snapshot` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_timeline` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `family_user_node` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `menu` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `notification` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `operation_log` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `platform_setting` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `role` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `role_menu` RENAME COLUMN `gmt_create` TO `create_time`;
+ALTER TABLE `account` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `family` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `family_anniversary` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `family_event` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `family_forum_topic` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `family_generation` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `family_member` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `family_message` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `family_node` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `family_node_link` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `family_node_link_proposal` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `family_node_link_proposal_vote` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `family_offering` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `family_photo` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `family_relation` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `family_setting` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `family_timeline` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `family_user_node` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `menu` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `notification` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `platform_setting` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `role` RENAME COLUMN `gmt_modified` TO `update_time`;
+ALTER TABLE `role_menu` RENAME COLUMN `gmt_modified` TO `update_time`;

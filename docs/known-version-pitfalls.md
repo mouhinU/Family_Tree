@@ -1,7 +1,7 @@
 # 已知版本陷阱（本仓库实测）
 
 > 从 [AGENTS.md](../AGENTS.md) 附录 B 迁出（附录 A"已知版本陷阱位置"行记录迁出理由）。
-> **适用范围**：仅当前版本组合生效——Java 21 / Spring Boot 4.0.8 / MyBatis-Plus 3.5.17（`mybatis-plus-spring-boot4-starter`）/ Flyway（顶版 V48）/ MySQL 8 + H2 2.3.232 / Redis（Spring Session Data Redis）。任一版本变动都须重新核对，不得把本文当作永恒规律。
+> **适用范围**：仅当前版本组合生效——Java 21 / Spring Boot 4.0.8 / MyBatis-Plus 3.5.17（`mybatis-plus-spring-boot4-starter`）/ Flyway（仓库顶版 V49、生产顶版 V48，V49 待停机窗口执行）/ MySQL 8 + H2 2.3.232 / Redis（Spring Session Data Redis）。任一版本变动都须重新核对，不得把本文当作永恒规律。
 > **复核时间**：2026-12-02。真源优先级见 AGENTS.md §0.1：`pom.xml` > 磁盘目录 > 本文件。
 
 ## 1. MyBatis-Plus 3.5.x `BaseMapper` 重载导致 Mockito 歧义
@@ -13,15 +13,15 @@
 | 证据 | [OperationLogRepositoryImplTest.java:140](../family-tree-infrastructure/src/test/java/com/mouhin/family/tree/infrastructure/persistence/repository/OperationLogRepositoryImplTest.java#L140)、[RepositoryConstraintTest.java:129](../family-tree-infrastructure/src/test/java/com/mouhin/family/tree/infrastructure/persistence/repository/RepositoryConstraintTest.java#L129) |
 | 反例 | 为绕开歧义而给仓储加"单条专用方法"或把 mock 换成 `Object` — 属为测试污染生产签名，不接受 |
 
-## 2. MyBatis-Plus 全局 `logic-delete-field` 已配置但惰性（新增字段即静默生效）
+## 2. MyBatis-Plus 全局 `logic-delete-field`：V49 起在 9 张表真生效（新增字段即静默生效）
 
 | 项 | 内容 |
 |---|---|
 | 现状 | [application.yml:56-61](../family-tree-web/src/main/resources/application.yml#L56) 配置了 `mybatis-plus.global-config.db-config.logic-delete-field: deleted`（+ `logic-delete-value: 1` / `logic-not-delete-value: 0`） |
-| 现象 | 该配置**当前无行为**：全部 48 个迁移脚本与所有 DO 里都没有 `deleted` 列 / 字段（2026-12-02 实测 `deleted` 与 `@TableLogic` 命中均为 0，2026-12-09 随 V48 存量对齐批复测仍为 0——**V48 刻意不给任何存量表加 `is_deleted` 列**，见其脚本头注释），所以删除仍是物理删除。一旦有人给某个 DO 加名为 `deleted` 的字段，MyBatis-Plus 会**无需 `@TableLogic` 注解**就把该表判定为逻辑删除表：`deleteById` 变成 `UPDATE`，所有查询自动追加 `deleted = 0` |
+| 现象 | 该配置在 **V49 之前完全无行为**：2026-12-02 实测 `deleted` 与 `@TableLogic` 命中均为 0，2026-12-09 随 V48 存量对齐批复测仍为 0（**V48 刻意不给任何存量表加 `is_deleted` 列**，见其脚本头注释）。**同日 V49 起该配置在 9 张白名单内容表真生效**（`family_photo` / `family_photo_tag` / `family_forum_topic` / `family_forum_reply` / `family_message` / `notification` / `family_anniversary` / `family_event` / `family_memorial_message`），其余 25 张存量表仍为物理删除。一旦有人给某个 DO 加名为 `deleted` 的字段，MyBatis-Plus 会**无需 `@TableLogic` 注解**就把该表判定为逻辑删除表：`deleteById` 变成 `UPDATE`，所有查询自动追加 `is_deleted = 0`。**关键边界（V49 实测）**：该改写只覆盖 `BaseMapper` 与 `Wrapper` 路径，**`@Select` 注解的裸 SQL 一律不改写**——本轮全仓唯一命中是 `PlatformInspectionMapper.listAttachedOrphan`（两条 `UNION` 分支须手写 `p.is_deleted = 0` / `fr.is_deleted = 0`，否则软删行仍被巡检判为孤儿）；`.apply()` / `.exists()` 片段搭在包装器上，自动继承谓词。 |
 | 风险 | 静默改变语义——迁移脚本若同时加了列但默认值与 `logic-not-delete-value` 不一致（例如 `DEFAULT NULL`），历史行会被过滤成"查不到"；分库两侧（h2 / mysql）任一漏加列即出现方言级差异 |
-| 处理 | ① **存量表**未启用逻辑删除，§0.3 已登记；给存量表补 `deleted` 列 / 字段属全局破坏性变更，须走"全局六字段 + 存量回填 + 两侧迁移"的显式提案与点名授权（见 [architecture-decisions.md ADR-006](architecture-decisions.md)）。② **新表**按 AGENTS.md C1 必带 `is_deleted`，其 DO 字段名 `deleted` 会经本配置**预期地**启用该表逻辑删除——这不是事故，但有三项强制配套：列 `NOT NULL DEFAULT 0`、DO 侧 `@TableField("is_deleted")`（红线 #7 去 `is` 前缀）、同支迁移头注释写明"本表启用逻辑删除"。**只加列不加 DO 字段**才是缺陷（列在而 MP 不识别，同表物理删除与逻辑删除并存）。③ 需要"归档 / 停用"而非"删除"的语义时用显式业务状态枚举（如 `status`），不要借审计列表达 |
-| 判定命令 | `grep -rn --include='*.java' 'private .*deleted' family-tree-*/src/main`（2026-12-05 实测 **0**）——原口径"须为 0"已按 C1 修正为：**V47 及以前存量表的 DO 出现 `deleted` 即须评审**，新表出现属预期但须核对上述三项配套；`grep -rn '@TableLogic' family-tree-*/src/main` 仍须为 0（全局配置已接管，逐表再加属双份语义）。新表六列齐备由 [MigrationConventionTest](../family-tree-web/src/test/java/com/mouhin/family/tree/web/integration/MigrationConventionTest.java) 随 `./mvnw verify` 拦截 |
+| 处理 | ① **存量表**的逻辑删除启用面自 2026-12-09 起＝`LegacyLogicDeleteGuardTest.LOGIC_DELETE_ALLOWLIST` 的 **9 张**（V49，双侧同名 ALTER），§0.3 已登记；**再给任何存量表补 `deleted` 列 / 字段仍属全局破坏性变更**，须按该白名单路径（改常量 + 双侧迁移 + DO 字段）并另行点名授权；12 张「有删除路径 + 含唯一索引」表明确排除（其中 11 张因"删除后重建同键"复活流冲突——`role_menu` 属每次保存必删必重灌，启用即当场失效；第 12 张 `family_timeline` 有删除路径但唯一键随源实体自增不复用，属可再生派生数据，纳入无审计收益），`family_node`（级联子表仍物理删除，软删不可复原）与 `family_snapshot`（PII 销毁意图）单独否决，见 [architecture-decisions.md ADR-006](architecture-decisions.md)。② **新表**按 AGENTS.md C1 必带 `is_deleted`，其 DO 字段名 `deleted` 会经本配置**预期地**启用该表逻辑删除——这不是事故，但有三项强制配套：列 `NOT NULL DEFAULT 0`、DO 侧 `@TableField("is_deleted")`（红线 #7 去 `is` 前缀）、同支迁移头注释写明"本表启用逻辑删除"。**只加列不加 DO 字段**才是缺陷（列在而 MP 不识别，同表物理删除与逻辑删除并存）。③ 需要"归档 / 停用"而非"删除"的语义时用显式业务状态枚举（如 `status`），不要借审计列表达 |
+| 判定命令 | `grep -rln --include='*.java' 'private .*deleted' family-tree-*/src/main`（2026-12-05 实测 **0**，2026-12-09 随 V49 为 **9 个文件**）——口径已按 C1 修正为：**命中文件集合必须与 `LOGIC_DELETE_ALLOWLIST` 及双侧 V49 表集合等集**，超出即须评审 + 点名授权，新表出现属预期但须核对上述三项配套；`grep -rn '@TableLogic' family-tree-*/src/main` 仍须为 0（全局配置已接管，逐表再加属双份语义）。新表六列齐备由 [MigrationConventionTest](../family-tree-web/src/test/java/com/mouhin/family/tree/web/integration/MigrationConventionTest.java) 随 `./mvnw verify` 拦截；存量侧的静默启用与"只加列不加字段"的半套形态双向由 [LegacyLogicDeleteGuardTest](../family-tree-web/src/test/java/com/mouhin/family/tree/web/integration/LegacyLogicDeleteGuardTest.java)（4 例）拦截，行为面由 `LogicDeletePersistenceTest`（4 例）锚定 |
 | 关联红线 | AGENTS.md §0.3"逻辑删除"行、红线 #7（POJO 布尔属性不加 `is` 前缀 → DB `is_deleted` 映射为 `deleted`，而 `deleted` 正是本配置的触发名，命名时须一并考虑） |
 
 ## 3. H2 2.3.232 严格模式：`selectCount` 不得携带 `ORDER BY`
@@ -37,10 +37,10 @@
 
 | 项 | 内容 |
 |---|---|
-| 现状 | 迁移脚本按方言分目录双份维护：`family-tree-web/src/main/resources/db/migration/h2`（48 个）与 `.../migration/mysql`（48 个），顶版 **V48**（V48 为 34 张存量表的审计列对齐批，纯 `ALTER`、不含建表） |
+| 现状 | 迁移脚本按方言分目录双份维护：`family-tree-web/src/main/resources/db/migration/h2`（49 个）与 `.../migration/mysql`（49 个），仓库顶版 **V49**（V48＝34 张存量表的审计列对齐批、V49＝9 张内容表的逻辑删除启用批，两批均纯 `ALTER`、不含建表）；**生产顶版仍为 V48**，V49 待停机窗口执行 |
 | 现象 | 迁移计数 / 顶版本号在多处硬编码，新增一次迁移就要动多处；漏改任一处即出现"测试通过但生产版本对不上"或反之 |
 | 处理 | 新增迁移须同时提交 h2 + mysql 两份、文件名与版本号一致，并同步以下四处：① 测试期望的顶版本常量与断言；② 版本区间显示名；③ 最终版本断言；④ 幂等注释与文档中的"当前顶版"表述 |
-| 证据 | [MysqlPersistenceIntegrationTest.java:48](../family-tree-web/src/test/java/com/mouhin/family/tree/web/integration/MysqlPersistenceIntegrationTest.java#L48)（`LATEST_MIGRATION_VERSION = "48"`，2026-12-09 随 V48 上抬）＋ [AGENTS.md §0.1](../AGENTS.md)（"Flyway 顶版 V48"）＋ [data-and-migration-guideline.md §三](data-and-migration-guideline.md)＋ `deploy/ecs/RELEASE-SOP.md`、`README.md` 中的迁移版本表述。该常量只在 `MYSQL_IT_ENABLED=true` 的 CI job 生效，本机 H2 全量跑不覆盖，故顶版上抬必须与它同批改 |
+| 证据 | [MysqlPersistenceIntegrationTest.java:48](../family-tree-web/src/test/java/com/mouhin/family/tree/web/integration/MysqlPersistenceIntegrationTest.java#L48)（`LATEST_MIGRATION_VERSION = "49"`（`:48` 行），2026-12-09 先随 V48、同日再随 V49 上抬）＋ [AGENTS.md §0.1](../AGENTS.md)（"Flyway 仓库顶版 V49 / 生产顶版 V48"）＋ [data-and-migration-guideline.md §三](data-and-migration-guideline.md)＋ `deploy/ecs/RELEASE-SOP.md`、`README.md` 中的迁移版本表述。该常量只在 `MYSQL_IT_ENABLED=true` 的 CI job 生效，本机 H2 全量跑不覆盖，故顶版上抬必须与它同批改 |
 | 注意 | **已落库的迁移文件严禁就地修改**（含改注释、改空白）：会改变 checksum，导致生产 Flyway `validate` 失败。历史脚本需要修正时另起新版本号，或按发布 SOP 走授权订正流程。**本机同样会踩（2026-12-09 V48 起草过程中实测命中）**：`family-tree-web/data/family_tree.mv.db` 是 `CrossFamilyLinkProposalPersistenceTest`——7 个 `@ActiveProfiles("h2")` 集成用例中**唯一不覆写 `jdbc:h2:mem` 的那个**——落下的文件库，会跨 `mvn clean` 存活。草稿态脚本被它应用过之后，正式脚本再跑即报 `FlywayValidateException: Migration checksum mismatch for migration version 48`，该类的 5 例以 `ParameterResolution Failed to resolve parameter` / `Failed to load ApplicationContext` 转红，**其余 6 个集成用例全绿**。故症状是"单类红 + 容器加载失败"而非断言失败：先 `grep -n 'Caused by.*Flyway' surefire 输出` 确认，再决定是否动代码；处置是删（或移开）该 gitignored 文件，勿改脚本迁就旧库 |
 
 ## 5. H2 与 MySQL 的 DDL 语法差异（双方言四段式）
