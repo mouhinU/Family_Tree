@@ -1,6 +1,7 @@
 package com.mouhin.family.tree.web.config;
 
 import com.mouhin.family.tree.web.filter.CsrfFilter;
+import com.mouhin.family.tree.web.filter.OperatorAuditContextFilter;
 import com.mouhin.family.tree.web.filter.SecurityHeadersFilter;
 import com.mouhin.family.tree.web.filter.SessionWriteGateFilter;
 import com.mouhin.family.tree.web.filter.SessionWriteLockMetrics;
@@ -91,6 +92,19 @@ public class WebMvcConfig implements WebMvcConfigurer {
     public SessionWriteLockMetrics sessionWriteLockMetrics(StringRedisTemplate redisTemplate,
                                                            MeterRegistry meterRegistry) {
         return new SessionWriteLockMetrics(redisTemplate, meterRegistry);
+    }
+
+    /**
+     * 操作人审计上下文过滤器：把会话中的登录账号绑定到线程上下文，供审计列 creator / modifier 取值。
+     * 作用于全部路径（页面与接口都会写库），会话缺失或未登录时不绑定，审计列落数据库默认值 sys。
+     */
+    @Bean
+    public FilterRegistrationBean<OperatorAuditContextFilter> operatorAuditContextFilter() {
+        FilterRegistrationBean<OperatorAuditContextFilter> bean = new FilterRegistrationBean<>(
+                new OperatorAuditContextFilter());
+        bean.setOrder(OperatorAuditContextFilter.order());
+        bean.addUrlPatterns("/*");
+        return bean;
     }
 
     @Bean

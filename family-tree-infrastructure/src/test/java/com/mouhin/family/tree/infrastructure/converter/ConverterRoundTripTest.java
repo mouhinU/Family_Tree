@@ -353,7 +353,8 @@ class ConverterRoundTripTest {
             if (hasField(targetClass, sourceName)) {
                 return sourceName;
             }
-            if (aliases.size() != 2) {
+            if (aliases.size() != 2 || !aliases.contains(sourceName)) {
+                // 不含该判断时，任何未同名匹配的字段都会被强配到 aliases.get(0)（DO 新增 creator/modifier 即中招）
                 return null;
             }
             String counterpart = sourceName.equals(aliases.get(0)) ? aliases.get(1) : aliases.get(0);

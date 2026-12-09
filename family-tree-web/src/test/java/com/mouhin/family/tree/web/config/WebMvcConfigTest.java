@@ -1,5 +1,6 @@
 package com.mouhin.family.tree.web.config;
 
+import com.mouhin.family.tree.web.filter.OperatorAuditContextFilter;
 import com.mouhin.family.tree.web.filter.SessionWriteGateFilter;
 import com.mouhin.family.tree.web.filter.SessionWriteLockMetrics;
 import com.mouhin.family.tree.web.filter.SessionWriteReleaseFilter;
@@ -41,5 +42,20 @@ class WebMvcConfigTest {
         assertEquals(Set.of("/api/*"), gate.getUrlPatterns());
         assertTrue(release.getOrder() < SessionRepositoryFilter.DEFAULT_ORDER);
         assertTrue(SessionRepositoryFilter.DEFAULT_ORDER < gate.getOrder());
+    }
+
+    @Test
+    void operatorAuditContextFilterRunsInsideSessionAndWriteGate() {
+        WebMvcConfig config = new WebMvcConfig(mock(LoginInterceptor.class),
+                mock(RateLimitInterceptor.class), mock(FamilyStatusInterceptor.class));
+
+        FilterRegistrationBean<OperatorAuditContextFilter> audit = config.operatorAuditContextFilter();
+
+        assertEquals(Set.of("/*"), audit.getUrlPatterns(), "页面与接口都可能写库，操作人绑定须覆盖全部路径");
+        assertEquals(OperatorAuditContextFilter.order(), audit.getOrder());
+        assertTrue(SessionRepositoryFilter.DEFAULT_ORDER < audit.getOrder(),
+                "顺序大于 Spring Session 的包装过滤器，此处才读得到已就绪的会话");
+        assertTrue(SessionWriteGateFilter.order() < audit.getOrder(),
+                "被 CSRF 与会话写闸门拒绝的请求不应占用绑定");
     }
 }
