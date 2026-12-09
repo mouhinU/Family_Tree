@@ -70,7 +70,7 @@
   现网复测为 `gmt_create` / `gmt_modified` / `creator` / `modifier` 各 34 张、`create_time` / `update_time` 与
   `is_deleted` 命中 0，与当时仓库两侧一致（**该 `is_deleted` 命中 0 是 V49 执行前的生产快照**，V49 现未在生产执行）；② 全仓 **0 个 `MetaObjectHandler` / `FieldFill`**，故写入的 `creator` / `modifier`
   恒为默认值 `'sys'`（仅 `family` / `family_snapshot` 由 V48 用 `creator_id` 回填），操作人真源仍由 `operation_log` 承担；
-  ③ 逻辑删除**自 V49（2026-12-09，仓库侧）起仅在 9 张白名单内容表启用**，余 25 张仍为物理删除；生产侧尚未执行 V49。
+  ③ 逻辑删除**自 V49（2026-12-09，双侧同日落地）起仅在 9 张白名单内容表启用**，余 25 张仍为物理删除；生产侧的 V49 已随 v106 于同日 20:21:46 CST 停机发版执行。
   此后**禁止在功能 PR 中夹带任何时间列改名**，也禁止再为个别表补 `is_deleted`——扩表须走 §一末条的白名单路径（改
   `LegacyLogicDeleteGuardTest` 的 `LOGIC_DELETE_ALLOWLIST` + 双侧同名 ALTER + DO 字段）并另行点名授权（ADR-006）。
 - **V49 逻辑删除启用批（2026-12-09，同日经点名授权“删除标识开始处理，默认值 0”）**：双侧同名
@@ -83,7 +83,7 @@
   加注解属双份语义）；④ MyBatis-Plus **不改写 `@Select` 裸 SQL**，故该 9 张表若出现在 raw SQL 里必须手写
   `is_deleted = 0`——本轮唯一命中是 `PlatformInspectionMapper.listAttachedOrphan` 的两条分支；⑤ 排除依据现网只读枚举
   取证为 **17 张唯一键表 / 23 个 `uk_` 索引，其中 12 张同时有删除路径（11 张属"删除后重建同键"复活流，第 12 张 `family_timeline` 的键随源实体自增不复用）**（原记“11 张唯一键表”系与“11 张无删除路径表”
-  数字巧合误抄，已订正）。
+  数字巧合误抄，已订正）；⑥ **生产侧已执行**——该批随 **v106** 于 2026-12-09 20:21:46 CST 走 [deploy/ecs/RELEASE-SOP.md](../deploy/ecs/RELEASE-SOP.md) §6 停机路线落地（属 §11.3 破坏性迁移禁令的第二次触发，停机 1m48s），复测 `schema_top=49 / rows=49 / success=49`、`is_deleted` 命中 9 张，两侧顶版同为 V49；**本版回滚不再是切槽而是数据层复原**（V49 窗口内的软删行对 v105 及更早产物会重新可见），须先跑 [deploy/ecs/sql/V49-reverse-logic-delete-columns.sql](../deploy/ecs/sql/V49-reverse-logic-delete-columns.sql)（未经演练）或恢复发版前备份，见 [deploy/ecs/RELEASE-LOG.md](../deploy/ecs/RELEASE-LOG.md) v106 条。
 - **惰性配置陷阱**（口径已按 C1 订正，2026-12-05）：`application.yml` 配置的 `logic-delete-field: deleted` 当前无行为，
   触发点是 **DO 字段名**而非列名。因此——新表按 C1 带 `is_deleted` 且 DO 写 `deleted` 字段，属**预期启用**逻辑删除，
   不受本条限制；本条禁止的是两种"半套"形态：**给存量表补 `deleted` 列 / 字段**（该表查询语义当场改变，须走 ADR-006
@@ -108,7 +108,7 @@
 
 - 迁移脚本**按方言分目录双份维护**，同版本号两份文件名一致：
   `family-tree-web/src/main/resources/db/migration/h2`（49 个）与 `.../migration/mysql`（49 个），当前仓库顶版 **V49**
-  （生产顶版 **V48**，V49 待停机窗口执行）。
+  （**两侧顶版同为 V49**：生产侧 V48 随 v105、V49 随 v106 于 2026-12-09 两次停机发版执行）。
 - H2 侧不使用 MySQL 特有语法：`COMMENT`、`UNSIGNED`、`ON UPDATE CURRENT_TIMESTAMP`、内联 `INDEX`；收紧非空用
   `ALTER TABLE t ALTER COLUMN c SET NOT NULL` 而非 MySQL 的 `MODIFY COLUMN`（V48 两侧脚本即按此分写，
   故两侧语句**条数不等而语义等集**——`MigrationConventionTest` 按"表集合等集"而非行数比对）；H2 用

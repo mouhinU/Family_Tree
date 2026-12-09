@@ -1,7 +1,7 @@
 # 已知版本陷阱（本仓库实测）
 
 > 从 [AGENTS.md](../AGENTS.md) 附录 B 迁出（附录 A"已知版本陷阱位置"行记录迁出理由）。
-> **适用范围**：仅当前版本组合生效——Java 21 / Spring Boot 4.0.8 / MyBatis-Plus 3.5.17（`mybatis-plus-spring-boot4-starter`）/ Flyway（仓库顶版 V49、生产顶版 V48，V49 待停机窗口执行）/ MySQL 8 + H2 2.3.232 / Redis（Spring Session Data Redis）。任一版本变动都须重新核对，不得把本文当作永恒规律。
+> **适用范围**：仅当前版本组合生效——Java 21 / Spring Boot 4.0.8 / MyBatis-Plus 3.5.17（`mybatis-plus-spring-boot4-starter`）/ Flyway（**两侧顶版同为 V49**，生产侧 V48 随 v105、V49 随 v106 于 2026-12-09 停机执行）/ MySQL 8 + H2 2.3.232 / Redis（Spring Session Data Redis）。任一版本变动都须重新核对，不得把本文当作永恒规律。
 > **复核时间**：2026-12-02。真源优先级见 AGENTS.md §0.1：`pom.xml` > 磁盘目录 > 本文件。
 
 ## 1. MyBatis-Plus 3.5.x `BaseMapper` 重载导致 Mockito 歧义
@@ -37,10 +37,10 @@
 
 | 项 | 内容 |
 |---|---|
-| 现状 | 迁移脚本按方言分目录双份维护：`family-tree-web/src/main/resources/db/migration/h2`（49 个）与 `.../migration/mysql`（49 个），仓库顶版 **V49**（V48＝34 张存量表的审计列对齐批、V49＝9 张内容表的逻辑删除启用批，两批均纯 `ALTER`、不含建表）；**生产顶版仍为 V48**，V49 待停机窗口执行 |
+| 现状 | 迁移脚本按方言分目录双份维护：`family-tree-web/src/main/resources/db/migration/h2`（49 个）与 `.../migration/mysql`（49 个），仓库顶版 **V49**（V48＝34 张存量表的审计列对齐批、V49＝9 张内容表的逻辑删除启用批，两批均纯 `ALTER`、不含建表）；**两侧顶版同为 V49**（生产侧 V48 于 2026-12-09 15:39:27 CST 随 v105、V49 于同日 20:21:46 CST 随 v106 走 §6 停机路线执行，复测 `schema_top=49 / rows=49 / success=49`、`is_deleted` 命中 9 张）|
 | 现象 | 迁移计数 / 顶版本号在多处硬编码，新增一次迁移就要动多处；漏改任一处即出现"测试通过但生产版本对不上"或反之 |
 | 处理 | 新增迁移须同时提交 h2 + mysql 两份、文件名与版本号一致，并同步以下四处：① 测试期望的顶版本常量与断言；② 版本区间显示名；③ 最终版本断言；④ 幂等注释与文档中的"当前顶版"表述 |
-| 证据 | [MysqlPersistenceIntegrationTest.java:48](../family-tree-web/src/test/java/com/mouhin/family/tree/web/integration/MysqlPersistenceIntegrationTest.java#L48)（`LATEST_MIGRATION_VERSION = "49"`（`:48` 行），2026-12-09 先随 V48、同日再随 V49 上抬）＋ [AGENTS.md §0.1](../AGENTS.md)（"Flyway 仓库顶版 V49 / 生产顶版 V48"）＋ [data-and-migration-guideline.md §三](data-and-migration-guideline.md)＋ `deploy/ecs/RELEASE-SOP.md`、`README.md` 中的迁移版本表述。该常量只在 `MYSQL_IT_ENABLED=true` 的 CI job 生效，本机 H2 全量跑不覆盖，故顶版上抬必须与它同批改 |
+| 证据 | [MysqlPersistenceIntegrationTest.java:48](../family-tree-web/src/test/java/com/mouhin/family/tree/web/integration/MysqlPersistenceIntegrationTest.java#L48)（`LATEST_MIGRATION_VERSION = "49"`（`:48` 行），2026-12-09 先随 V48、同日再随 V49 上抬）＋ [AGENTS.md §0.1](../AGENTS.md)（"Flyway 两侧顶版同为 V49"）＋ [data-and-migration-guideline.md §三](data-and-migration-guideline.md)＋ `deploy/ecs/RELEASE-SOP.md`、`README.md` 中的迁移版本表述。该常量只在 `MYSQL_IT_ENABLED=true` 的 CI job 生效，本机 H2 全量跑不覆盖，故顶版上抬必须与它同批改 |
 | 注意 | **已落库的迁移文件严禁就地修改**（含改注释、改空白）：会改变 checksum，导致生产 Flyway `validate` 失败。历史脚本需要修正时另起新版本号，或按发布 SOP 走授权订正流程。**本机同样会踩（2026-12-09 V48 起草过程中实测命中）**：`family-tree-web/data/family_tree.mv.db` 是 `CrossFamilyLinkProposalPersistenceTest`——8 个 `@ActiveProfiles("h2")` 集成用例中**唯一不覆写 `jdbc:h2:mem` 的那个**（2026-12-09 随 V49 批新增 `LogicDeletePersistenceTest`，该数由 7 变 8）——落下的文件库，会跨 `mvn clean` 存活。草稿态脚本被它应用过之后，正式脚本再跑即报 `FlywayValidateException: Migration checksum mismatch for migration version 48`，该类的 5 例以 `ParameterResolution Failed to resolve parameter` / `Failed to load ApplicationContext` 转红，**其余 6 个集成用例全绿**。故症状是"单类红 + 容器加载失败"而非断言失败：先 `grep -n 'Caused by.*Flyway' surefire 输出` 确认，再决定是否动代码；处置是删（或移开）该 gitignored 文件，勿改脚本迁就旧库。**V49 起该坑换了两种机制前兆（同族根因＝classpath 副本落后于 `src`）**：两个护栏都扫 `classpath:db/migration/<方言>/*.sql`（`MigrationConventionTest` 与 `LegacyLogicDeleteGuardTest` 各经 `PathMatchingResourcePatternResolver` / 自己的 classpath 读取），所以 `target/classes` 里残留旧副本时报的不是 checksum 而是「缺脚本」——前者抛 `IllegalStateException: 缺少 V49 迁移脚本：<方言>`（[MigrationConventionTest.java:225](../family-tree-web/src/test/java/com/mouhin/family/tree/web/integration/MigrationConventionTest.java#L225)），后者第 2 例断言 `<方言> 侧没有为表 X 声明 is_deleted 列的迁移，白名单不能只有 DO 侧字段`。遇到这两种红先 `find family-tree-*/target -name 'V49*'` 与 `src` 比对，再 `test-compile` 复跑，不要误读为守卫用例写错或迁移真的缺失 |
 
 ## 5. H2 与 MySQL 的 DDL 语法差异（双方言四段式）
