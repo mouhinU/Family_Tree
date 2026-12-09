@@ -45,10 +45,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class MysqlPersistenceIntegrationTest {
 
-    private static final String LATEST_MIGRATION_VERSION = "48";
+    private static final String LATEST_MIGRATION_VERSION = "49";
 
     /** V48 存量对齐批覆盖的业务表数（不含 {@code flyway_schema_history}）。 */
     private static final int ALIGNED_TABLE_COUNT = 34;
+
+    /** V49 逻辑删除启用批覆盖的表数（台账 G16，与 {@code LegacyLogicDeleteGuardTest} 白名单等集）。 */
+    private static final int LOGIC_DELETE_TABLE_COUNT = 9;
     private static final String REMOVED_ADD_ROOT_MENU_KEY = "ADD_ROOT";
     private static final int MENU_COUNT = 22;
     private static final int ROLE_GRANT_COUNT = 64;
@@ -107,7 +110,8 @@ class MysqlPersistenceIntegrationTest {
     }
 
     /**
-     * V48 存量对齐批在真实 MySQL 8 上的落库形态（H2 侧由 MigrationConventionTest 与全量集成测试覆盖）。
+     * V48 存量对齐批与 V49 逻辑删除启用批在真实 MySQL 8 上的落库形态（H2 侧由 MigrationConventionTest、
+     * {@code LegacyLogicDeleteGuardTest} 与 {@code LogicDeletePersistenceTest} 覆盖）。
      */
     @Test
     void legacyAuditColumnsAlignedOnRealMysql() {
@@ -123,10 +127,16 @@ class MysqlPersistenceIntegrationTest {
                 "SELECT COUNT(DISTINCT table_name) FROM information_schema.columns "
                         + "WHERE table_schema = DATABASE() AND column_name = 'creator' AND data_type = 'varchar'",
                 Integer.class), "creator 应为 varchar 审计列");
-        assertEquals(Integer.valueOf(0), jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM information_schema.columns "
+        assertEquals(Integer.valueOf(LOGIC_DELETE_TABLE_COUNT), jdbcTemplate.queryForObject(
+                "SELECT COUNT(DISTINCT table_name) FROM information_schema.columns "
                         + "WHERE table_schema = DATABASE() AND column_name = 'is_deleted'",
-                Integer.class), "V48 刻意不含 is_deleted，启用逻辑删除须按表另行授权");
+                Integer.class), "V49 按表启用逻辑删除，仅白名单的 9 张内容表应有 is_deleted 列");
+        assertEquals(Integer.valueOf(LOGIC_DELETE_TABLE_COUNT), jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.columns "
+                        + "WHERE table_schema = DATABASE() AND column_name = 'is_deleted' "
+                        + "AND data_type = 'tinyint' AND column_type = 'tinyint unsigned' "
+                        + "AND is_nullable = 'NO' AND column_default = '0'",
+                Integer.class), "is_deleted 必须是 NOT NULL DEFAULT 0，否则历史行会被 deleted = 0 过滤成查不到");
     }
 
     @Test

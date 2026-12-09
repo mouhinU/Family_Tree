@@ -56,4 +56,11 @@ public class ForumReplyDO {
      */
     @TableField("gmt_create")
     private LocalDateTime createTime;
+
+    /**
+     * 逻辑删除标记（列 is_deleted，1 已删 0 未删）：字段名 deleted 是全局 logic-delete-field 的触发点，
+     * 删除经 UPDATE 完成，见 AGENTS.md §0.3 与 V49 迁移头注释
+     */
+    @TableField("is_deleted")
+    private Integer deleted;
 }

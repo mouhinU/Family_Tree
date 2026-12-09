@@ -15,6 +15,7 @@ import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -35,12 +36,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * ADR-006 把该形态列为"需点名授权的破坏性改造"，但此前只有分册文字兜底，本类把它转为 {@code ./mvnw verify} 硬拦截：
  * <ul>
  *   <li>{@link #noDataObjectEnablesLogicDeleteSilently()}：表绑定 DO 不得出现 {@code deleted} 字段，
- *       除非该表已进入 {@link #LOGIC_DELETE_ALLOWLIST}（当前为空，即存量表一律禁止）；</li>
+ *       除非该表已进入 {@link #LOGIC_DELETE_ALLOWLIST}；</li>
  *   <li>{@link #allowlistedTableMustCarryIsDeletedColumnInBothDialects()}：白名单不是口头豁免——列入者必须在
  *       h2 与 mysql 两侧都确有给该表加 {@code is_deleted} 的迁移；</li>
- *   <li>{@link #detectorFlagsSampleClassWithDeletedField()}：以探针类反证探测器非恒真，与同址的
- *       {@code MigrationConventionTest} 基线期反证同一验收口径（否则"零命中"可能只是扫描没跑）。</li>
+ *   <li>{@link #allowlistedTableMustDeclareDeletedFieldOnItsDataObject()}：反向成对——列入白名单的表若 DO 未
+ *       声明 {@code deleted} 字段，即 ADR-006 禁止的"只加列不加字段"半套形态（列存在而 MyBatis-Plus 不识别）；</li>
+ *   <li>{@link #detectorFlagsSampleClassWithDeletedField()}：以探针类反证两个探测器非恒真（字段探测与
+ *       迁移侧 {@code is_deleted} 探测各一组），与同址的 {@code MigrationConventionTest} 基线期反证同一验收口径
+ *       （否则"零命中"可能只是扫描没跑）。</li>
  * </ul>
+ * <p>
+ * 白名单自 V49（2026-12-09，台账 G16 逻辑删除启用批）起为非空：9 张「有删除路径 + 无唯一索引 + 删除非数据销毁
+ * 语义」的内容表。其余 25 张表的排除理由逐条写在 V49 迁移头注释与 AGENTS.md C1「存量表口径」，加表仍须点名授权
+ * 并按本类要求补齐双侧迁移与 DO 字段。
+ * <p>
  * 本类落在 {@code family-tree-web}（继承根 pom 覆盖率阈值 {@code 0.00}，只报告），故不动四个门禁模块的棘轮余量；
  * 不启 Spring 容器，纯 classpath 扫描。
  *
@@ -57,9 +66,19 @@ class LegacyLogicDeleteGuardTest {
 
     /**
      * 启用逻辑删除的表白名单。<b>加表即留痕</b>：须经点名授权，并同步补齐双侧 {@code is_deleted} 迁移
-     * （由 {@link #allowlistedTableMustCarryIsDeletedColumnInBothDialects()} 拦截）。当前为空。
+     * （由 {@link #allowlistedTableMustCarryIsDeletedColumnInBothDialects()} 拦截）与 DO 的 {@code deleted}
+     * 字段（由 {@link #allowlistedTableMustDeclareDeletedFieldOnItsDataObject()} 拦截）。
+     * 现值取自 V49（2026-12-09，台账 G16 逻辑删除启用批），与两侧迁移脚本的补列集合须逐名等集。
      */
-    private static final Set<String> LOGIC_DELETE_ALLOWLIST = Set.of();
+    private static final Set<String> LOGIC_DELETE_ALLOWLIST = Set.of(
+            "family_photo", "family_photo_tag", "family_forum_topic", "family_forum_reply", "family_message",
+            "notification", "family_anniversary", "family_event", "family_memorial_message");
+
+    /** 白名单规模取证（2026-12-09）：与 V49 两侧脚本的 {@code ADD COLUMN is_deleted} 条数一致，防空转。 */
+    private static final int LOGIC_DELETE_ALLOWLIST_SIZE = 9;
+
+    /** V49 未纳入、且全仓无 {@code is_deleted} 迁移的表，作迁移侧探测器的反证样本。 */
+    private static final String TABLE_WITHOUT_IS_DELETED = "family_node";
 
     /** 全局 {@code logic-delete-field} 的触发字段名（红线 #7 要求 POJO 侧不带 {@code is} 前缀，故仅此一种形态）。 */
     private static final String LOGIC_DELETE_FIELD = "deleted";
@@ -90,6 +109,8 @@ class LegacyLogicDeleteGuardTest {
 
     @Test
     void allowlistedTableMustCarryIsDeletedColumnInBothDialects() throws IOException {
+        assertEquals(LOGIC_DELETE_ALLOWLIST_SIZE, LOGIC_DELETE_ALLOWLIST.size(),
+                "白名单规模与 V49 取证值不符：该循环的通过不再证明任何事，须同步改本常量与两侧迁移");
         for (String table : LOGIC_DELETE_ALLOWLIST) {
             for (String dialect : List.of(DIALECT_H2, DIALECT_MYSQL)) {
                 assertTrue(declaresIsDeletedColumn(table, dialect),
@@ -99,11 +120,31 @@ class LegacyLogicDeleteGuardTest {
     }
 
     @Test
-    void detectorFlagsSampleClassWithDeletedField() {
+    void allowlistedTableMustDeclareDeletedFieldOnItsDataObject() throws ClassNotFoundException {
+        assertEquals(LOGIC_DELETE_ALLOWLIST_SIZE, LOGIC_DELETE_ALLOWLIST.size(), "白名单规模须与取证值一致");
+        Set<String> declared = new LinkedHashSet<>();
+        for (Class<?> type : tableBoundDataObjects()) {
+            if (declaresLogicDeleteField(type)) {
+                declared.add(tableName(type));
+            }
+        }
+        assertEquals(LOGIC_DELETE_ALLOWLIST, declared,
+                "白名单与「DO 声明了 deleted 字段的表」必须等集：只加列不加字段属 ADR-006 禁止的半套形态"
+                        + "（列存在而 MyBatis-Plus 按字段名识别，该表仍是物理删除），只加字段不列则属静默启用");
+    }
+
+    @Test
+    void detectorFlagsSampleClassWithDeletedField() throws IOException {
         assertTrue(declaresLogicDeleteField(ProbeWithDeletedField.class),
                 "探针类含 " + LOGIC_DELETE_FIELD + " 字段却未被判出，说明探测恒假，本护栏的零命中结论不可信");
         assertFalse(declaresLogicDeleteField(ProbeWithoutDeletedField.class),
                 "探针类不含 " + LOGIC_DELETE_FIELD + " 字段却被判出，说明探测把相近命名的字段也算命中");
+        for (String dialect : List.of(DIALECT_H2, DIALECT_MYSQL)) {
+            assertTrue(declaresIsDeletedColumn("family_photo", dialect),
+                    dialect + " 侧的 is_deleted 迁移探测器对已纳入批的表判假，说明该探测恒假");
+            assertFalse(declaresIsDeletedColumn(TABLE_WITHOUT_IS_DELETED, dialect),
+                    dialect + " 侧对 " + TABLE_WITHOUT_IS_DELETED + " 判真，说明探测器把无关语句也算命中");
+        }
     }
 
     /** 正例探针：字段名恰为全局配置的触发名。 */

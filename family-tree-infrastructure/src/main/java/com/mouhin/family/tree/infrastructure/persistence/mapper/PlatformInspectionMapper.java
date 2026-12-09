@@ -416,6 +416,10 @@ public interface PlatformInspectionMapper {
 
     /**
      * 节点/家族附属数据（照片、私聊、论坛回帖）指向已删除的账号、家族或主题
+     * <p>
+     * 照片与回帖两个 UNION 分支显式带 {@code is_deleted = 0}：V49 起这两张表启用逻辑删除，而 MyBatis-Plus
+     * 不重写 {@code @Select}，缺该条件会让已删除内容继续进异常样本。主题分支的 LEFT JOIN 保持不过滤——
+     * 该处判定的是"指向不存在的主题"，软删主题仍属存在。
      *
      * @param limit 样本条数上限
      * @return 异常样本
@@ -428,7 +432,8 @@ public interface PlatformInspectionMapper {
             + "FROM family_photo p "
             + "LEFT JOIN account u ON u.id = p.user_id "
             + "LEFT JOIN family f ON f.id = p.family_id "
-            + "WHERE (p.user_id IS NOT NULL AND u.id IS NULL) OR (p.family_id IS NOT NULL AND f.id IS NULL) "
+            + "WHERE p.is_deleted = 0 AND ((p.user_id IS NOT NULL AND u.id IS NULL) "
+            + "OR (p.family_id IS NOT NULL AND f.id IS NULL)) "
             + "UNION ALL "
             + "SELECT pm.id, CONCAT(COALESCE(pm.sender_name, CONCAT('account#', pm.sender_id)), ' -> ', "
             + "COALESCE(ra.username, CONCAT('account#', pm.receiver_id))), "
@@ -445,7 +450,8 @@ public interface PlatformInspectionMapper {
             + "FROM family_forum_reply fr "
             + "LEFT JOIN family_forum_topic ft ON ft.id = fr.topic_id "
             + "LEFT JOIN account ua ON ua.id = fr.user_id "
-            + "WHERE (fr.topic_id IS NOT NULL AND ft.id IS NULL) OR (fr.user_id IS NOT NULL AND ua.id IS NULL)) t "
+            + "WHERE fr.is_deleted = 0 AND ((fr.topic_id IS NOT NULL AND ft.id IS NULL) "
+            + "OR (fr.user_id IS NOT NULL AND ua.id IS NULL))) t "
             + "ORDER BY t.biz_id LIMIT #{limit}")
     List<InspectionSampleDO> listAttachedOrphan(@Param("limit") int limit);
 
