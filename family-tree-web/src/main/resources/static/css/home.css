@@ -836,6 +836,19 @@
     text-align: center;
 }
 
+.footer-icp {
+    display: inline-block;
+    margin-left: 8px;
+    color: var(--ink-light);
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.footer-icp:hover,
+.footer-icp:focus-visible {
+    text-decoration: underline;
+}
+
 .noscript-note {
     padding: 20px;
     color: var(--cinnabar-dark);
