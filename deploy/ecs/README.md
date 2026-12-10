@@ -111,26 +111,28 @@ sed -i 's/^FT_IMAGE=.*/FT_IMAGE=family-tree:vNNN-local/' .env
 - **备份、数据库、照片同盘（数据迁移后是 `/dev/vdb1`，不再是系统盘）**，只靠它不算异地副本：另配 ECS 控制台自动快照，或把 `backups/` 与 `data/photos` 同步到 OSS。**这两项 2026-11-28 由用户明确决定暂不做，按知情接受的现状保留**（见 [`RELEASE-SOP.md`](RELEASE-SOP.md) §14.7）
 - 同盘另有一份**镜像/配置回滚锚**：`/opt/family-tree/backups/rollback-20261128/`（在任镜像 tar + jar + 配置快照 + `RESTORE.md`，448M，`SHA256SUMS` 可校验）。它只防误删误改，**不含业务数据、也不防整盘故障**，口径见 SOP §14.4
 
-## 域名 HTTPS：配置已装好，等备案接入生效
+## 域名 HTTPS：备案已通过，域名是唯一对外入口（2026-12-10 更新）
 
-`deploy/nginx/family-tree.conf` 是「域名 80 全量 301 到 443」的模板（HSTS、OCSP、acme-challenge），当前**仍不能启用**——它会把现在能用的 IP 访问一起弄挂。本目录的 `nginx-family-tree.conf` 走的是另一条路：80 端口 `default_server` 服务 IP 明文 HTTP（家人在用），443 端口单独一个域名 server 块备用。
+`deploy/nginx/family-tree.conf` 是通用模板（80 全量 301 到 `$host`、HSTS `max-age=63072000; includeSubDomains; preload`、OCSP、acme-challenge）。本目录的 `nginx-family-tree.conf` 是它在 ECS 上的实际形态，与模板有两处**刻意**差异：**跳转目标写字面域名**（80 块是 `default_server`，裸 IP 与任意 Host 头都会命中，用 `$host` 等于把请求方的 Host 头反射进 301）、**HSTS 暂不下发**（见下）。
 
-2026-11-22 已把 443 块 + 证书装上实例并 reload，实例内自测通过：
+2026-12-09 ICP 备案接入通过、2026-12-10 解析恢复，随后分两批改配置并 `reload`（均先备份，`nginx -t` 绿才 reload，非 restart）：
 
-- `curl -sk --resolve msjzp.xyz:443:127.0.0.1 https://msjzp.xyz/` → **200**
-- `openssl s_client -connect 127.0.0.1:443 -servername msjzp.xyz` → `Verify return code: 0 (ok)`，下发 leaf + DigiCert 中间证书两段，TLSv1.3
-- 回归：`http://127.0.0.1/`（Host=IP）→ 200，`/actuator/health` 公网 → 403（内网白名单，符合设计）
+- **批 1（HTTP/2）**：443 块两行 `listen` 补 `ssl http2`。⚠️ 实例 nginx **1.24.0**（编译期 OpenSSL 1.1.1）不支持独立的 `http2 on;`（需 1.25.1+），只能写在这种 listen 形态上。
+- **批 2（80 只做跳转）**：80 块整块替换为 `return 301 https://msjzp.xyz$request_uri;`，**不保留任何 location**——server 级 `return` 在 SERVER_REWRITE 阶段先于 location 匹配执行，留着就是死配置；证书续期走 DNS-01（`acme.sh --dns dns_ali`），也不需要 ACME HTTP-01 例外。安全头 / gzip / `client_max_body_size` / 超时随反代一起只存在于 443 块。
 
-但**从公网还验证不了**，且原因和之前想的不同，实测结论是：
+公网端到端实测（2026-12-10，均现算）：
 
-- 任何**带 SNI** 的 TLS ClientHello 到 `8.153.176.50:443` 都被中途掐断（`SSL_ERROR_SYSCALL`）——与域名无关，拿 `probe.example.org` 做对照同样失败；不带 SNI 直连 IP 的 TLS 却能正常握手拿到 200，说明包确实到了 nginx。`nc -z` 能连通（TCP 层通，RST 发生在 L7）。
-- 域名的**明文 HTTP** 走网关，返回 `403 Non-compliance ICP Filing`（`Server: Beaver`）。
+- 解析：权威 NS（`dns27`/`dns28.hichina.com`）与 223.5.5.5 / 223.6.6.6 / 119.29.29.29 / 8.8.8.8 对 `msjzp.xyz`、`www.msjzp.xyz` 均返回 EIP，A 记录 TTL 600。
+- `http://msjzp.xyz/`、`http://www.msjzp.xyz/`、`http://8.153.176.50/` → 一律 **301**，`Location: https://msjzp.xyz/<原路径>`（`www` 也归一到裸域，属刻意的规范化）；`curl -L http://msjzp.xyz/` → **200**、`url_effective=https://msjzp.xyz/`、首页含「家族记忆」。
+- TLS：**TLSv1.3 / TLS_AES_256_GCM_SHA384**、`ssl_verify_result=0`、下发 leaf + DigiCert 中间证书两段。⚠️ macOS 系统 `curl`（SecureTransport/LibreSSL）把 `%{http_version}` 恒报 1.1、`--tls-max 1.3` 也报 1.1，属**客户端假象**——服务端形态用 `curl -sI --http2` 看首行或 Python+OpenSSL 3 复核。
+- HTTP/2：`curl -sI --http2 https://msjzp.xyz/` → **`HTTP/2 200`**；`/css/style.css`、`/css/home.css`、`/js/ft/home.js` 三件真实静态资源均 `ver=2`。
+- `/actuator/metrics`、`/actuator/health` 从公网 → **403**（443 块内网白名单，符合设计；实例内 `127.0.0.1` → 200）。
 
-所以 nginx + 证书这侧是对的，只是备案接入生效前无法端到端验证；生效后直接用 `https://msjzp.xyz/` 验即可，不用再排 HTTPS 的工时。
+**仍待办**：① **HSTS**——留 1~3 天观察窗后单独一批，取 `add_header Strict-Transport-Security "max-age=2592000" always;`（30 天、**不带** `includeSubDomains` / `preload`）；② 切 `SPRING_PROFILES_ACTIVE=mysql,prod`（见下节，需点名授权）；③ 页脚悬挂 ICP 备案号——**已改并随 v108 发版，对外可见**（2026-12-10 13:39:39 CST 切流；文本 `鄂ICP备2026074959号-1`，落 home.html 页脚与 login.html 卡下，公网现算 ICP 命中 home 1 / login 1、`footer-icp` 3，取证见 [RELEASE-LOG.md](RELEASE-LOG.md) v108 段）；④ 30 日内完成公安联网备案（beian.mps.gov.cn）**仍未做**。
 
 证书：阿里云数字证书管理服务的免费 DV（DigiCert 签发），SAN 含 `msjzp.xyz` 与 `www.msjzp.xyz`，有效期至 **2027-02-19**（89 天）。它是靠 DNS 验证（`_dnsauth` TXT 记录）签出来的，不碰 80/443，因此未备案也能拿到——先前「拦截挡死 HTTP-01，所以备案前签不出证书」的判断只对 Let's Encrypt 成立，DV 邮件/DNS 验证不受影响。不想手动续期就改用实例上已有的 `acme.sh --dns dns_ali`（DNS-01）自动续签。
 
-备案通过后补三件事：80 → 443 的 301、HSTS、`SPRING_PROFILES_ACTIVE` 改回 `mysql,prod`（见下一节）。**注意现网该值实测是 `mysql`**（不是下节表格里 `mysql,ecs` 那一行，实测口径见 SOP §16.10 的「30m 滑窗得证」条），所以这一步不是"改回"而是**首次把 `ecs`/`prod` 后缀带进 profile**，且属需单独复核的安全配置变更（拦路两条见 SOP §0 边界表）。
+备案通过后原计划补的三件事，2026-12-10 已完成两件（301 与 HTTP/2）：**HSTS 仍在观察窗后单独一批**、**`SPRING_PROFILES_ACTIVE` 切 `mysql,prod` 待点名授权**（见下一节）。**注意现网该值实测是 `mysql`**（不是下节表格里 `mysql,ecs` 那一行，实测口径见 SOP §16.10 的「30m 滑窗得证」条），所以这一步不是"改回"而是**首次把 `ecs`/`prod` 后缀带进 profile**，且属需单独复核的安全配置变更（拦路两条见 SOP §0 边界表）。
 
 ## 应用配置：profile `ecs`
 
@@ -172,7 +174,7 @@ docker compose -f docker-compose.yml --env-file .env up -d --no-deps family-tree
 
 `ecs` profile 还顺手把 `com.mouhin.family.tree` 的日志级别从 base 配置的 `debug` 收成 `info`，并在 logback 的 `ecs` 块里加了 CONSOLE —— 否则容器只写文件，`docker logs` 除了启动横幅什么都没有。日志文件仍写 `/app/logs`（宿主 `/opt/family-tree/logs`）。
 
-上 HTTPS 之后（备案生效）：`SPRING_PROFILES_ACTIVE` 改回 `mysql,prod`，反代仍用本目录这份 —— 它已经带域名 443 块，只需补 301 与 HSTS，不用换回 `deploy/nginx/family-tree.conf`（那份模板的 80 全量 301 会把 IP 访问一起弄挂）。
+切 `prod` profile（备案已通过、301 已上线）：`SPRING_PROFILES_ACTIVE` 改回 `mysql,prod` 让 `cookie.secure=true` 生效，反代仍用本目录这份，**不必**换回 `deploy/nginx/family-tree.conf`（差别只剩 HSTS 未下发，见上一节）。⚠️ 该切换的前提是「所有入口都走 443」——80 已全量 301 到域名，故 IP 明文不再是并行可用形态；`X-Forwarded-Proto $scheme` 由 443 块下发，Spring 据此判定安全连接。生产配置变更需点名授权。
 
 ## 已知限制
 

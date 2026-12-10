@@ -53,3 +53,6 @@ k8s/secret.yaml
 deploy/monitoring/scrape-token
 deploy/ecs/monitoring/scrape-token
 .monitoring.env
+.workbuddy/
+
+.idea/dbnavigator.xml

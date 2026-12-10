@@ -98,13 +98,13 @@
 
 ## 🏗️ 运维 / 合规待办
 
-### ICP 备案（msjzp.xyz）— 2026-11-25 新增，关联任务 #365
+### ICP 备案（msjzp.xyz）— 2026-11-25 新增，关联任务 #365（**2026-12-09 下号，接入侧已闭合；剩合规悬挂与配置收尾**）
 
-- **现状**：域名解析到 ECS `8.153.176.50`，大陆路径访问域名 80 端口被阿里云未备案拦截（403 `Server: Beaver`）、443 握手异常；IP 直连一切正常，DigiCert 证书已就绪。国内用户直接用域名访问会撞 403，上线推广前必须备案。
+- **现状（2026-12-10 现算）**：备案接入已通过，阿里云拦截解除——`https://msjzp.xyz/` 端到端 **200 / TLSv1.3 / HTTP/2**、`ssl_verify_result=0`；域名解析已重新启用（权威 NS 与多家公共解析器一致返回 EIP，A 记录 TTL 600）。80 端口已于同日批 2 改为 `return 301 https://msjzp.xyz$request_uri`，IP 与域名同走跳转。取证与验收见 [deploy/ecs/RELEASE-LOG.md](deploy/ecs/RELEASE-LOG.md) 同日「运维变更」批。
 - **前置**：ECS 需包年包月（余期 ≥3 个月）→ 在 beian.aliyun.com 申请备案服务号；`.xyz` 域名完成实名认证（信息同步管局约 3 天）；个人备案备身份证、手机号、人脸核验。
 - **流程**：阿里云备案系统提交 → 阿里云初审（约 1 工作日）→ 工信部 12381 短信 **24 小时内**核验（最高频驳回点）→ 管局审核 1~20 工作日 → 下号。全程预留 2~4 周。
-- **下号后**：网站底部悬挂 ICP 备案号并链接工信部；30 日内完成公安联网备案（beian.mps.gov.cn）；确认阿里云解除域名拦截。
-- **代码侧收尾（备案完成后另做，改动需确认）**：`application-ecs.yml` 的 `cookie.secure` 由 false 翻 true、SameSite 收紧评估（当前 lax 是为微信跨站首跳设计）、nginx 域名 80→443 强制跳转、页脚加备案号。
+- **下号后**：网站底部悬挂 ICP 备案号并链接工信部——**已随 v108 发版、对外可见**（2026-12-10 13:39:39 CST 切流，落 home.html / login.html，见下一条 ⑤）；**下号日起 30 日内**完成公安联网备案（beian.mps.gov.cn）**仍未做**，下号时刻 2026-12-09，窗口在 2027-01-08 前。阿里云解除拦截一项已复验（上面「现状」）。
+- **代码侧收尾（分五项，各自独立）**：① nginx 域名 80→443 强制跳转 **已做**（2026-12-10 批 2）；② 443 开 HTTP/2 **已做**（同日批 1，nginx 1.24.0 只能写 `listen ... ssl http2`）；③ `application-ecs.yml` 的 `cookie.secure` 由 false 翻 true ＋ 切 `SPRING_PROFILES_ACTIVE=mysql,prod`——**待点名授权**，SameSite 收紧评估一并进行（当前 lax 是为微信跨站首跳设计，翻 `Secure` 后 IP 入口不再有并行明文路径）；④ HSTS（30 天、不带 `includeSubDomains`/`preload`）**留 1~3 天观察窗后单独一批**；⑤ 页脚备案号悬挂 **已改并已随 v108 发版**（2026-12-10 提供下号文本 `鄂ICP备2026074959号-1` 后落地，同日 13:39:39 CST 随 §11.2 蓝绿切流上线；公网现算 ICP 命中 home 1 / login 1、`footer-icp` 3）：[home.html](family-tree-web/src/main/resources/static/home.html) 的 `.footer-bottom` 与 [login.html](family-tree-web/src/main/resources/static/login.html) 登录卡下方各一条，均链向 `https://beian.miit.gov.cn/`（`target="_blank"` + `rel="noopener noreferrer"`）；[home.css](family-tree-web/src/main/resources/static/css/home.css) 新增 `.footer-icp`（`color: var(--ink-light)`，把该链对在任页脚底色的对比度由 **2.97:1** 抬到 **4.56:1**，登录页实测 **4.95:1**），并把 home.html 的 `home.css?v=` 由 `20261128a` bump 到 `20261210a`（全仓仅 home.html 引用该样式）。**悬挂范围取舍**：只有这两页——`/` 经 `HomeController` 转发到 `home.html`，即备案核验口径的"网站首页"，`login.html` 是匿名可直接命中的第二入口；`index/portal/admin/family-setup` 均为登录后应用屏，且 style.css 未改，其余五页的 `style.css?v=` 不必动。另复验记入 [deploy/ecs/RELEASE-LOG.md](deploy/ecs/RELEASE-LOG.md) 同日「复验补充」行：WS 经 443 可达且匿名被拒、无绝对明文 URL 依赖、安全头 nginx 与 Spring 双发（批 3 同批清理候选）。
 
 ---
 
