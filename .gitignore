@@ -56,3 +56,6 @@ deploy/ecs/monitoring/scrape-token
 .workbuddy/
 
 .idea/dbnavigator.xml
+
+# Qoder 本地工作区产物（Repo Wiki 生成规划 wiki_plan.yaml 等），随机器不进仓库
+.qoder/
