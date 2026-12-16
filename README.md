@@ -12,7 +12,7 @@
 | ORM      | MyBatis-Plus（spring-boot4-starter）         | 3.5.17               |
 | JSON     | Jackson 3                                  | 3.x                  |
 | 数据库      | H2（开发，文件模式）/ MySQL（生产）                     | H2 2.3.x / MySQL 8.x |
-| 数据库迁移    | Flyway（H2 + MySQL 双轨）                      | 10.x（V1–V30）         |
+| 数据库迁移    | Flyway（H2 + MySQL 双轨）                      | 11.14.1（V1–V49）      |
 | 密码加密     | Spring Security Crypto（BCrypt，存量 MD5 透明迁移） | —                    |
 | 缓存       | Caffeine（限流本地窗口）+ Redis（Session、限流账本、登录失败锁定、短信额度） | Caffeine 3.2.4       |
 | 监控       | Micrometer + Actuator                      | —                    |
@@ -177,7 +177,7 @@ cd family-tree-web
 | `dev`（默认） | H2 文件库 `./data/family-tree`（AUTO_SERVER 模式）     | `db/migration/h2`    |
 | `mysql`   | MySQL `jdbc:mysql://localhost:3306/family_tree` | `db/migration/mysql` |
 
-Flyway 在启动时自动执行迁移（V1~V47），`baseline-on-migrate: true`。V45~V47 分别增加节点绑定唯一约束、节点/关系乐观锁版本列与关系唯一约束；重复绑定或关系数据会令迁移失败，不会自动删除族谱记录。
+Flyway 在启动时自动执行迁移（V1~V49，H2 与 MySQL 双侧各 49 支、文件名集合完全等集），`baseline-on-migrate: true`。V45~V47 分别增加节点绑定唯一约束、节点/关系乐观锁版本列与关系唯一约束；重复绑定或关系数据会令迁移失败，不会自动删除族谱记录。V48 为 34 张存量表对齐审计列（`gmt_create` / `gmt_modified` 更名 + `creator` / `modifier` 补列，mysql 160 / h2 171 条语句），V49 为 9 张内容表补 `is_deleted` 以启用全局逻辑删除；两批均为纯 `ALTER`，不含建表，故仓库建表口径仍为 34 张。
 
 平台管理与相册存储相关环境变量：
 
@@ -220,7 +220,7 @@ AI_LLM_ENABLED=true AI_API_KEY=sk-xxx ./mvnw spring-boot:run -pl family-tree-web
 
 ## 数据库模型
 
-共 34 张业务表，通过 47 个 Flyway 迁移版本管理（不含 Flyway 自身历史表）：
+共 34 张业务表，通过 49 个 Flyway 迁移版本管理（不含 Flyway 自身历史表）：
 
 | 表名                      | 说明        | 核心字段                                                                       |
 |-------------------------|-----------|----------------------------------------------------------------------------|

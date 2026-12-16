@@ -145,11 +145,13 @@
   `Boolean`（红线 #7）。
 - 迁移内**不得硬编码明文密钥 / 口令**；种子口令以 BCrypt 哈希写入（见 [security-guideline.md](security-guideline.md) §2）。
 - **新增迁移必须同步的版本断言点**（漏改任一处即"测试通过但生产版本对不上"）：
-  1. [MysqlPersistenceIntegrationTest.java:47](../family-tree-web/src/test/java/com/mouhin/family/tree/web/integration/MysqlPersistenceIntegrationTest.java#L47)
-     的 `LATEST_MIGRATION_VERSION`；
+  1. [MysqlPersistenceIntegrationTest.java:48](../family-tree-web/src/test/java/com/mouhin/family/tree/web/integration/MysqlPersistenceIntegrationTest.java#L48)
+     的 `LATEST_MIGRATION_VERSION`（现值 `"49"`）；
   2. [AGENTS.md](../AGENTS.md) §0.1 与 [tech-stack.md](tech-stack.md) 的"当前顶版"；
   3. [known-version-pitfalls.md](known-version-pitfalls.md) 第 4 节的计数；
-  4. `deploy/ecs/RELEASE-SOP.md` 与 `README.md` 中的迁移版本表述。
+  4. `deploy/ecs/RELEASE-SOP.md`、`deploy/ecs/README.md` 与**根 `README.md`** 中的迁移版本表述（根 README 三处：
+     §技术栈 表格的 Flyway 行、§配置说明 末段的自动迁移说明、§数据库模型 首句的版本数量；此三处曾长期滞后于
+     V48 / V49，2026-12-15 才订正，故列清单时不得只写「README.md」以免与本分册同目录的 ECS README 混淆）。
 - **`MigrationConventionTest` 不是版本断言点**：它只以常量 `SIX_FIELD_BASELINE_VERSION = 47` 划"冻结边界"，不写顶版本号，
   故新增 V48 及以后的迁移**无需改该测试**（V49 补 `is_deleted` 不触发它——其禁列断言按版本作用域限定在 `LEGACY_ALIGNMENT_VERSION = 48`）；反过来，若有人把边界常量抬到自己的版本号来"让门禁闭嘴"，即为规避红线，评审须拒。
 - 迁移落库验证路径（本仓库**没有** `FlywayMigrationSmokeTest`，别在 PR 里声称跑过它）：  - 本地快速验证：以 `SPRING_PROFILES_ACTIVE=h2` 启动，H2 侧迁移随启动全量执行；
