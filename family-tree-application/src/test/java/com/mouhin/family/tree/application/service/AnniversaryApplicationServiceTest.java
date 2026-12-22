@@ -3,6 +3,8 @@ package com.mouhin.family.tree.application.service;
 import com.mouhin.family.tree.common.dto.AnniversaryDTO;
 import com.mouhin.family.tree.common.dto.AnniversaryVO;
 import com.mouhin.family.tree.common.enums.AnniversaryCategoryEnum;
+import com.mouhin.family.tree.common.enums.BirthCalendarEnum;
+import com.mouhin.family.tree.common.util.LunarSolarUtil;
 import com.mouhin.family.tree.common.exception.BusinessException;
 import com.mouhin.family.tree.domain.entity.FamilyAnniversary;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
@@ -22,6 +24,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
+import java.time.temporal.ChronoUnit;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -266,6 +269,94 @@ class AnniversaryApplicationServiceTest {
         assertThrows(BusinessException.class, () ->
                 anniversaryApplicationService.deleteAnniversary(FAMILY_ID, 999L, USER_ID));
         verify(anniversaryRepository, never()).removeById(any());
+    }
+
+    @Test
+    void createAnniversary_lunarCalendar_persistedAndValidated() {
+        when(familyNodeRepository.findById(NODE_ID)).thenReturn(buildNode());
+        when(anniversaryRepository.save(any(FamilyAnniversary.class))).thenAnswer(invocation -> {
+            FamilyAnniversary anniversary = invocation.getArgument(0);
+            anniversary.setId(ANNIVERSARY_ID);
+            return anniversary;
+        });
+        AnniversaryDTO dto = buildDTO("memorial", "1986-09-18");
+        dto.setAnniversaryCalendar(BirthCalendarEnum.LUNAR.getCode());
+
+        anniversaryApplicationService.createAnniversary(FAMILY_ID, USER_ID, dto);
+
+        ArgumentCaptor<FamilyAnniversary> captor = ArgumentCaptor.forClass(FamilyAnniversary.class);
+        verify(anniversaryRepository).save(captor.capture());
+        assertEquals(BirthCalendarEnum.LUNAR.getCode(), captor.getValue().getAnniversaryCalendar());
+    }
+
+    @Test
+    void createAnniversary_invalidCalendar_throws() {
+        when(familyNodeRepository.findById(NODE_ID)).thenReturn(buildNode());
+        AnniversaryDTO dto = buildDTO("memorial", "1986-09-18");
+        dto.setAnniversaryCalendar(7);
+
+        assertThrows(BusinessException.class,
+                () -> anniversaryApplicationService.createAnniversary(FAMILY_ID, USER_ID, dto));
+    }
+
+    @Test
+    void updateAnniversary_lunarCalendar_replacedOnlyWhenSubmitted() {
+        FamilyAnniversary anniversary = buildAnniversary(ANNIVERSARY_ID, USER_ID,
+                LocalDate.of(1986, 9, 18));
+        anniversary.setAnniversaryCalendar(BirthCalendarEnum.LUNAR.getCode());
+        when(anniversaryRepository.findById(ANNIVERSARY_ID)).thenReturn(anniversary);
+        when(familyNodeRepository.findById(NODE_ID)).thenReturn(buildNode());
+
+        anniversaryApplicationService.updateAnniversary(FAMILY_ID, ANNIVERSARY_ID, USER_ID,
+                buildDTO("memorial", "1986-09-18"));
+
+        assertEquals(BirthCalendarEnum.LUNAR.getCode(), anniversary.getAnniversaryCalendar());
+
+        AnniversaryDTO changed = buildDTO("memorial", "1986-09-18");
+        changed.setAnniversaryCalendar(BirthCalendarEnum.SOLAR.getCode());
+        anniversaryApplicationService.updateAnniversary(FAMILY_ID, ANNIVERSARY_ID, USER_ID, changed);
+
+        assertEquals(BirthCalendarEnum.SOLAR.getCode(), anniversary.getAnniversaryCalendar());
+    }
+
+    /**
+     * 阴历纪念日的下发：天数按农历月日反算，农历串带重复口径说明
+     */
+    @Test
+    void listAnniversaries_lunarEntry_countsDownByLunarAndHintsCalendar() {
+        FamilyAnniversary lunar = buildAnniversary(1L, USER_ID, LocalDate.now().minusYears(8));
+        lunar.setAnniversaryCalendar(BirthCalendarEnum.LUNAR.getCode());
+        when(anniversaryRepository.findByFamilyId(FAMILY_ID)).thenReturn(List.of(lunar));
+        when(familyNodeRepository.findByIds(List.of(NODE_ID))).thenReturn(List.of(buildNode()));
+
+        AnniversaryVO vo = anniversaryApplicationService.listAnniversaries(FAMILY_ID, USER_ID).get(0);
+
+        assertEquals(BirthCalendarEnum.LUNAR.getCode(), vo.getAnniversaryCalendar());
+        assertTrue(vo.getLunarDate().contains(BirthCalendarEnum.LUNAR.getDescription() + "重复"));
+        assertEquals(LunarSolarUtil.solarToLunar(lunar.getAnniversaryDate()) + "（阴历重复）", vo.getLunarDate());
+        assertEquals((int) ChronoUnit.DAYS.between(LocalDate.now(),
+                LunarSolarUtil.nextOccurrence(lunar.getAnniversaryDate(), LocalDate.now(), true)),
+                vo.getDaysUntil());
+        LunarSolarUtil.LunarParts base = LunarSolarUtil.solarToLunarParts(lunar.getAnniversaryDate());
+        LunarSolarUtil.LunarParts landing = LunarSolarUtil.solarToLunarParts(
+                LocalDate.now().plusDays(vo.getDaysUntil()));
+        assertEquals(base.month(), landing.month());
+        assertEquals(base.day(), landing.day());
+    }
+
+    /**
+     * 阳历与未记录口径的纪念日只给农历展示串，不标注重复口径
+     */
+    @Test
+    void listAnniversaries_solarEntry_showsLunarWithoutHint() {
+        FamilyAnniversary solar = buildAnniversary(2L, USER_ID, LocalDate.of(1990, 5, 20));
+        when(anniversaryRepository.findByFamilyId(FAMILY_ID)).thenReturn(List.of(solar));
+        when(familyNodeRepository.findByIds(List.of(NODE_ID))).thenReturn(List.of(buildNode()));
+
+        AnniversaryVO vo = anniversaryApplicationService.listAnniversaries(FAMILY_ID, USER_ID).get(0);
+
+        assertNull(vo.getAnniversaryCalendar());
+        assertEquals(LunarSolarUtil.solarToLunar(LocalDate.of(1990, 5, 20)), vo.getLunarDate());
     }
 
     // ========== 辅助方法 ==========

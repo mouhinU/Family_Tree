@@ -36,6 +36,7 @@ public final class FamilyAnniversaryConverter {
         entity.setTitle(doObj.getTitle());
         entity.setCategory(doObj.getCategory());
         entity.setAnniversaryDate(doObj.getAnniversaryDate());
+        entity.setAnniversaryCalendar(doObj.getAnniversaryCalendar());
         entity.setRemark(doObj.getRemark());
         entity.setCreateTime(doObj.getCreateTime());
         entity.setUpdateTime(doObj.getUpdateTime());
@@ -60,6 +61,7 @@ public final class FamilyAnniversaryConverter {
         doObj.setTitle(entity.getTitle());
         doObj.setCategory(entity.getCategory());
         doObj.setAnniversaryDate(entity.getAnniversaryDate());
+        doObj.setAnniversaryCalendar(entity.getAnniversaryCalendar());
         doObj.setRemark(entity.getRemark());
         doObj.setCreateTime(entity.getCreateTime());
         doObj.setUpdateTime(entity.getUpdateTime());

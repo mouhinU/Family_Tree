@@ -27,7 +27,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <ul>
  *   <li>h2 与 mysql 两侧脚本名逐一对应、版本号不重复；</li>
  *   <li>版本号 <b>大于</b> {@value #SIX_FIELD_BASELINE_VERSION} 的每个 {@code CREATE TABLE} 必须声明六个审计列；</li>
- *   <li>V48 存量审计列对齐批在 h2 与 mysql 两侧覆盖同一张表集合（{@link #legacyAuditColumnAlignmentCoversBothDialectsEqually()}）。</li>
+ *   <li>V48 存量审计列对齐批在 h2 与 mysql 两侧覆盖同一张表集合（{@link #legacyAuditColumnAlignmentCoversBothDialectsEqually()}）；</li>
+ *   <li>V50 农历口径批的两条录入历法列在两侧补到同一张表且不含其他列（{@link #calendarColumnAdditionsAlignAcrossBothDialects()}）。</li>
  * </ul>
  * V47 及以前的建表脚本属 ADR-006 冻结的存量表，不在该断言射程内；其 {@code create_time} / {@code update_time}
  * 已由 V48 更名为 {@code gmt_create} / {@code gmt_modified}（见 {@link #legacyAuditColumnAlignmentCoversBothDialectsEqually()}）。
@@ -60,6 +61,11 @@ class MigrationConventionTest {
 
     /** 其中纯追加写入、由 V48 补 {@code gmt_modified} 的表数（= 上两者之差）。 */
     private static final int LEGACY_MODIFIED_ADDED_COUNT = LEGACY_TABLE_COUNT - LEGACY_UPDATE_RENAME_COUNT;
+
+    /** 农历口径批（V50，2026-12-22）的版本号与该批新增的录入历法列。 */
+    private static final int CALENDAR_COLUMN_VERSION = 50;
+    private static final String DEATH_CALENDAR_COLUMN = "death_calendar";
+    private static final String ANNIVERSARY_CALENDAR_COLUMN = "anniversary_calendar";
 
     /** V43（{@code menu} / {@code role_menu}）为基线期最后一次建表，只含 {@code id} 一个必备列。 */
     private static final int BASELINE_ERA_VERSION = 43;
@@ -182,6 +188,33 @@ class MigrationConventionTest {
         }
     }
 
+    /**
+     * V50 农历口径批护栏：两条「重复口径」列各补到一张表、两侧表集合等值，且该批<b>只</b>补这两列。
+     * <p>
+     * 本批刻意不建 {@code lunar_month} / {@code lunar_day} / {@code lunar_leap} 结构化列（农历月日恒可由阳历
+     * 真值经换算表推出，加列即多写一份可漂移副本），故多出的列同样会被本断言拦下。
+     */
+    @Test
+    void calendarColumnAdditionsAlignAcrossBothDialects() throws IOException {
+        for (String dialect : List.of(DIALECT_H2, DIALECT_MYSQL)) {
+            assertEquals(Set.of(DEATH_CALENDAR_COLUMN, ANNIVERSARY_CALENDAR_COLUMN),
+                    columnsAdded(dialect, CALENDAR_COLUMN_VERSION),
+                    dialect + " 侧 V" + CALENDAR_COLUMN_VERSION + " 只应补这两条录入历法列");
+        }
+
+        assertEquals(Set.of("family_node"),
+                tablesAdded(DIALECT_MYSQL, CALENDAR_COLUMN_VERSION, DEATH_CALENDAR_COLUMN),
+                "death_calendar 应且只应补到 family_node");
+        assertEquals(Set.of("family_anniversary"),
+                tablesAdded(DIALECT_MYSQL, CALENDAR_COLUMN_VERSION, ANNIVERSARY_CALENDAR_COLUMN),
+                "anniversary_calendar 应且只应补到 family_anniversary");
+        for (String column : List.of(DEATH_CALENDAR_COLUMN, ANNIVERSARY_CALENDAR_COLUMN)) {
+            assertEquals(tablesAdded(DIALECT_MYSQL, CALENDAR_COLUMN_VERSION, column),
+                    tablesAdded(DIALECT_H2, CALENDAR_COLUMN_VERSION, column),
+                    column + " 的补列表集合在两侧必须等集");
+        }
+    }
+
     private Set<String> difference(Set<String> left, Set<String> right) {
         Set<String> only = new LinkedHashSet<>(left);
         only.removeAll(right);
@@ -214,6 +247,18 @@ class MigrationConventionTest {
             }
         }
         return tables;
+    }
+
+    /** 指定版本脚本内所有 {@code ADD COLUMN} 的新列名（小写），用于断言该批未顺手加别的列。 */
+    private Set<String> columnsAdded(String dialect, int version) throws IOException {
+        Set<String> columns = new LinkedHashSet<>();
+        for (String line : scriptLines(dialect, version)) {
+            Matcher matcher = ADD_COLUMN.matcher(line);
+            if (matcher.find()) {
+                columns.add(matcher.group(2).toLowerCase(Locale.ROOT));
+            }
+        }
+        return columns;
     }
 
     private List<String> scriptLines(String dialect, int version) throws IOException {

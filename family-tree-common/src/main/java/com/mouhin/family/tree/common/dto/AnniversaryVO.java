@@ -75,4 +75,14 @@ public class AnniversaryVO {
      * 是否为当前用户创建（用于前端判断管理权限）
      */
     private Boolean own;
+
+    /**
+     * 纪念日录入历法（1阳历 2阴历，null 按阳历重复）
+     */
+    private Integer anniversaryCalendar;
+
+    /**
+     * 纪念日对应的农历串与重复口径说明，如"丙寅年八月十五（按阴历重复）"
+     */
+    private String lunarDate;
 }

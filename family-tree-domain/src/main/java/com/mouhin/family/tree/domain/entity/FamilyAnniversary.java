@@ -28,6 +28,11 @@ public class FamilyAnniversary {
     private String title;
     private String category;
     private LocalDate anniversaryDate;
+
+    /**
+     * 纪念日录入历法（1阳历 2阴历，见 BirthCalendarEnum；null 按阳历重复）
+     */
+    private Integer anniversaryCalendar;
     private String remark;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;

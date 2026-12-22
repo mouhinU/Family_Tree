@@ -40,6 +40,11 @@ public class AnniversaryDTO {
     private String anniversaryDate;
 
     /**
+     * 录入历法（1阳历 2阴历），决定纪念日逐年重复的口径
+     */
+    private Integer anniversaryCalendar;
+
+    /**
      * 备注
      */
     @Size(max = 500, message = "备注不能超过500个字符")

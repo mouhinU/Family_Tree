@@ -183,7 +183,13 @@ public class FamilyNodeApplicationService {
         // 录入历法（1阳历 2阴历）仅在登记了阳历出生日期时记录，供详情弹窗决定出生两行先后
         BirthCalendarEnum.validateCode(dto.getBirthCalendar());
         node.setBirthCalendar(node.getBirthDate() != null ? dto.getBirthCalendar() : null);
-        node.setLunarDeathDate(dto.getLunarDeathDate());
+        // 农历忌日与出生侧同构：有阳历真值即由阳历推导，缺失时保留手填串（兼容 AI/历史自由文本）
+        node.setLunarDeathDate(node.getDeathDate() != null
+                ? LunarSolarUtil.solarToLunar(node.getDeathDate())
+                : dto.getLunarDeathDate());
+        // 忌日录入历法决定该忌日逐年按阴历还是阳历重复，仅在登记了阳历去世日期时记录
+        BirthCalendarEnum.validateCode(dto.getDeathCalendar());
+        node.setDeathCalendar(node.getDeathDate() != null ? dto.getDeathCalendar() : null);
         node.setZi(dto.getZi());
         node.setHao(dto.getHao());
         node.setHui(dto.getHui());
@@ -397,7 +403,7 @@ public class FamilyNodeApplicationService {
         if (dto.getBirthDate() == null && dto.getLunarBirthDate() != null) {
             existing.setLunarBirthDate(dto.getLunarBirthDate());
         }
-        if (dto.getLunarDeathDate() != null) {
+        if (dto.getDeathDate() == null && dto.getLunarDeathDate() != null) {
             existing.setLunarDeathDate(dto.getLunarDeathDate());
         }
         if (dto.getZi() != null) {
@@ -439,8 +445,17 @@ public class FamilyNodeApplicationService {
             }
         }
         if (dto.getDeathDate() != null) {
-            existing.setDeathDate(
-                    dto.getDeathDate().isBlank() ? null : parseDate(dto.getDeathDate()));
+            LocalDate newDeath = dto.getDeathDate().isBlank()
+                    ? null : parseDate(dto.getDeathDate());
+            existing.setDeathDate(newDeath);
+            // 阳历为唯一真值：提交阳历时忌日农历一律重算（清空阳历则清空农历）
+            existing.setLunarDeathDate(LunarSolarUtil.solarToLunar(newDeath));
+            BirthCalendarEnum.validateCode(dto.getDeathCalendar());
+            if (newDeath == null) {
+                existing.setDeathCalendar(null);
+            } else if (dto.getDeathCalendar() != null) {
+                existing.setDeathCalendar(dto.getDeathCalendar());
+            }
         }
     }
 
@@ -669,6 +684,7 @@ public class FamilyNodeApplicationService {
         dto.setLunarBirthDate(entity.getLunarBirthDate());
         dto.setBirthCalendar(entity.getBirthCalendar());
         dto.setLunarDeathDate(entity.getLunarDeathDate());
+        dto.setDeathCalendar(entity.getDeathCalendar());
         dto.setZi(entity.getZi());
         dto.setHao(entity.getHao());
         dto.setHui(entity.getHui());

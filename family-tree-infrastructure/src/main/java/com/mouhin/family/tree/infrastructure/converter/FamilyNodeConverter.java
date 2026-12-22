@@ -44,6 +44,7 @@ public final class FamilyNodeConverter {
         entity.setLunarBirthDate(doObj.getLunarBirthDate());
         entity.setBirthCalendar(doObj.getBirthCalendar());
         entity.setLunarDeathDate(doObj.getLunarDeathDate());
+        entity.setDeathCalendar(doObj.getDeathCalendar());
         entity.setZi(doObj.getZi());
         entity.setHao(doObj.getHao());
         entity.setHui(doObj.getHui());
@@ -83,6 +84,7 @@ public final class FamilyNodeConverter {
         doObj.setLunarBirthDate(entity.getLunarBirthDate());
         doObj.setBirthCalendar(entity.getBirthCalendar());
         doObj.setLunarDeathDate(entity.getLunarDeathDate());
+        doObj.setDeathCalendar(entity.getDeathCalendar());
         doObj.setZi(entity.getZi());
         doObj.setHao(entity.getHao());
         doObj.setHui(entity.getHui());

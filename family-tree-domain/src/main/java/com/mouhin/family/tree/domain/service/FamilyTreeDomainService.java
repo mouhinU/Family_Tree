@@ -169,6 +169,7 @@ public class FamilyTreeDomainService {
         detail.setLunarBirthDate(node.getLunarBirthDate());
         detail.setBirthCalendar(node.getBirthCalendar());
         detail.setLunarDeathDate(node.getLunarDeathDate());
+        detail.setDeathCalendar(node.getDeathCalendar());
         detail.setZi(node.getZi());
         detail.setHao(node.getHao());
         detail.setHui(node.getHui());

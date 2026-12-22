@@ -35,9 +35,20 @@ public class NodeLunarRowDO {
      */
     private String lunarBirthDate;
 
+    /**
+     * 阳历去世日期（唯一真值），仅忌日口径的查询回填
+     */
+    private LocalDate deathDate;
+
+    /**
+     * 登记的农历忌日串，仅忌日口径的查询回填
+     */
+    private String lunarDeathDate;
+
     @Override
     public String toString() {
         return "NodeLunarRowDO{id=" + id + ", name='" + name + '\''
-                + ", birthDate=" + birthDate + ", lunarBirthDate='" + lunarBirthDate + '\'' + '}';
+                + ", birthDate=" + birthDate + ", lunarBirthDate='" + lunarBirthDate + '\''
+                + ", deathDate=" + deathDate + ", lunarDeathDate='" + lunarDeathDate + '\'' + '}';
     }
 }

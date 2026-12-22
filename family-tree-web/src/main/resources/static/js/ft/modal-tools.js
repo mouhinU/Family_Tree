@@ -160,7 +160,8 @@
                     '<span style="font-size:16px;line-height:1;">' + typeIcon(ev.type) + '</span>' +
                     '<div style="flex:1;">' +
                     '<div style="font-size:14px;">' + FT.escapeHtml(ev.description) + '</div>' +
-                    '<div style="font-size:12px;color:#999;margin-top:2px;">' + FT.escapeHtml(ev.date) + ' · ' + typeLabel(ev.type) + '</div>' +
+                    '<div style="font-size:12px;color:#999;margin-top:2px;">' + FT.escapeHtml(ev.date) +
+                    (ev.lunarDate ? ' · 农历' + FT.escapeHtml(ev.lunarDate) : '') + ' · ' + typeLabel(ev.type) + '</div>' +
                     '</div></div>';
             });
             html += '</div>';
@@ -342,9 +343,13 @@
             list.forEach(function(item) {
                 var urgency = item.daysUntil <= 3 ? 'color:#a63a2b;font-weight:600;' : '';
                 var dayText = item.daysUntil === 0 ? '今天' : (item.daysUntil + '天后');
+                var lunarNote = item.lunarDeathDate
+                    ? ' · 农历' + FT.escapeHtml(item.lunarDeathDate)
+                      + (item.calendarDesc === '阴历' ? '（按阴历重复）' : '') : '';
                 html += '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #f0f0f0;">' +
                     '<span style="' + urgency + '">' + FT.escapeHtml(item.name) + '</span>' +
-                    '<span style="font-size:12px;color:#999;">忌日：' + FT.escapeHtml(item.deathDate) + '</span>' +
+                    '<span style="font-size:12px;color:#999;">忌日：' +
+                    FT.escapeHtml(item.nextDate || item.deathDate) + lunarNote + '</span>' +
                     '<span style="font-size:12px;' + urgency + '">' + dayText + '</span>' +
                     '</div>';
             });

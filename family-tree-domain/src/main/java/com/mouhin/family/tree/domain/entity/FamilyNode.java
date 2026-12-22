@@ -38,6 +38,11 @@ public class FamilyNode {
      */
     private Integer birthCalendar;
     private String lunarDeathDate;
+
+    /**
+     * 去世日期录入历法（1阳历 2阴历，见 BirthCalendarEnum；null 表示未记录）
+     */
+    private Integer deathCalendar;
     private String zi;
     private String hao;
     private String hui;
@@ -120,6 +125,7 @@ public class FamilyNode {
         this.lunarBirthDate = version.lunarBirthDate;
         this.birthCalendar = version.birthCalendar;
         this.lunarDeathDate = version.lunarDeathDate;
+        this.deathCalendar = version.deathCalendar;
         this.zi = version.zi;
         this.hao = version.hao;
         this.hui = version.hui;

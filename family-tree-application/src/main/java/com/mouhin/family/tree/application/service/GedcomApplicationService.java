@@ -246,6 +246,7 @@ public class GedcomApplicationService {
         node.setBirthDate(parseGedcomDate(individual.getBirthDate()));
         node.setLunarBirthDate(LunarSolarUtil.solarToLunar(node.getBirthDate()));
         node.setDeathDate(parseGedcomDate(individual.getDeathDate()));
+        node.setLunarDeathDate(LunarSolarUtil.solarToLunar(node.getDeathDate()));
         node.setRemark(individual.getNote());
         node.setZi(individual.getZi());
         node.setHao(individual.getHao());

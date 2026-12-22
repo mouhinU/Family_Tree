@@ -59,6 +59,11 @@ public class FamilyAnniversaryDO {
     private LocalDate anniversaryDate;
 
     /**
+     * 纪念日录入历法（1阳历 2阴历，null 未记录）
+     */
+    private Integer anniversaryCalendar;
+
+    /**
      * 备注
      */
     private String remark;

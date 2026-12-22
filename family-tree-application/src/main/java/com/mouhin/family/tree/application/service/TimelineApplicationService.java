@@ -3,6 +3,7 @@ package com.mouhin.family.tree.application.service;
 import com.mouhin.family.tree.common.dto.TimelineEventVO;
 import com.mouhin.family.tree.common.enums.TimelineEventTypeEnum;
 import com.mouhin.family.tree.common.enums.TimelineSourceTypeEnum;
+import com.mouhin.family.tree.common.util.LunarSolarUtil;
 import com.mouhin.family.tree.domain.entity.FamilyEvent;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.entity.FamilyRelation;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -219,9 +221,12 @@ public class TimelineApplicationService {
         List<TimelineEvent> events = (eventType == null || eventType.isBlank())
                 ? listEventsByYear(familyId, year)
                 : filterByYear(listEvents(familyId, eventType), year);
-        return events.stream()
+        List<TimelineEventVO> vos = events.stream()
                 .map(TimelineApplicationService::toEventVO)
                 .collect(Collectors.toList());
+        vos.sort(Comparator.comparing(TimelineApplicationService::lunarSortDate,
+                TimelineApplicationService.LUNAR_DATE_DESC));
+        return vos;
     }
 
     private static List<TimelineEvent> filterByYear(List<TimelineEvent> events, Integer year) {
@@ -241,8 +246,22 @@ public class TimelineApplicationService {
                 event.getNodeId(),
                 event.getRelationId(),
                 event.getNewlyAdded(),
-                event.getId());
+                event.getId(),
+                LunarSolarUtil.solarToLunar(event.getEventDate()));
     }
+
+    /** 无日期事件在农历排序里沉底 */
+    private static LocalDate lunarSortDate(TimelineEventVO event) {
+        return event.getDate().isEmpty() ? null : LocalDate.parse(event.getDate());
+    }
+
+    /**
+     * 时间线的农历倒序：农历年→月→闰→日，缺日期者沉底。
+     * <p>
+     * 排序键与每行下发的 {@code lunarDate} 出自 {@link LunarSolarUtil} 同一套换算，行序与文案同口径。
+     */
+    private static final Comparator<LocalDate> LUNAR_DATE_DESC =
+            Comparator.nullsFirst(LunarSolarUtil::compareByLunarDate).reversed();
 
     /**
      * 时间线事件草拟参数（值对象）：一条待 upsert 的事件字段，

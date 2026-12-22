@@ -5,6 +5,7 @@ import com.mouhin.family.tree.application.service.TimelineApplicationService;
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.PageResult;
 import com.mouhin.family.tree.common.dto.TimelineEventVO;
+import com.mouhin.family.tree.common.util.LunarSolarUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -127,6 +128,7 @@ class TimelineControllerTest {
     }
 
     private static TimelineEventVO event(Long id, String date, String type, Long nodeId) {
-        return new TimelineEventVO(date, type, "描述", nodeId, null, false, id);
+        return new TimelineEventVO(date, type, "描述", nodeId, null, false, id,
+                LunarSolarUtil.solarTextToLunarOrNull(date));
     }
 }

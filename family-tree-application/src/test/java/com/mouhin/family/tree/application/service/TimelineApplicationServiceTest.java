@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -69,6 +70,40 @@ class TimelineApplicationServiceTest {
         assertEquals(1, result.size());
         assertEquals("2024-03-01", result.get(0).getDate());
         verify(timelineEventRepository, never()).listByFamilyIdAndEventType(anyLong(), anyString());
+    }
+
+    /**
+     * 时间线按农历全序倒序：仓库返回的乱序行被重排，缺日期行沉底，且每行带出农历串
+     */
+    @Test
+    void listEventVOs_sortedByLunarMonthDayDescending() {
+        when(timelineEventRepository.listByFamilyId(FAMILY_ID)).thenReturn(List.of(
+                event(1L, "BIRTH", LocalDate.parse("2024-01-05"), 10L, null),
+                event(2L, "DEATH", LocalDate.parse("2024-06-18"), 11L, null),
+                event(3L, "MARRIAGE", LocalDate.parse("2024-03-01"), 12L, null),
+                event(4L, "ACTIVITY", null, null, null)));
+
+        List<TimelineEventVO> result = timelineApplicationService.listEventVOs(FAMILY_ID, null, null);
+
+        assertEquals(List.of(2L, 3L, 1L, 4L), result.stream().map(TimelineEventVO::getId).toList());
+        assertEquals("甲辰年五月十三", result.get(0).getLunarDate());
+        assertEquals("", result.get(3).getDate());
+        assertNull(result.get(3).getLunarDate());
+    }
+
+    /**
+     * 同农历月日的跨年事件按阳历日期定序，闰月排在本体月之后
+     */
+    @Test
+    void listEventVOs_sameLunarMonthDayOrdersBySolarDate() {
+        when(timelineEventRepository.listByFamilyIdAndEventType(FAMILY_ID, "BIRTH")).thenReturn(List.of(
+                event(1L, "BIRTH", LocalDate.parse("2017-06-25"), 10L, null),
+                event(2L, "BIRTH", LocalDate.parse("2017-07-23"), 11L, null)));
+
+        List<TimelineEventVO> result = timelineApplicationService.listEventVOs(FAMILY_ID, 2017, "BIRTH");
+
+        assertEquals(List.of(2L, 1L), result.stream().map(TimelineEventVO::getId).toList());
+        assertTrue(result.get(0).getLunarDate().startsWith("丁酉年闰六月"));
     }
 
     @Test

@@ -49,6 +49,11 @@ public class NodeCreateDTO {
     private String lunarDeathDate;
 
     /**
+     * 去世日期录入历法（1阳历 2阴历，缺省按阳历重复忌日）
+     */
+    private Integer deathCalendar;
+
+    /**
      * 字
      */
     @Size(max = 20, message = "字长度不能超过20个字符")

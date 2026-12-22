@@ -18,11 +18,13 @@ import com.mouhin.family.tree.infrastructure.persistence.entity.SettingRowDO;
 import com.mouhin.family.tree.infrastructure.persistence.mapper.PlatformInspectionMapper;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * 平台数据巡检仓储实现：把巡检项映射到对应的只读探测语句。
@@ -67,11 +69,9 @@ public class PlatformInspectionRepositoryImpl implements PlatformInspectionRepos
         if (check == null) {
             throw new BusinessException("缺少巡检项");
         }
-        if (check == InspectionCheckEnum.LUNAR_SOLAR_MISMATCH) {
-            return findLunarSolarMismatch(sampleLimit);
-        }
-        if (check == InspectionCheckEnum.SETTING_UNKNOWN_KEY) {
-            return findUnknownSettingKey(sampleLimit);
+        InspectionFinding javaSide = findJavaSideFinding(check, sampleLimit);
+        if (javaSide != null) {
+            return javaSide;
         }
         List<InspectionSampleDO> rows = switch (check) {
             case ACCOUNT_FAMILY_MISMATCH -> mapper.listAccountFamilyMismatch(sampleLimit);
@@ -108,32 +108,81 @@ public class PlatformInspectionRepositoryImpl implements PlatformInspectionRepos
             case ATTACHED_ORPHAN -> mapper.listAttachedOrphan(sampleLimit);
             case MENU_WITHOUT_ROLE_GRANT -> mapper.listMenuWithoutRoleGrant(sampleLimit);
             case ROLE_GRANT_ORPHAN -> mapper.listRoleGrantOrphan(sampleLimit);
-            case LUNAR_SOLAR_MISMATCH, SETTING_UNKNOWN_KEY -> throw new BusinessException("巡检项分派异常：" + check.getCode());
+            case LUNAR_SOLAR_MISMATCH, LUNAR_DEATH_MISMATCH, LUNAR_UNPARSEABLE, SETTING_UNKNOWN_KEY ->
+                    throw new BusinessException("巡检项分派异常：" + check.getCode());
         };
         return InspectionConverter.toFinding(rows);
     }
 
     /**
-     * 农历一致性探测：阳历为唯一真值，逐行按阳历重算农历串并比对登记值
+     * SQL 表达不了的探测（农历换算重算、配置键白名单过滤）先于 switch 在 Java 侧分派；其余项返回 null。
      */
-    private InspectionFinding findLunarSolarMismatch(int sampleLimit) {
+    private InspectionFinding findJavaSideFinding(InspectionCheckEnum check, int sampleLimit) {
+        if (check == InspectionCheckEnum.LUNAR_SOLAR_MISMATCH) {
+            return findLunarDrift(mapper.listBirthDateNodes(), NodeLunarRowDO::getBirthDate,
+                    NodeLunarRowDO::getLunarBirthDate, "生日", sampleLimit);
+        }
+        if (check == InspectionCheckEnum.LUNAR_DEATH_MISMATCH) {
+            return findLunarDrift(mapper.listDeathDateNodes(), NodeLunarRowDO::getDeathDate,
+                    NodeLunarRowDO::getLunarDeathDate, "忌日", sampleLimit);
+        }
+        if (check == InspectionCheckEnum.LUNAR_UNPARSEABLE) {
+            return findLunarUnparseable(sampleLimit);
+        }
+        return check == InspectionCheckEnum.SETTING_UNKNOWN_KEY ? findUnknownSettingKey(sampleLimit) : null;
+    }
+
+    /**
+     * 农历一致性探测：阳历为唯一真值，逐行按阳历重算农历串并比对登记值。
+     * <p>
+     * 生日与忌日共用本探测，差别只在取哪一对列，故由调用方以方法引用传入。
+     */
+    private InspectionFinding findLunarDrift(List<NodeLunarRowDO> rows,
+                                             Function<NodeLunarRowDO, LocalDate> solarField,
+                                             Function<NodeLunarRowDO, String> lunarField,
+                                             String label, int sampleLimit) {
         List<InspectionSampleDO> mismatched = new ArrayList<>();
-        for (NodeLunarRowDO row : mapper.listBirthDateNodes()) {
+        for (NodeLunarRowDO row : rows) {
             String expected;
             try {
-                expected = LunarSolarUtil.solarToLunar(row.getBirthDate());
+                expected = LunarSolarUtil.solarToLunar(solarField.apply(row));
             } catch (RuntimeException e) {
                 continue;
             }
-            String registered = row.getLunarBirthDate().trim();
+            String registered = lunarField.apply(row).trim();
             if (!Objects.equals(expected, registered)) {
-                InspectionSampleDO sample = newSample(row.getId(),
-                        row.getName() == null || row.getName().isEmpty() ? "node#" + row.getId() : row.getName(),
-                        "登记农历 " + registered + "，按阳历 " + row.getBirthDate() + " 应为 " + expected);
-                mismatched.add(sample);
+                mismatched.add(newSample(row.getId(), subjectOf(row),
+                        "登记农历" + label + " " + registered + "，按阳历 " + solarField.apply(row)
+                                + " 应为 " + expected));
             }
         }
         return toJavaFinding(mismatched, sampleLimit);
+    }
+
+    /**
+     * 手填农历串可解析性探测：串不在换算词表内即无法参与农历逐年反算
+     */
+    private InspectionFinding findLunarUnparseable(int sampleLimit) {
+        List<InspectionSampleDO> unparseable = new ArrayList<>();
+        for (NodeLunarRowDO row : mapper.listLunarTextRows()) {
+            appendUnparseable(unparseable, row, row.getLunarBirthDate(), "生日");
+            appendUnparseable(unparseable, row, row.getLunarDeathDate(), "忌日");
+        }
+        return toJavaFinding(unparseable, sampleLimit);
+    }
+
+    private void appendUnparseable(List<InspectionSampleDO> samples, NodeLunarRowDO row,
+                                   String lunarText, String label) {
+        if (lunarText == null || lunarText.isBlank()
+                || LunarSolarUtil.parseLunarMonthDay(lunarText) != null) {
+            return;
+        }
+        samples.add(newSample(row.getId(), subjectOf(row),
+                "农历" + label + "串 " + lunarText.trim() + " 无法解析为农历月日"));
+    }
+
+    private String subjectOf(NodeLunarRowDO row) {
+        return row.getName() == null || row.getName().isEmpty() ? "node#" + row.getId() : row.getName();
     }
 
     /**

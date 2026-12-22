@@ -37,4 +37,19 @@ public class BirthdayReminderVO {
      * 距生日天数（0 表示今天）
      */
     private Integer daysUntil;
+
+    /**
+     * 下一次生日的阳历落点（阴历录入者逐年反算，故与 birthDate 的月日不同）
+     */
+    private String nextDate;
+
+    /**
+     * 农历生日串，由阳历真值推导
+     */
+    private String lunarBirthDate;
+
+    /**
+     * 本次重复口径（阳历/阴历），前端据此标注"按农历"
+     */
+    private String calendarDesc;
 }

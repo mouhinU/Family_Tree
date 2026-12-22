@@ -23,10 +23,13 @@
             list.forEach(function (item) {
                 var urgency = item.daysUntil <= 3 ? 'color:#a63a2b;font-weight:600;' : '';
                 var dayText = item.daysUntil === 0 ? '今天生日 🎂' : (item.daysUntil + '天后');
+                var lunarNote = item.lunarBirthDate
+                    ? ' · 农历' + FT.escapeHtml(item.lunarBirthDate)
+                      + (item.calendarDesc === '阴历' ? '（按阴历重复）' : '') : '';
                 html += '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #f0f0f0;">' +
                     '<span style="' + urgency + '">' + FT.escapeHtml(item.name) + '</span>' +
-                    '<span style="font-size:12px;color:#999;">生日：' + FT.escapeHtml(item.birthDate || '') +
-                    (item.age != null ? '（将满 ' + item.age + ' 岁）' : '') + '</span>' +
+                    '<span style="font-size:12px;color:#999;">生日：' + FT.escapeHtml(item.nextDate || item.birthDate || '') +
+                    (item.age != null ? '（将满 ' + item.age + ' 岁）' : '') + lunarNote + '</span>' +
                     '<span style="font-size:12px;' + urgency + '">' + dayText + '</span>' +
                     '</div>';
             });

@@ -107,7 +107,15 @@ public enum InspectionCheckEnum {
             InspectionSeverityEnum.LOW),
 
     LUNAR_SOLAR_MISMATCH("LUNAR_SOLAR_MISMATCH", "农历生日与阳历不符",
-            "节点登记了阳历出生日期，但农历串与按阳历重算的结果不一致，农历优先展示会显示错误日期",
+            "节点登记了阳历出生日期，但农历串与按阳历重算的结果不一致，生日提醒按农历重复会算错日期",
+            InspectionSeverityEnum.LOW),
+
+    LUNAR_DEATH_MISMATCH("LUNAR_DEATH_MISMATCH", "农历忌日与阳历不符",
+            "节点登记了阳历卒年，但农历忌日串与按阳历重算的结果不一致，忌日提醒与牌位农历行会显示错误日期",
+            InspectionSeverityEnum.LOW),
+
+    LUNAR_UNPARSEABLE("LUNAR_UNPARSEABLE", "农历串无法解析为月日",
+            "AI 录入或历史自由文本里的农历串不在换算词表内，既推不出阳历真值也无法按农历逐年重复，提醒会静默漏人",
             InspectionSeverityEnum.LOW),
 
     MENU_WITHOUT_ROLE_GRANT("MENU_WITHOUT_ROLE_GRANT", "启用菜单无角色授权",

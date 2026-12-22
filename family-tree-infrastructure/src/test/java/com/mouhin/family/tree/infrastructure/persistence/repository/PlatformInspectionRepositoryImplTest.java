@@ -208,6 +208,39 @@ class PlatformInspectionRepositoryImplTest {
     }
 
     @Test
+    void findFinding_lunarDeathMismatch_usesDeathColumns() {
+        LocalDate solar = LocalDate.of(1986, 9, 18);
+        NodeLunarRowDO consistent = deathRow(3L, "蒙爷", solar, LunarSolarUtil.solarToLunar(solar));
+        NodeLunarRowDO drifted = deathRow(4L, "蒙奶", solar, "甲子年正月初一");
+        when(mapper.listDeathDateNodes()).thenReturn(List.of(consistent, drifted));
+
+        InspectionFinding finding = repository().findFinding(InspectionCheckEnum.LUNAR_DEATH_MISMATCH, SAMPLE_LIMIT);
+
+        assertEquals(1L, finding.getTotal());
+        assertEquals(4L, finding.getSamples().get(0).getRefId());
+        assertTrue(finding.getSamples().get(0).getDetail().contains("忌日"));
+        assertTrue(finding.getSamples().get(0).getDetail().contains("甲子年正月初一"));
+    }
+
+    @Test
+    void findFinding_lunarUnparseable_reportsBothColumnsAndSkipsBlankOrParsable() {
+        NodeLunarRowDO both = textRow(5L, "蒙某", "8月15日", "丙寅年八月十五");
+        NodeLunarRowDO onlyBadDeath = textRow(6L, null, null, "腊月初八曰");
+        NodeLunarRowDO clean = textRow(7L, "干净", "丁卯年八月十五", null);
+        when(mapper.listLunarTextRows()).thenReturn(List.of(both, onlyBadDeath, clean));
+
+        InspectionFinding finding = repository().findFinding(InspectionCheckEnum.LUNAR_UNPARSEABLE, SAMPLE_LIMIT);
+
+        assertEquals(2L, finding.getTotal());
+        assertEquals(5L, finding.getSamples().get(0).getRefId());
+        assertEquals("蒙某", finding.getSamples().get(0).getSubject());
+        assertTrue(finding.getSamples().get(0).getDetail().contains("农历生日串"));
+        assertEquals(6L, finding.getSamples().get(1).getRefId());
+        assertEquals("node#6", finding.getSamples().get(1).getSubject());
+        assertTrue(finding.getSamples().get(1).getDetail().contains("农历忌日串"));
+    }
+
+    @Test
     void findFinding_settingUnknownKey_filtersWhitelistAndReportsBothScopes() {
         when(mapper.listSettingRows()).thenReturn(List.of(
                 settingRow("FAMILY", 7L, 11L, FamilySettingKeyEnum.MAX_NODE_COUNT.getCode()),
@@ -238,6 +271,24 @@ class PlatformInspectionRepositoryImplTest {
         row.setName(name);
         row.setBirthDate(birthDate);
         row.setLunarBirthDate(lunarBirthDate);
+        return row;
+    }
+
+    private NodeLunarRowDO deathRow(Long id, String name, LocalDate deathDate, String lunarDeathDate) {
+        NodeLunarRowDO row = new NodeLunarRowDO();
+        row.setId(id);
+        row.setName(name);
+        row.setDeathDate(deathDate);
+        row.setLunarDeathDate(lunarDeathDate);
+        return row;
+    }
+
+    private NodeLunarRowDO textRow(Long id, String name, String lunarBirthDate, String lunarDeathDate) {
+        NodeLunarRowDO row = new NodeLunarRowDO();
+        row.setId(id);
+        row.setName(name);
+        row.setLunarBirthDate(lunarBirthDate);
+        row.setLunarDeathDate(lunarDeathDate);
         return row;
     }
 

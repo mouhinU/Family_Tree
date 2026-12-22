@@ -1,6 +1,7 @@
 package com.mouhin.family.tree.application.service;
 
 import com.mouhin.family.tree.common.dto.BirthdayReminderVO;
+import com.mouhin.family.tree.common.enums.BirthCalendarEnum;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
 import com.mouhin.family.tree.domain.service.BirthdayReminderDomainService;
@@ -59,6 +60,9 @@ public class BirthdayReminderApplicationService {
         vo.setBirthDate(info.getBirthDate() != null ? info.getBirthDate().toString() : null);
         vo.setAge(info.getAge());
         vo.setDaysUntil((int) info.getDaysUntil());
+        vo.setNextDate(info.getNextDate() != null ? info.getNextDate().toString() : null);
+        vo.setLunarBirthDate(info.getLunarBirthDate());
+        vo.setCalendarDesc(BirthCalendarEnum.descriptionOf(info.isLunarBased()));
         return vo;
     }
 }

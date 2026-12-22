@@ -47,4 +47,7 @@ public class TimelineEventVO {
      * 时间线事件ID
      */
     private final Long id;
+
+    /** 事件日期的农历串，时间线按该口径排序与展示 */
+    private final String lunarDate;
 }

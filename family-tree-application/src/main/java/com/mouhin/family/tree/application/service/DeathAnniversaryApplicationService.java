@@ -1,5 +1,6 @@
 package com.mouhin.family.tree.application.service;
 
+import com.mouhin.family.tree.common.enums.BirthCalendarEnum;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import com.mouhin.family.tree.domain.repository.FamilyNodeRepository;
 import com.mouhin.family.tree.domain.service.DeathAnniversaryDomainService;
@@ -56,6 +57,10 @@ public class DeathAnniversaryApplicationService {
         dto.setName(info.getNodeName());
         dto.setDeathDate(info.getDeathDate() != null ? info.getDeathDate().toString() : null);
         dto.setDaysUntil((int) info.getDaysUntil());
+        dto.setNextDate(info.getAnniversaryDate() != null
+                ? info.getAnniversaryDate().toString() : null);
+        dto.setLunarDeathDate(info.getLunarDeathDate());
+        dto.setCalendarDesc(BirthCalendarEnum.descriptionOf(info.isLunarBased()));
         return dto;
     }
 
@@ -70,6 +75,15 @@ public class DeathAnniversaryApplicationService {
         private String name;
         private String deathDate;
         private int daysUntil;
+
+        /** 下一次忌日的阳历落点（阴历录入者逐年反算） */
+        private String nextDate;
+
+        /** 农历忌日串，由阳历真值推导 */
+        private String lunarDeathDate;
+
+        /** 本次重复口径（阳历/阴历） */
+        private String calendarDesc;
 
     }
 }

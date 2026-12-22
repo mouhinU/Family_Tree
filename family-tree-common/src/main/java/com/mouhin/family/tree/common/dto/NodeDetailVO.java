@@ -49,6 +49,11 @@ public class NodeDetailVO {
      */
     private Integer birthCalendar;
     private String lunarDeathDate;
+
+    /**
+     * 去世日期录入历法（1阳历 2阴历，缺省按阳历重复忌日）
+     */
+    private Integer deathCalendar;
     private String zi;
     private String hao;
     private String hui;

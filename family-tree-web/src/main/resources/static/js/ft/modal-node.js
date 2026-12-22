@@ -231,7 +231,12 @@
             '<button class="btn-confirm" id="modal-submit">保存</button></div>'
         , true);
 
-        FT.birthCalendar.init('modal-birth', {solar: node.birthDate, lunar: node.lunarBirthDate});
+        FT.birthCalendar.init('modal-birth', {
+            solar: node.birthDate,
+            lunar: node.lunarBirthDate,
+            // 回显登记时的录入历法：不传则阴历录入者被重置成阳历页，保存即把 birth_calendar 由 2 改回 1
+            calendar: node.birthCalendar
+        });
 
         document.getElementById('modal-submit').addEventListener('click', async function () {
             await submitOnce(this, async function () {
@@ -619,6 +624,15 @@
             ? '<p style="margin:4px 0;color:#666;font-size:14px;">农历出生：' + FT.escapeHtml(node.lunarBirthDate) + '</p>' : '';
         var birthLinesHtml = lunarBirthFirst ? lunarBirthLine + solarBirthLine : solarBirthLine + lunarBirthLine;
 
+        // 忌日两行先后按录入历法（V50 起）：阴历录入者其农历串才是传统口径的忌日，故置于阳历之前
+        var lunarDeathFirst = node.deathCalendar === BIRTH_CALENDAR_LUNAR;
+        var solarDeathLine = deceased
+            ? '<p style="margin:4px 0;color:#666;font-size:14px;">去世：' + FT.escapeHtml(node.deathDate) + '</p>' : '';
+        var lunarDeathLine = node.lunarDeathDate
+            ? '<p style="margin:4px 0;color:#666;font-size:14px;">农历忌日'
+              + (lunarDeathFirst ? '（按阴历重复）' : '') + '：' + FT.escapeHtml(node.lunarDeathDate) + '</p>' : '';
+        var deathLinesHtml = lunarDeathFirst ? lunarDeathLine + solarDeathLine : solarDeathLine + lunarDeathLine;
+
         FT.showModal(
             '<h3 style="display:flex;align-items:center;gap:10px;">' +
             '<span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:' + color + ';"></span>' +
@@ -627,8 +641,7 @@
             '<div style="margin:12px 0;">' +
             '<p style="margin:4px 0;color:#666;font-size:14px;">性别：' + genderText + '</p>' +
             birthLinesHtml +
-            (deceased ? '<p style="margin:4px 0;color:#666;font-size:14px;">去世：' + FT.escapeHtml(node.deathDate) + '</p>' : '') +
-            (node.lunarDeathDate ? '<p style="margin:4px 0;color:#666;font-size:14px;">农历忌日：' + FT.escapeHtml(node.lunarDeathDate) + '</p>' : '') +
+            deathLinesHtml +
             (node.zi ? '<p style="margin:4px 0;color:#666;font-size:14px;">字：' + FT.escapeHtml(node.zi) + '</p>' : '') +
             (node.hao ? '<p style="margin:4px 0;color:#666;font-size:14px;">号：' + FT.escapeHtml(node.hao) + '</p>' : '') +
             (node.hui ? '<p style="margin:4px 0;color:#666;font-size:14px;">讳：' + FT.escapeHtml(node.hui) + '</p>' : '') +
@@ -647,6 +660,8 @@
             '<button class="btn-sm js-death-btn" data-node-id="' + FT.escapeAttr(node.id) +
             '" data-version="' + FT.escapeAttr(node.version) +
             '" data-death="' + FT.escapeAttr(node.deathDate || '') +
+            '" data-calendar="' + FT.escapeAttr(node.deathCalendar == null ? '' : node.deathCalendar) +
+            '" data-lunar="' + FT.escapeAttr(node.lunarDeathDate || '') +
             '" data-name="' + FT.escapeAttr(node.name) + '">设置去世日期</button>' +
             '<button class="btn-cancel" data-close-modal>关闭</button></div>'
         , true);
@@ -663,7 +678,9 @@
         if (deathBtn) {
             deathBtn.addEventListener('click', function () {
                 window._showDeathModal(parseInt(deathBtn.dataset.nodeId, 10),
-                    parseInt(deathBtn.dataset.version, 10), deathBtn.dataset.death, deathBtn.dataset.name);
+                    parseInt(deathBtn.dataset.version, 10), deathBtn.dataset.death, deathBtn.dataset.name,
+                    deathBtn.dataset.calendar ? parseInt(deathBtn.dataset.calendar, 10) : null,
+                    deathBtn.dataset.lunar);
             });
         }
         var markSelfBtn = document.querySelector('.js-mark-self-btn');
@@ -1085,23 +1102,36 @@
     }
 
     // 去世日期设置模态框
-    window._showDeathModal = function (nodeId, version, currentDeathDate, nodeName) {
+    window._showDeathModal = function (nodeId, version, currentDeathDate, nodeName,
+                                       currentCalendar, currentLunar) {
         FT.showModal(
             '<h3>设置去世日期 - ' + FT.escapeHtml(nodeName) + '</h3>' +
             '<div class="form-group"><label>去世日期</label>' +
-            '<input type="date" id="death-date" value="' + FT.escapeAttr(currentDeathDate || '') + '"></div>' +
+            FT.birthCalendar.buildField('death-date', currentLunar, {label: '去世'}) + '</div>' +
             '<div class="modal-actions">' +
             '<button class="btn-cancel" data-close-modal>取消</button>' +
             (currentDeathDate ? '<button class="btn-sm danger" id="death-clear">清除</button>' : '') +
             '<button class="btn-confirm" id="death-save">保存</button></div>'
         );
 
+        FT.birthCalendar.init('death-date', {
+            solar: currentDeathDate || null,
+            lunar: currentLunar || null,
+            calendar: currentCalendar == null ? undefined : currentCalendar
+        });
+
         document.getElementById('death-save').addEventListener('click', async function () {
             await submitOnce(this, async function () {
-                var deathDate = document.getElementById('death-date').value;
+                var bc = FT.birthCalendar.getSolar('death-date');
+                if (!bc.ok) { FT.toast(bc.message, 'warning'); return; }
                 var res = await FT.api('/api/node', {
                     method: 'PUT',
-                    body: JSON.stringify({id: nodeId, version: version, deathDate: deathDate})
+                    body: JSON.stringify({
+                        id: nodeId,
+                        version: version,
+                        deathDate: bc.solar || '',
+                        deathCalendar: FT.birthCalendar.getCalendarCode('death-date')
+                    })
                 });
                 if (res.code === 200) {
                     FT.closeModal();

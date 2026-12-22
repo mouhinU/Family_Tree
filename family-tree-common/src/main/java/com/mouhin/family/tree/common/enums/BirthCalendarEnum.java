@@ -31,6 +31,16 @@ public enum BirthCalendarEnum {
     private final String description;
 
     /**
+     * 按重复口径取展示词，供提醒类 VO 直接下发，避免各应用服务各写一份映射
+     *
+     * @param lunarBased true 按农历重复，false 按阳历重复
+     * @return 阴历/阳历
+     */
+    public static String descriptionOf(boolean lunarBased) {
+        return lunarBased ? LUNAR.description : SOLAR.description;
+    }
+
+    /**
      * 校验历法码值：null 视为未记录直接放行，非空必须为已定义码值
      *
      * @param code 历法码值

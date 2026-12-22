@@ -39,6 +39,7 @@
                     '<div class="album-meta">' +
                     (a.nodeName ? FT.escapeHtml(a.nodeName) + ' · ' : '') +
                     '首次：' + FT.escapeHtml(a.anniversaryDate || '') +
+                    (a.lunarDate ? ' · ' + FT.escapeHtml(a.lunarDate) : '') +
                     (a.years > 0 ? ' · 已 ' + a.years + ' 周年' : '') +
                     (a.remark ? ' · ' + FT.escapeHtml(a.remark) : '') +
                     '</div></div>' +
@@ -100,8 +101,8 @@
             '<input type="text" id="anni-title" maxlength="100" value="' + FT.escapeAttr(existing ? existing.title : '') + '" placeholder="如：金婚纪念"></div>' +
             '<div class="form-group"><label>分类</label>' +
             '<select id="anni-category">' + categoryOptions + '</select></div>' +
-            '<div class="form-group"><label>首次日期（用于计算周年）</label>' +
-            '<input type="date" id="anni-date" value="' + FT.escapeAttr(existing ? (existing.anniversaryDate || '') : '') + '"></div>' +
+            '<div class="form-group"><label>首次日期（用于计算周年，可按阴历录入并逐年按农历重复）</label>' +
+            FT.birthCalendar.buildField('anni-date', null, {label: '纪念日'}) + '</div>' +
             '<div class="form-group"><label>关联成员（可不选）</label>' +
             '<select id="anni-node">' + nodeOptions + '</select></div>' +
             '<div class="form-group"><label>备注（可不填）</label>' +
@@ -112,12 +113,20 @@
             '</div>';
         FT.showModal(html);
 
+        FT.birthCalendar.init('anni-date', existing ? {
+            solar: existing.anniversaryDate || null,
+            calendar: existing.anniversaryCalendar == null ? undefined : existing.anniversaryCalendar
+        } : {});
+
         document.getElementById('anni-back-btn').addEventListener('click', showAnniversaryModal);
         document.getElementById('anni-save-btn').addEventListener('click', async function () {
+            var bc = FT.birthCalendar.getSolar('anni-date');
+            if (!bc.ok) { FT.toast(bc.message, 'warning'); return; }
             var payload = {
                 title: document.getElementById('anni-title').value.trim(),
                 category: document.getElementById('anni-category').value,
-                anniversaryDate: document.getElementById('anni-date').value,
+                anniversaryDate: bc.solar,
+                anniversaryCalendar: FT.birthCalendar.getCalendarCode('anni-date'),
                 nodeId: document.getElementById('anni-node').value
                     ? parseInt(document.getElementById('anni-node').value, 10) : null,
                 remark: document.getElementById('anni-remark').value.trim()

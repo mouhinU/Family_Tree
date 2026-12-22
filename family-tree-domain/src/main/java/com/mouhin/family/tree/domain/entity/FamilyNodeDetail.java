@@ -86,6 +86,11 @@ public class FamilyNodeDetail {
     private String lunarDeathDate;
 
     /**
+     * 去世日期录入历法（1阳历 2阴历，null 按阳历重复）
+     */
+    private Integer deathCalendar;
+
+    /**
      * 字
      */
     private String zi;

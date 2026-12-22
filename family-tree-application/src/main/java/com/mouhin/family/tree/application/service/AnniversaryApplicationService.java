@@ -3,6 +3,8 @@ package com.mouhin.family.tree.application.service;
 import com.mouhin.family.tree.common.dto.AnniversaryDTO;
 import com.mouhin.family.tree.common.dto.AnniversaryVO;
 import com.mouhin.family.tree.common.enums.AnniversaryCategoryEnum;
+import com.mouhin.family.tree.common.enums.BirthCalendarEnum;
+import com.mouhin.family.tree.common.util.LunarSolarUtil;
 import com.mouhin.family.tree.common.exception.BusinessException;
 import com.mouhin.family.tree.domain.entity.FamilyAnniversary;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
@@ -63,6 +65,8 @@ public class AnniversaryApplicationService {
         anniversary.setTitle(dto.getTitle() != null ? dto.getTitle().trim() : null);
         anniversary.setCategory(checkCategory(dto.getCategory()));
         anniversary.setAnniversaryDate(parseDate(dto.getAnniversaryDate()));
+        BirthCalendarEnum.validateCode(dto.getAnniversaryCalendar());
+        anniversary.setAnniversaryCalendar(dto.getAnniversaryCalendar());
         anniversary.setRemark(dto.getRemark());
         anniversary.setCreateTime(LocalDateTime.now());
         anniversary.setUpdateTime(LocalDateTime.now());
@@ -129,6 +133,10 @@ public class AnniversaryApplicationService {
         }
         if (dto.getAnniversaryDate() != null && !dto.getAnniversaryDate().isBlank()) {
             anniversary.setAnniversaryDate(parseDate(dto.getAnniversaryDate()));
+        }
+        if (dto.getAnniversaryCalendar() != null) {
+            BirthCalendarEnum.validateCode(dto.getAnniversaryCalendar());
+            anniversary.setAnniversaryCalendar(dto.getAnniversaryCalendar());
         }
         anniversary.setRemark(dto.getRemark());
         anniversary.setUpdateTime(LocalDateTime.now());
@@ -205,6 +213,9 @@ public class AnniversaryApplicationService {
         vo.setCategory(anniversary.getCategory());
         vo.setCategoryDesc(getCategoryDesc(anniversary.getCategory()));
         vo.setAnniversaryDate(anniversary.getAnniversaryDate());
+        vo.setAnniversaryCalendar(anniversary.getAnniversaryCalendar());
+        vo.setLunarDate(lunarHint(anniversary.getAnniversaryDate(),
+                isLunarBased(anniversary.getAnniversaryCalendar())));
         vo.setRemark(anniversary.getRemark());
         vo.setCreateTime(anniversary.getCreateTime());
         vo.setOwn(Objects.equals(anniversary.getUserId(), currentUserId));
@@ -212,22 +223,42 @@ public class AnniversaryApplicationService {
         LocalDate date = anniversary.getAnniversaryDate();
         LocalDate today = LocalDate.now();
         vo.setYears(today.getYear() - date.getYear());
-        vo.setDaysUntil(calculateDaysUntil(date, today));
+        vo.setDaysUntil(calculateDaysUntil(date, today,
+                isLunarBased(anniversary.getAnniversaryCalendar())));
         return vo;
     }
 
     /**
-     * 计算距下一次纪念日的天数（今年已过则算明年）
+     * 录入历法是否阴历：null（V50 前的历史行）与非法码值一律按阳历口径重复
      */
-    private int calculateDaysUntil(LocalDate date, LocalDate today) {
+    private static boolean isLunarBased(Integer anniversaryCalendar) {
+        return anniversaryCalendar != null
+                && anniversaryCalendar == BirthCalendarEnum.LUNAR.getCode();
+    }
+
+    /**
+     * 农历展示串与重复口径说明：仅阴历录入者标注口径，阳历录入者只给换算串
+     */
+    private static String lunarHint(LocalDate anniversaryDate, boolean lunarBased) {
+        String lunar = LunarSolarUtil.solarToLunar(anniversaryDate);
+        if (lunar == null) {
+            return null;
+        }
+        return lunarBased ? lunar + "（" + BirthCalendarEnum.LUNAR.getDescription() + "重复）" : lunar;
+    }
+
+    /**
+     * 计算距下一次纪念日的天数，按录入历法选择重复口径（今年已过则算明年）
+     */
+    private int calculateDaysUntil(LocalDate date, LocalDate today, boolean lunarBased) {
         try {
-            LocalDate next = date.withYear(today.getYear());
-            if (next.isBefore(today)) {
-                next = date.withYear(today.getYear() + 1);
+            LocalDate next = LunarSolarUtil.nextOccurrence(date, today, lunarBased);
+            if (next == null) {
+                return (int) Math.abs(ChronoUnit.DAYS.between(today, date));
             }
             return (int) ChronoUnit.DAYS.between(today, next);
         } catch (RuntimeException e) {
-            // 2月29日等特殊情况，直接按原始日期差值取绝对值估算
+            // 农历换算表范围外等极端值，按原始日期差值取绝对值估算
             return (int) Math.abs(ChronoUnit.DAYS.between(today, date));
         }
     }

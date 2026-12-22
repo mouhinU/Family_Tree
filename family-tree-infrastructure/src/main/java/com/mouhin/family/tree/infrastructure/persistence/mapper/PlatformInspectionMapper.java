@@ -468,6 +468,27 @@ public interface PlatformInspectionMapper {
     List<NodeLunarRowDO> listBirthDateNodes();
 
     /**
+     * 忌日农历一致性重算所需的候选行（阳历卒年与登记农历忌日同时存在）
+     */
+    @Select("SELECT n.id AS id, n.name AS name, n.death_date AS deathDate, "
+            + "n.lunar_death_date AS lunarDeathDate "
+            + "FROM family_node n "
+            + "WHERE n.death_date IS NOT NULL AND n.lunar_death_date IS NOT NULL AND n.lunar_death_date <> '' "
+            + "ORDER BY n.id")
+    List<NodeLunarRowDO> listDeathDateNodes();
+
+    /**
+     * 手填农历串候选行（阳历真值可缺），用于判定农历串能否参与逐年重复计算
+     */
+    @Select("SELECT n.id AS id, n.name AS name, "
+            + "n.lunar_birth_date AS lunarBirthDate, n.lunar_death_date AS lunarDeathDate "
+            + "FROM family_node n "
+            + "WHERE (n.lunar_birth_date IS NOT NULL AND n.lunar_birth_date <> '') "
+            + "OR (n.lunar_death_date IS NOT NULL AND n.lunar_death_date <> '') "
+            + "ORDER BY n.id")
+    List<NodeLunarRowDO> listLunarTextRows();
+
+    /**
      * 全量取平台与家族两级配置行，供 Java 侧按配置键白名单过滤未知键
      *
      * @return 配置行（两表极小，全量返回）

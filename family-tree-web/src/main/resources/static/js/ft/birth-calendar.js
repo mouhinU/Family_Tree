@@ -1,5 +1,7 @@
 /**
- * 族谱前端 - 出生日期阳历/阴历录入组件
+ * 族谱前端 - 出生/忌日阳历·阴历录入组件
+ *
+ * 字段名由 solarId 派生，同一套控件既服务出生日期，也服务去世日期（忌日录入历法）。
  *
  * 阳历为唯一真值：无论以阳历还是阴历录入，最终都归一化为 yyyy-MM-dd 阳历提交，
  * 农历字符串由后端以阳历权威推导。此处换算仅用于录入时的实时预览，前端库 lunar.js
@@ -23,9 +25,11 @@
      *
      * @param solarId 隐藏阳历真值输入框 id（type=date），提交时读取该值
      * @param lunarText 已有的农历字符串（无阳历时的遗留数据，仅作只读提示）
+     * @param opts      {label:string} 提示语里的日期名，默认"出生"
      * @return HTML 字符串
      */
-    function buildField(solarId, lunarText) {
+    function buildField(solarId, lunarText, opts) {
+        var label = (opts && opts.label) || '出生';
         var lunar = solarId + '-lc';
         var ly = lunar + '-y';
         var lm = lunar + '-m';
@@ -34,7 +38,7 @@
         var lunarPreview = solarId + '-lpv';
         var legacyTip = lunarText
             ? '<div class="bc-legacy" style="display:none;">原有农历（无阳历）：' + FT.escapeHtml(lunarText)
-                + '，请在“阳历”页录入出生日期后自动换算</div>'
+                + '，请在“阳历”页录入' + label + '日期后自动换算</div>'
             : '';
         return '<div class="birth-cal">' +
             '<input type="hidden" id="' + solarId + '-mode" value="solar">' +
@@ -226,12 +230,14 @@
         if (opts.solar) {
             q(solarId).value = opts.solar;
         }
+        // 录入历法为阴历（2）时回显阴历页，保持"当初按哪个历法登记"可见可改
+        var asLunar = opts.calendar === CALENDAR_CODE_LUNAR;
         fillMonthOptions(lm, opts.solarYear || 2000);
         fillDayOptions(ld, opts.solarYear || 2000, 1, null);
 
         if (opts.solar) {
             syncSolarToLunar(solarId);
-            switchMode(solarId, 'solar');
+            switchMode(solarId, asLunar ? 'lunar' : 'solar');
         } else if (opts.lunar) {
             var legacy = root.querySelector('.bc-legacy');
             if (legacy) { legacy.style.display = ''; }

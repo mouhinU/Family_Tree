@@ -12,6 +12,7 @@ import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.AnniversaryDTO;
 import com.mouhin.family.tree.common.dto.FamilyRelationDTO;
 import com.mouhin.family.tree.common.exception.BusinessException;
+import com.mouhin.family.tree.common.util.LunarSolarUtil;
 import com.mouhin.family.tree.common.dto.TimelineEventVO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -150,7 +151,8 @@ class NodeDataVisibilityControllerTest {
     }
 
     private TimelineEventVO event(Long id, Long nodeId, Long relationId) {
-        return new TimelineEventVO(LocalDate.now().toString(), "BIRTH", "描述", nodeId, relationId, false, id);
+        return new TimelineEventVO(LocalDate.now().toString(), "BIRTH", "描述", nodeId, relationId, false, id,
+                LunarSolarUtil.solarToLunar(LocalDate.now()));
     }
 
     private MockHttpSession session() {

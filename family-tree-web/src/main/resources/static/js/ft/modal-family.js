@@ -283,7 +283,11 @@
             '<button class="btn-confirm" id="profile-save">保存</button></div>'
         );
 
-        FT.birthCalendar.init('profile-birth', {solar: user.birthDate, lunar: user.lunarBirthDate});
+        FT.birthCalendar.init('profile-birth', {
+            solar: user.birthDate,
+            lunar: user.lunarBirthDate,
+            calendar: user.birthCalendar
+        });
 
         document.getElementById('profile-changepwd').addEventListener('click', function () {
             FT.closeModal();

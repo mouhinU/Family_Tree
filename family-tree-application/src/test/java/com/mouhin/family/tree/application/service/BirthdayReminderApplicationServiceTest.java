@@ -59,7 +59,8 @@ class BirthdayReminderApplicationServiceTest {
 
         LocalDate birthDate = LocalDate.of(1990, 5, 20);
         BirthdayReminderDomainService.BirthdayInfo info =
-                new BirthdayReminderDomainService.BirthdayInfo(1L, "张三", birthDate, 36, 3);
+                new BirthdayReminderDomainService.BirthdayInfo(1L, "张三", birthDate, 36, 3,
+                        LocalDate.of(2027, 5, 20), "庚午年四月初七", false);
         when(birthdayReminderDomainService.calculateUpcoming(List.of(node), 7))
                 .thenReturn(List.of(info));
 
@@ -72,6 +73,29 @@ class BirthdayReminderApplicationServiceTest {
         assertEquals("1990-05-20", vo.getBirthDate());
         assertEquals(36, vo.getAge());
         assertEquals(3, vo.getDaysUntil());
+        assertEquals("2027-05-20", vo.getNextDate());
+        assertEquals("庚午年四月初七", vo.getLunarBirthDate());
+        assertEquals("阳历", vo.getCalendarDesc());
+    }
+
+    /**
+     * 阴历录入者的下发口径：nextDate 为逐年反算的阳历落点，calendarDesc 标注阴历
+     */
+    @Test
+    void getUpcoming_lunarEntry_mapsLunarFields() {
+        FamilyNode node = new FamilyNode();
+        node.setId(2L);
+        when(familyNodeRepository.findByFamilyId(FAMILY_ID)).thenReturn(List.of(node));
+        when(birthdayReminderDomainService.calculateUpcoming(List.of(node), 7)).thenReturn(List.of(
+                new BirthdayReminderDomainService.BirthdayInfo(2L, "李四", LocalDate.of(1986, 9, 18),
+                        40, 5, LocalDate.of(2026, 10, 1), "丙寅年八月十五", true)));
+
+        BirthdayReminderVO vo = birthdayReminderApplicationService.getUpcoming(FAMILY_ID, USER_ID, 7).get(0);
+
+        assertEquals("1986-09-18", vo.getBirthDate());
+        assertEquals("2026-10-01", vo.getNextDate());
+        assertEquals("丙寅年八月十五", vo.getLunarBirthDate());
+        assertEquals("阴历", vo.getCalendarDesc());
     }
 
     @Test
@@ -105,12 +129,14 @@ class BirthdayReminderApplicationServiceTest {
         when(familyNodeRepository.findByFamilyId(FAMILY_ID)).thenReturn(List.of(node));
 
         BirthdayReminderDomainService.BirthdayInfo info =
-                new BirthdayReminderDomainService.BirthdayInfo(1L, "张三", null, 30, 0);
+                new BirthdayReminderDomainService.BirthdayInfo(1L, "张三", null, 30, 0, null, null, false);
         when(birthdayReminderDomainService.calculateUpcoming(List.of(node), 7))
                 .thenReturn(List.of(info));
 
         List<BirthdayReminderVO> result = birthdayReminderApplicationService.getUpcoming(FAMILY_ID, USER_ID, 7);
 
         assertNull(result.get(0).getBirthDate());
+        assertNull(result.get(0).getNextDate());
+        assertNull(result.get(0).getLunarBirthDate());
     }
 }

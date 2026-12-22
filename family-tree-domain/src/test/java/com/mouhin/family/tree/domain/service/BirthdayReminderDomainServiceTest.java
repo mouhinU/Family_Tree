@@ -1,5 +1,7 @@
 package com.mouhin.family.tree.domain.service;
 
+import com.mouhin.family.tree.common.enums.BirthCalendarEnum;
+import com.mouhin.family.tree.common.util.LunarSolarUtil;
 import com.mouhin.family.tree.domain.entity.FamilyNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -110,6 +112,48 @@ class BirthdayReminderDomainServiceTest {
         long expected = ChronoUnit.DAYS.between(
                 LocalDate.now(), birthDate.withYear(LocalDate.now().getYear() + 1));
         assertEquals(expected, result.get(0).getDaysUntil());
+    }
+
+    /**
+     * 阴历录入者按农历月日重复：落点的农历月日须与出生日一致，且与阳历同月同日不同
+     */
+    @Test
+    void calculateUpcoming_lunarEntryRepeatsByLunarMonthDay() {
+        FamilyNode node = buildNode(1L, "阴历寿星", LocalDate.of(1986, 9, 18), false);
+        node.setBirthCalendar(BirthCalendarEnum.LUNAR.getCode());
+
+        List<BirthdayReminderDomainService.BirthdayInfo> result =
+                domainService.calculateUpcoming(List.of(node), 400);
+
+        assertEquals(1, result.size());
+        BirthdayReminderDomainService.BirthdayInfo info = result.get(0);
+        assertTrue(info.isLunarBased());
+        assertEquals(LunarSolarUtil.solarToLunarParts(node.getBirthDate()).month(),
+                LunarSolarUtil.solarToLunarParts(info.getNextDate()).month());
+        assertEquals(LunarSolarUtil.solarToLunarParts(node.getBirthDate()).day(),
+                LunarSolarUtil.solarToLunarParts(info.getNextDate()).day());
+        assertEquals(ChronoUnit.DAYS.between(LocalDate.now(), info.getNextDate()), info.getDaysUntil());
+        assertEquals("丙寅年八月十五", info.getLunarBirthDate());
+    }
+
+    /**
+     * 阳历录入与历史空值（V38 前）一律按阳历同月同日，行为不受本批影响
+     */
+    @Test
+    void calculateUpcoming_solarAndNullCalendarRepeatBySolarMonthDay() {
+        FamilyNode solar = buildNode(1L, "阳历", LocalDate.of(1990, 5, 20), false);
+        solar.setBirthCalendar(BirthCalendarEnum.SOLAR.getCode());
+        FamilyNode legacy = buildNode(2L, "未记录", LocalDate.of(1990, 5, 20), false);
+
+        List<BirthdayReminderDomainService.BirthdayInfo> result =
+                domainService.calculateUpcoming(List.of(solar, legacy), 400);
+
+        assertEquals(2, result.size());
+        for (BirthdayReminderDomainService.BirthdayInfo info : result) {
+            assertFalse(info.isLunarBased());
+            assertEquals(5, info.getNextDate().getMonthValue());
+            assertEquals(20, info.getNextDate().getDayOfMonth());
+        }
     }
 
     private FamilyNode buildNode(Long id, String name, LocalDate birthDate, boolean deceased) {

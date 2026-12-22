@@ -180,6 +180,7 @@ public class FamilyTreeApplicationService {
         vo.setLunarBirthDate(detail.getLunarBirthDate());
         vo.setBirthCalendar(detail.getBirthCalendar());
         vo.setLunarDeathDate(detail.getLunarDeathDate());
+        vo.setDeathCalendar(detail.getDeathCalendar());
         vo.setZi(detail.getZi());
         vo.setHao(detail.getHao());
         vo.setHui(detail.getHui());
