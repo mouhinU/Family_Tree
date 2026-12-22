@@ -36,6 +36,17 @@ grep -q 'login.js?v=' /tmp/ft-sidecar-response
 check_status /index.html 200
 grep -q 'api.js?v=20261201a' /tmp/ft-sidecar-response
 grep -q 'core.js?v=20261201a' /tmp/ft-sidecar-response
+# v109 农历口径批：index.html 的五个 ft 模块与 birth-calendar.js 统一 bump 到 20261222a；
+# 断言「页面引用的版本串 = 磁盘实值」，防止 bump 漏改让旧缓存常驻
+grep -q 'birth-calendar.js?v=20261222a' /tmp/ft-sidecar-response
+grep -q 'modal-node.js?v=20261222a' /tmp/ft-sidecar-response
+grep -q 'modal-family.js?v=20261222a' /tmp/ft-sidecar-response
+grep -q 'modal-anniversary.js?v=20261222a' /tmp/ft-sidecar-response
+grep -q 'modal-birthday.js?v=20261222a' /tmp/ft-sidecar-response
+grep -q 'modal-tools.js?v=20261222a' /tmp/ft-sidecar-response
+check_status /js/ft/birth-calendar.js?v=20261222a 200
+grep -q 'getCalendarCode' /tmp/ft-sidecar-response
+grep -q 'buildField' /tmp/ft-sidecar-response
 check_status /admin.html 200
 grep -q 'api.js?v=20261201a' /tmp/ft-sidecar-response
 # portal/family-setup 不加载 api.js，写锁排队靠 core.js 的 FT.retryAfterLock，故版本串与内容都要断言
@@ -45,6 +56,7 @@ grep -q 'portal.js?v=20261201a' /tmp/ft-sidecar-response
 check_status /family-setup.html 200
 grep -q 'core.js?v=20261201a' /tmp/ft-sidecar-response
 grep -q 'family-setup.js?v=20261201a' /tmp/ft-sidecar-response
+grep -q 'birth-calendar.js?v=20261222a' /tmp/ft-sidecar-response
 check_status /js/ft/core.js?v=20261201a 200
 grep -q 'X-Session-Lock-Remaining' /tmp/ft-sidecar-response
 check_status /js/ft/api.js?v=20261201a 200
@@ -71,7 +83,7 @@ check_status /api/auth/config 200
 grep -q '"smsLoginEnabled":true' /tmp/ft-sidecar-response
 login_code=$(curl -sS -o /tmp/ft-sidecar-login-response -D /tmp/ft-sidecar-login-headers -w '%{http_code}' --max-time 10 \
     -H 'Content-Type: application/json' \
-    -d '{"username":"__v102_sidecar_missing__","password":"invalid-test-password"}' \
+    -d '{"username":"__v109_sidecar_missing__","password":"invalid-test-password"}' \
     "${base}/api/auth/login")
 # v100 起统一 HTTP 语义：登录失败按 BusinessException 返回 HTTP 400（含限流 429），响应体仍保留 Result code/message 供 login.js 按 code 判定
 if [ "$login_code" != "400" ] && [ "$login_code" != "429" ]; then

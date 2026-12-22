@@ -18,8 +18,9 @@
 | 领域服务带 Spring 装配注解 | **14 个**（全部在 `domain.service`；2026-12-04 前为 15 个，2026-12-05 随台账 G14 体量项余项删除 `RelationPathDomainService` 少 1。该目录现含 15 个 `.java`，第 15 个 `SettingValueNormalizer` 无装配注解） | `grep -rln -E '@(Service\|Component)' family-tree-domain/src/main \| wc -l` |
 | `@Transactional` 落点 | app **94 处**真实注解且**全部**显式 `rollbackFor`（2026-12-04 复跑，原 92 处见下）；domain / infrastructure / common 各 **0**；web 侧唯一命中是 Javadoc 文本 [EndpointAccessAspect.java:30](../family-tree-web/src/main/java/com/mouhin/family/tree/web/security/EndpointAccessAspect.java#L30)。⚠ 裸 `grep '@Transactional'` 会得 app 120 行 = 94 注解 + **26 行 `@TransactionalEventListener`**（子串假命中），复核须排除（2026-12-03 修正口径、2026-12-04 随 G11 / G30 复跑取值） | `grep -rn --include='*.java' '@Transactional' family-tree-*/src/main \| grep -v TransactionalEventListener \| grep -c 'family-tree-application'` → 94 |
 | 用例服务 | `application.service` **38 个** `XxxApplicationService`（2026-12-04 起，原 37 个；G11 新增 `NotificationApplicationService`）；`CmdExe` / `QryExe` 目录 **0 个** | `find family-tree-application/src/main -name '*ApplicationService*.java' \| wc -l` |
-| 审计列 | **2026-12-02 快照**：47 个脚本 / 侧，`gmt_create` / `creator` / `is_deleted` 命中 **0**。**现值（2026-12-09 复测）**：**49** 个脚本 / 侧、`gmt_create` 字面命中 **2** 个文件（双侧 V48），`create_time` 仍命中 **44** 个（V47 及以前的历史建表脚本，V48 只改表侧列名、不改历史脚本），34 张存量表列侧已具备 `gmt_create` / `gmt_modified` / `creator` / `modifier` | `ls family-tree-web/src/main/resources/db/migration/mysql \| wc -l`；`grep -rl 'gmt_create' family-tree-web/src/main/resources/db/migration \| wc -l` |
+| 审计列 | **2026-12-02 快照**：47 个脚本 / 侧，`gmt_create` / `creator` / `is_deleted` 命中 **0**。**现值（2026-12-22 复测）**：**50** 个脚本 / 侧（仓库两侧等集，生产侧仍 49）、`gmt_create` 字面命中 **2** 个文件（双侧 V48），`create_time` 仍命中 **44** 个（V47 及以前的历史建表脚本，V48 只改表侧列名、不改历史脚本），34 张存量表列侧已具备 `gmt_create` / `gmt_modified` / `creator` / `modifier` | `ls family-tree-web/src/main/resources/db/migration/mysql \| wc -l`；`grep -rl 'gmt_create' family-tree-web/src/main/resources/db/migration \| wc -l` |
 | 逻辑删除 | `@TableLogic` 命中 **0**；`deleted` 列 / 字段 **0** 属 2026-12-02 快照——**自 V49（2026-12-09，双侧同日落地）起为 9 张白名单内容表**（现网复测与 v106 停机记录见 AGENTS.md C1 与本文件 ADR-006 同日第二批授权条），余 25 张仍为物理删除；但 [application.yml:56-61](../family-tree-web/src/main/resources/application.yml#L56-L61) 的 `mybatis-plus.global-config.db-config.`logic-delete-field: deleted` **已配置**，2026-12-02 当刻因无同名字段而惰性——**该惰性自 V49 起结束**，9 张白名单表的 `deleteById` 当场由 DELETE 改写为 UPDATE 且查询自动追加 `is_deleted = 0`（触发点是 DO 字段名 `deleted`，见 AGENTS.md §0.3 与 [known-version-pitfalls.md](known-version-pitfalls.md) 第 2 节）。2026-12-05 随台账 G16：`MigrationConventionTest` 把"版本号 > 47 的新表六字段齐备"设为随 `verify` 的硬门禁，且按 AGENTS.md C1，新表出现 DO 字段 `deleted` 属**预期启用**、存量表出现即须评审（见本 ADR 的"禁止"与"已知隐患"） | `grep -rn 'TableLogic' family-tree-*/src/main`；`grep -rniE '\b(deleted\|is_deleted)\b' family-tree-web/src/main/resources/db/migration/mysql` |
+| 历法录入标记列 | **3 列**：`family_node.birth_calendar` / `family_node.death_calendar` / `family_anniversary.anniversary_calendar`（另 `sys_user.birth_calendar`），取 1阳历 2阴历、NULL 未记录；**农历月日不落结构化列**，恒由阳历真值经 `cn.6tail:lunar:1.7.8` 派生（决策见 ADR-009） | `grep -rn --include='*.java' 'Calendar;' family-tree-domain/src/main`（2026-12-22 命中 **8** 处＝6 个属性声明 + `FamilyNode:126/128` 两条自拷贝，对应上述 3 列口径）；`ls family-tree-web/src/main/resources/db/migration/mysql \| sed -n '/calendar/p'`（命中 V38 与 V50 两支） |
 | 实时通道 | WebSocket 1 条（`/ws/family`）；SSE（`SseEmitter`）命中 **0** | `grep -rln 'SseEmitter' family-tree-*/src/main` |
 | 值对象后缀类 | **独立文件 1 个**（2026-12-04 随台账 G28 新增的 `domain.entity.AiEntryDraft`，`record` 形态 + 2 个嵌套 `record`，类注释已标「值对象」；此前为 0）；另有 `AffinityFamilyDomainService` 内嵌 2 个 `record` 形态值对象（`:297` `OriginFamilyValueObject` / `:315` `AffinityFamilyValueObject`，2026-12-02 复核仍 2） | `grep -rn "record [A-Za-z]*ValueObject" family-tree-domain/src/main` |
 | 审计列填充机制 | **1 个** `MetaObjectHandler`（`infrastructure.config.AuditFieldMetaObjectHandler`）＋ **34 个** DO 的 `creator` / `modifier` 带 `FieldFill` ＋ **1 个**自定义 `ThreadLocal`（`common.util.OperatorContextHolder`）；2026-12-02 快照为 **0 / 0 / 0**（决策见 ADR-008，台账 G34） | `grep -rln 'implements MetaObjectHandler' family-tree-*/src/main`；`grep -rl 'FieldFill\.' family-tree-infrastructure/src/main/java/com/mouhin/family/tree/infrastructure/persistence/entity \| wc -l` |
@@ -139,6 +140,23 @@
 - **验证**：**22 例**新增（4 个新类 21 例：`OperatorContextHolderTest` 4、`AuditFieldMetaObjectHandlerTest` 7、`OperatorAuditContextFilterTest` 5、`AuditFieldFillPersistenceTest` 5；另 `WebMvcConfigTest` 增 1 条注册顺序断言），其中持久化 5 例跑在 Flyway 迁移后的真实 H2（`MODE=MySQL`）上，单测 7 例直接驱动 handler 的 `MetaObject` 契约。**两轮假失败的教训**（首轮 3 例集成用例期望 `7` 实得 `sys`）：MP 只在 `TableInfo.isWithInsertFill()` / `isWithUpdateFill()` 为真时才调用 handler，即**必须**有 `@TableField(fill = …)`——只加 `@Component` 不登记 fill 属性会让整条机制静默不生效；口径与反证见 [known-version-pitfalls.md](known-version-pitfalls.md) 第 8 节。
 - **回滚**：本批零 schema 变更、零 wire 变更（两列自 V48 起就存在且 `NOT NULL DEFAULT 'sys'`）、零新增迁移。回滚＝revert 三个新类 + `WebMvcConfig` 的注册 + 34 个 DO 的 `fill` 属性，两列退回"由 DB 默认 `'sys'` 填充"的旧口径，已落数据不受影响。
 - **复审触发条件**：① `update(null, wrapper)` 归零（缺口 ① 闭合）；② 出现需要"系统作业也要留名"的场景（须改为显式传入系统身份，而非放宽 `sys` 语义）；③ 引入第二套接入协议（无 HTTP 会话的写入口，如开放 API / 消息消费）时，须在各自的装配点显式绑定或明确落 `sys`。
+
+---
+
+## ADR-009 农历口径：只存"录入历法标记"，农历月日一律由阳历真值派生
+
+- **状态**：已采纳（2026-12-22，随用户点名授权"处理批1批2批3 同时时间线，生日提醒相关的功能都按照农历排序"落地为 V50）
+- **背景**：2026-12-22 的日期双轨只读审计实测——**只有出生侧真正双轨**（V12 起 `lunar_birth_date`、V38 起 `birth_calendar`，提醒与详情都能按阴历口径处理），忌日与纪念日只有农历展示串或干脆没有，系统无从回答"这条记录当初是按哪个历法登记的"。后果是农历录入者的生日与忌日提醒一律按阳历同月同日重复：实测 1986 年八月十五对应 09-18、1987 年同期对应 10-07，**逐年错位最多 19 天**，提醒实际年年打不准。
+- **决策**：
+  1. **只加一列"重复口径"**，不加 `lunar_month` / `lunar_day` / `lunar_leap` 结构化列。`family_node.death_calendar` 与 `family_anniversary.anniversary_calendar` 取 1阳历 2阴历、NULL 表示未记录，语义与 V38 的 `birth_calendar` 完全一致。
+  2. **农历字符串与农历月日永远是派生值**，真源只有阳历日期（既有不变式的延伸，换算表与前端 lunar-javascript 同版本同表）；写入口提交的农历串一律以阳历重算纠正。
+  3. **读取侧按录入历法逐年反算阳历落点**（`LunarSolarUtil.nextOccurrence(base, from, lunarBased)`），NULL 与非法码值一律回落阳历口径，故历史行无需回填即自洽。
+  4. **不加索引**：三值列选择性过低，且现网 `family_node` 246 行、`family_anniversary` 不超过 78 行，加索引反致优化器误选（判据同 V49）。
+- **理由**：农历月日与阳历真值之间是纯函数关系，落库即多写一份可漂移副本，须再配一致性护栏（换算表版本升级、闰月与月末退化、跨春节年份）才能安全；而"按哪个历法重复"这条信息**无法从既有数据推导**，只有它能回答，所以它才是唯一值得落库的新事实。
+- **代价**：① 每次提醒计算都要做一次农历换算（当前规模下可忽略，且 `LunarSolarUtil` 无 IO）；② 农历口径的落点随年份变化，故**提醒列表不可跨日缓存同一天的日期**；③ 若将来需要"按农历月日跨年聚合"的视图（如同日多年的忌日合并），本决策不阻碍，但需另立提案。
+- **被否决的方案**：给三张表补 7 列（含结构化农历月日）——按"每个构件须自证必要"复核后缩为 2 列；GEDCOM 导出写入非标准 `1 NOTE 农历…` 行——标准无该概念且会污染 remark 往返，只在导入侧按阳历补推 `lunarDeathDate`（与出生侧对称）。
+- **验证锚点**：`MigrationConventionTest` 第 5 例（双侧列集合与表集合等值）、`LunarSolarUtilTest` 的 1986-09-18 阴历/阳历双口径落点例与平年 2 月 29 日退化例、`BirthdayReminderDomainServiceTest` 与 `DeathAnniversaryDomainServiceTest` 的阴历录入例、`PlatformInspectionRepositoryImplTest` 的 `LUNAR_DEATH_MISMATCH` / `LUNAR_UNPARSEABLE` 两例、`TimelineApplicationServiceTest` 的农历全序排序例。
+- **本仓库实测的另一条结论**：**农历元组（年 → 月 → 闰月后置 → 日）对阳历日期单调**，故"时间线按农历全序排序"与按阳历排序同序，可见变化只有每行的农历展示串与缺日期行沉底——评审时不得把"按农历排序"理解为会改变跨年先后。
 
 ---
 

@@ -101,6 +101,7 @@
   `is_deleted = 0`——本轮唯一命中是 `PlatformInspectionMapper.listAttachedOrphan` 的两条分支；⑤ 排除依据现网只读枚举
   取证为 **17 张唯一键表 / 23 个 `uk_` 索引，其中 12 张同时有删除路径（11 张属"删除后重建同键"复活流，第 12 张 `family_timeline` 的键随源实体自增不复用）**（原记“11 张唯一键表”系与“11 张无删除路径表”
   数字巧合误抄，已订正）；⑥ **生产侧已执行**——该批随 **v106** 于 2026-12-09 20:21:46 CST 走 [deploy/ecs/RELEASE-SOP.md](../deploy/ecs/RELEASE-SOP.md) §6 停机路线落地（属 §11.3 破坏性迁移禁令的第二次触发，停机 1m48s），复测 `schema_top=49 / rows=49 / success=49`、`is_deleted` 命中 9 张，两侧顶版同为 V49；**本版回滚不再是切槽而是数据层复原**（V49 窗口内的软删行对 v105 及更早产物会重新可见），须先跑 [deploy/ecs/sql/V49-reverse-logic-delete-columns.sql](../deploy/ecs/sql/V49-reverse-logic-delete-columns.sql) 或恢复发版前备份——**两份反向件（V48 `7166d33e…` / V49 `11ad6b14…`）的隔离副本演练已于 2026-12-09 经用户裁决取消（原话「V49之后不需要再回到V48」）**，文件仍入库留档但不演练、不作为回滚路径，故 **v106 之后的回滚只有一条：恢复发版前备份 `family_tree_native_20261209_201834.sql.gz`**，见 [deploy/ecs/RELEASE-LOG.md](../deploy/ecs/RELEASE-LOG.md) v106 条。
+- **V50 农历口径批（2026-12-22 双侧同批入库，mysql / h2 各 2 条 `ALTER`）**：`family_node.death_calendar` 与 `family_anniversary.anniversary_calendar`，语义取 1阳历 2阴历、NULL 未记录，与 V38 的 `birth_calendar` 同口径同判据。要点：① **纯追加列、无默认值依赖**，历史行天然自洽（NULL 即"未记录"，读取侧按阳历同月同日重复），故不需 §三"四段式"回填、不需停机窗口；② **不建索引**——三值列选择性过低（现网 `family_node` 246 行、`family_anniversary` 不超过 78 行），判据同 V49；③ **刻意不建 `lunar_month` / `lunar_day` / `lunar_leap` 结构化列**：农历月日恒可由阳历真值经 `cn.6tail:lunar:1.7.8` 换算表推出（与前端 lunar-javascript 同版本同表），落库即多写一份可漂移副本、须另配一致性护栏，收益不抵成本（本仓库的既有不变式是"阳历为唯一真值、农历一律派生"，见 [architecture-decisions.md](architecture-decisions.md) ADR-009）；④ DO 侧只加普通字段（`FamilyNodeDO.deathCalendar` / `FamilyAnniversaryDO.anniversaryCalendar`），由 `map-underscore-to-camel-case` 自动映射，不需 `@TableField`；⑤ 该两列与逻辑删除无关，`family_anniversary` 的 `is_deleted` 仍按 V49 口径；⑥ 双侧脚本名与语句集合的等集由 `MigrationConventionTest` 第 5 例拦截（列集合恰为这两条、各只落一张表），生产侧已于 2026-12-22 20:58:31 CST 随 **v109** 蓝绿零停机发版由起槽在启动时自动执行（复测 `schema_top=50 / rows=50 / success=50`）。
 - **惰性配置陷阱**（口径已按 C1 订正，2026-12-05）：`application.yml` 配置的 `logic-delete-field: deleted` 当前无行为，
   触发点是 **DO 字段名**而非列名。因此——新表按 C1 带 `is_deleted` 且 DO 写 `deleted` 字段，属**预期启用**逻辑删除，
   不受本条限制；本条禁止的是两种"半套"形态：**给存量表补 `deleted` 列 / 字段**（该表查询语义当场改变，须走 ADR-006
@@ -124,12 +125,17 @@
 ## 三、H2 与 MySQL 的方言差异
 
 - 迁移脚本**按方言分目录双份维护**，同版本号两份文件名一致：
-  `family-tree-web/src/main/resources/db/migration/h2`（49 个）与 `.../migration/mysql`（49 个），当前仓库顶版 **V49**
-  （**两侧顶版同为 V49**：生产侧 V48 随 v105、V49 随 v106 于 2026-12-09 两次停机发版执行）。
+  `family-tree-web/src/main/resources/db/migration/h2`（50 个）与 `.../migration/mysql`（50 个），当前仓库顶版 **V50**
+  （**仓库两侧与生产顶版同为 V50**——V48 随 v105、V49 随 v106 于 2026-12-09 两次停机发版执行，V50 系 2026-12-22 入库的纯追加列批、同日 20:58:31 CST 随 v109 蓝绿零停机由起槽自动执行）。
 - H2 侧不使用 MySQL 特有语法：`COMMENT`、`UNSIGNED`、`ON UPDATE CURRENT_TIMESTAMP`、内联 `INDEX`；收紧非空用
   `ALTER TABLE t ALTER COLUMN c SET NOT NULL` 而非 MySQL 的 `MODIFY COLUMN`（V48 两侧脚本即按此分写，
-  故两侧语句**条数不等而语义等集**——`MigrationConventionTest` 按"表集合等集"而非行数比对）；H2 用
-  `ADD COLUMN IF NOT EXISTS` / `CREATE UNIQUE INDEX IF NOT EXISTS`，MySQL 用 `BIGINT UNSIGNED`、`ADD UNIQUE KEY`、
+  故两侧语句**条数不等而语义等集**——`MigrationConventionTest` 按"表集合等集"而非行数比对）。H2 侧的 `ADD COLUMN IF NOT EXISTS` 属**存量口径**（取证 2026-12-22：h2 目录共 140 条 `ADD COLUMN`，其中 27 条
+  带 `IF NOT EXISTS`、分布在 V2…V47 的 19 个文件里），而 V48 / V49 / V50 三批改列脚本**一律裸写**
+  `ADD COLUMN`（各 79 / 10 / 2 条，命中数 0）。裸写不是疏漏：`MigrationConventionTest` 的补列正则取
+  `ADD COLUMN` 后的第一个标识符作列名，写成 `IF NOT EXISTS` 会被解析成列名 `IF`，按"列集合等值"的断言当场转红
+  （Flyway 每个版本号只执行一次，裸写不产生重复执行风险；MySQL 侧更不允许，见
+  [RELEASE-SOP.md](../deploy/ecs/RELEASE-SOP.md) §5「这一版要不要 `repair`」记录的 1064 事故）。新建表仍可 `CREATE TABLE IF NOT EXISTS`，
+  索引可写 `CREATE UNIQUE INDEX IF NOT EXISTS`，MySQL 用 `BIGINT UNSIGNED`、`ADD UNIQUE KEY`、
   生成列需 `STORED`。
 - H2 2.3.232 严格模式：`selectCount` 不能带 `ORDER BY`；标识符大小写敏感，故列名一律小写裸写（现状脚本未加引号，
   加引号会锁定大小写，属需评审的变更）。
@@ -146,14 +152,15 @@
 - 迁移内**不得硬编码明文密钥 / 口令**；种子口令以 BCrypt 哈希写入（见 [security-guideline.md](security-guideline.md) §2）。
 - **新增迁移必须同步的版本断言点**（漏改任一处即"测试通过但生产版本对不上"）：
   1. [MysqlPersistenceIntegrationTest.java:48](../family-tree-web/src/test/java/com/mouhin/family/tree/web/integration/MysqlPersistenceIntegrationTest.java#L48)
-     的 `LATEST_MIGRATION_VERSION`（现值 `"49"`）；
+     的 `LATEST_MIGRATION_VERSION`（现值 `"50"`）；
   2. [AGENTS.md](../AGENTS.md) §0.1 与 [tech-stack.md](tech-stack.md) 的"当前顶版"；
   3. [known-version-pitfalls.md](known-version-pitfalls.md) 第 4 节的计数；
   4. `deploy/ecs/RELEASE-SOP.md`、`deploy/ecs/README.md` 与**根 `README.md`** 中的迁移版本表述（根 README 三处：
      §技术栈 表格的 Flyway 行、§配置说明 末段的自动迁移说明、§数据库模型 首句的版本数量；此三处曾长期滞后于
      V48 / V49，2026-12-15 才订正，故列清单时不得只写「README.md」以免与本分册同目录的 ECS README 混淆）。
-- **`MigrationConventionTest` 不是版本断言点**：它只以常量 `SIX_FIELD_BASELINE_VERSION = 47` 划"冻结边界"，不写顶版本号，
-  故新增 V48 及以后的迁移**无需改该测试**（V49 补 `is_deleted` 不触发它——其禁列断言按版本作用域限定在 `LEGACY_ALIGNMENT_VERSION = 48`）；反过来，若有人把边界常量抬到自己的版本号来"让门禁闭嘴"，即为规避红线，评审须拒。
+- **`MigrationConventionTest` 不是版本断言点，但是"批次护栏"落点**：它只以常量 `SIX_FIELD_BASELINE_VERSION = 47` 划"冻结边界"，不写顶版本号，
+  故单纯新增一支迁移**无需改该测试**（V49 补 `is_deleted` 不触发它——其禁列断言按版本作用域限定在 `LEGACY_ALIGNMENT_VERSION = 48`）；反过来，若有人把边界常量抬到自己的版本号来"让门禁闭嘴"，即为规避红线，评审须拒。
+  但**当某一批改的是存量表、需要"两侧覆盖同一集合"的证明时，必须在该类补一例**：第 4 例钉 V48 的更名与补列集合（2026-12-09），第 5 例钉 V50 的列集合与表归属（2026-12-22）；只写脚本不补例，"双侧同批"就只剩文件名等集一层，少写一侧语句不会被发现。
 - 迁移落库验证路径（本仓库**没有** `FlywayMigrationSmokeTest`，别在 PR 里声称跑过它）：  - 本地快速验证：以 `SPRING_PROFILES_ACTIVE=h2` 启动，H2 侧迁移随启动全量执行；
   - CI 硬门禁：`.github/workflows/ci.yml` 的 `mysql-integration` job 在真实 MySQL 8 `services:` 上跑
     `MysqlPersistenceIntegrationTest`，并由 Python 断言 surefire 报告 `tests > 0` 且 failures / errors / skipped 均为 0
@@ -170,7 +177,7 @@
 > for d in h2 mysql; do printf "%s %s " "$d" "$(ls family-tree-web/src/main/resources/db/migration/$d | wc -l)"; \
 >   ls family-tree-web/src/main/resources/db/migration/$d | sort -V | tail -1; done
 > # 六字段基线落地进度（建表口径：V47 及以前为 0，版本号 > 47 的新建表必须六列齐备并由 MigrationConventionTest 拦截；
-#   V48 / V49 均为存量 ALTER 批，故该 grep 命中者是 V48 的改名补列与 V49 的 9 条 is_deleted ADD COLUMN，无建列实例）
+#   V48 / V49 / V50 均为存量 ALTER 批，故该 grep 命中者是 V48 的改名补列、V49 的 9 条 is_deleted ADD COLUMN 与 V50 的 2 条 *_calendar ADD COLUMN，无建列实例）
 > grep -rn -e 'gmt_create' -e 'creator' -e 'is_deleted' family-tree-web/src/main/resources/db/migration || echo 0
 > # 逻辑删除启用面（基线：'private .*deleted' = 9 个文件，且须与 LOGIC_DELETE_ALLOWLIST / V49 表集等集；'@TableLogic' = 0）
 > grep -rln --include='*.java' 'private .*deleted' family-tree-*/src/main | sort; grep -rn '@TableLogic' family-tree-*/src/main
