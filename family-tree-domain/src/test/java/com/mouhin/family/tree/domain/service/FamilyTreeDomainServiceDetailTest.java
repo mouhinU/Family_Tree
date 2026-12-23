@@ -106,6 +106,7 @@ class FamilyTreeDomainServiceDetailTest {
         FamilyRelation marriage = spouse(10L, 1L, 2L);
         marriage.setVersion(8);
         marriage.setMarriageDate(LocalDate.of(2000, 1, 1));
+        marriage.setMarriageCalendar(2);
 
         FamilyNodeDetail detail = service.buildNodeDetail(
                 husband, List.of(husband, wife), List.of(marriage));
@@ -117,6 +118,7 @@ class FamilyTreeDomainServiceDetailTest {
         assertEquals(10L, row.getRelationId());
         assertEquals(8, row.getVersion());
         assertEquals("2000-01-01", row.getMarriageDate());
+        assertEquals(2, row.getMarriageCalendar());
         assertTrue(!Boolean.TRUE.equals(row.getDivorced()));
         assertTrue(detail.getFormerSpouses().isEmpty());
         assertTrue(detail.getBloodSpouses().isEmpty());
@@ -144,6 +146,7 @@ class FamilyTreeDomainServiceDetailTest {
         FamilyRelation marriage = spouse(10L, 1L, 2L);
         marriage.setDivorced(true);
         marriage.setDivorceDate(LocalDate.of(2005, 6, 6));
+        marriage.setDivorceCalendar(1);
 
         FamilyNodeDetail detail = service.buildNodeDetail(
                 husband, List.of(husband, wife), List.of(marriage));
@@ -153,6 +156,7 @@ class FamilyTreeDomainServiceDetailTest {
         FamilyNodeDetail.SpouseRelation row = detail.getFormerSpouses().get(0);
         assertTrue(Boolean.TRUE.equals(row.getDivorced()));
         assertEquals("2005-06-06", row.getDivorceDate());
+        assertEquals(1, row.getDivorceCalendar());
     }
 
     @Test

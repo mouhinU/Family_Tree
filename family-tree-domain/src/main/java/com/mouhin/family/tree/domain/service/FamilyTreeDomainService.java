@@ -190,7 +190,9 @@ public class FamilyTreeDomainService {
         row.setDivorced(isDivorced(rel));
         row.setWidowed(Boolean.TRUE.equals(rel.getWidowed()));
         row.setMarriageDate(rel.getMarriageDate() != null ? rel.getMarriageDate().toString() : null);
+        row.setMarriageCalendar(rel.getMarriageCalendar());
         row.setDivorceDate(rel.getDivorceDate() != null ? rel.getDivorceDate().toString() : null);
+        row.setDivorceCalendar(rel.getDivorceCalendar());
         return row;
     }
 

@@ -2,6 +2,7 @@ package com.mouhin.family.tree.application.service;
 
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.FamilyRelationDTO;
+import com.mouhin.family.tree.common.enums.BirthCalendarEnum;
 import com.mouhin.family.tree.common.enums.RelationTypeEnum;
 import com.mouhin.family.tree.common.exception.BusinessException;
 import com.mouhin.family.tree.common.exception.ConflictException;
@@ -181,7 +182,14 @@ public class FamilyRelationApplicationService {
         relation.setToNodeId(dto.getToNodeId());
         relation.setRelationType(dto.getRelationType());
         relation.setMarriageDate(dto.getMarriageDate());
+        // 录入历法仅在登记了对应阳历真值时记录，与 birth_calendar / death_calendar 同一口径
+        BirthCalendarEnum.validateCode(dto.getMarriageCalendar());
+        relation.setMarriageCalendar(
+                dto.getMarriageDate() != null ? dto.getMarriageCalendar() : null);
         relation.setDivorceDate(dto.getDivorceDate());
+        BirthCalendarEnum.validateCode(dto.getDivorceCalendar());
+        relation.setDivorceCalendar(
+                dto.getDivorceDate() != null ? dto.getDivorceCalendar() : null);
         relation.setMarriageOrder(dto.getMarriageOrder());
         relation.setEndType(dto.getEndType());
         relation.setCreateTime(LocalDateTime.now());
@@ -308,9 +316,17 @@ public class FamilyRelationApplicationService {
     private void applyEditableFields(FamilyRelation relation, FamilyRelationDTO dto) {
         if (dto.getMarriageDate() != null) {
             relation.setMarriageDate(dto.getMarriageDate());
+            BirthCalendarEnum.validateCode(dto.getMarriageCalendar());
+            if (dto.getMarriageCalendar() != null) {
+                relation.setMarriageCalendar(dto.getMarriageCalendar());
+            }
         }
         if (dto.getDivorceDate() != null) {
             relation.setDivorceDate(dto.getDivorceDate());
+            BirthCalendarEnum.validateCode(dto.getDivorceCalendar());
+            if (dto.getDivorceCalendar() != null) {
+                relation.setDivorceCalendar(dto.getDivorceCalendar());
+            }
         }
         if (dto.getDivorced() != null) {
             relation.setDivorced(dto.getDivorced());
@@ -415,7 +431,9 @@ public class FamilyRelationApplicationService {
         clone.setToNodeId(source.getToNodeId());
         clone.setRelationType(source.getRelationType());
         clone.setMarriageDate(source.getMarriageDate());
+        clone.setMarriageCalendar(source.getMarriageCalendar());
         clone.setDivorceDate(source.getDivorceDate());
+        clone.setDivorceCalendar(source.getDivorceCalendar());
         clone.setDivorced(source.getDivorced());
         clone.setWidowed(source.getWidowed());
         clone.setMarriageOrder(source.getMarriageOrder());
@@ -448,7 +466,9 @@ public class FamilyRelationApplicationService {
         dto.setToNodeId(entity.getToNodeId());
         dto.setRelationType(entity.getRelationType());
         dto.setMarriageDate(entity.getMarriageDate());
+        dto.setMarriageCalendar(entity.getMarriageCalendar());
         dto.setDivorceDate(entity.getDivorceDate());
+        dto.setDivorceCalendar(entity.getDivorceCalendar());
         dto.setDivorced(entity.getDivorced());
         dto.setWidowed(entity.getWidowed());
         dto.setMarriageOrder(entity.getMarriageOrder());

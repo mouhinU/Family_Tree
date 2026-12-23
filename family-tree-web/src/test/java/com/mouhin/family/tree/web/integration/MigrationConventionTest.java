@@ -28,7 +28,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li>h2 与 mysql 两侧脚本名逐一对应、版本号不重复；</li>
  *   <li>版本号 <b>大于</b> {@value #SIX_FIELD_BASELINE_VERSION} 的每个 {@code CREATE TABLE} 必须声明六个审计列；</li>
  *   <li>V48 存量审计列对齐批在 h2 与 mysql 两侧覆盖同一张表集合（{@link #legacyAuditColumnAlignmentCoversBothDialectsEqually()}）；</li>
- *   <li>V50 农历口径批的两条录入历法列在两侧补到同一张表且不含其他列（{@link #calendarColumnAdditionsAlignAcrossBothDialects()}）。</li>
+ *   <li>V50 农历口径批的两条录入历法列在两侧补到同一张表且不含其他列（{@link #calendarColumnAdditionsAlignAcrossBothDialects()}）；</li>
+ *   <li>V51 婚姻设置历法批的两条录入历法列只补到 {@code family_relation} 且不含农历文本列
+ *       （{@link #relationCalendarColumnsAlignAcrossBothDialects()}）。</li>
  * </ul>
  * V47 及以前的建表脚本属 ADR-006 冻结的存量表，不在该断言射程内；其 {@code create_time} / {@code update_time}
  * 已由 V48 更名为 {@code gmt_create} / {@code gmt_modified}（见 {@link #legacyAuditColumnAlignmentCoversBothDialectsEqually()}）。
@@ -66,6 +68,11 @@ class MigrationConventionTest {
     private static final int CALENDAR_COLUMN_VERSION = 50;
     private static final String DEATH_CALENDAR_COLUMN = "death_calendar";
     private static final String ANNIVERSARY_CALENDAR_COLUMN = "anniversary_calendar";
+
+    /** 婚姻设置历法批（V51，2026-12-23）的版本号与该批新增的两条录入历法列。 */
+    private static final int RELATION_CALENDAR_VERSION = 51;
+    private static final String MARRIAGE_CALENDAR_COLUMN = "marriage_calendar";
+    private static final String DIVORCE_CALENDAR_COLUMN = "divorce_calendar";
 
     /** V43（{@code menu} / {@code role_menu}）为基线期最后一次建表，只含 {@code id} 一个必备列。 */
     private static final int BASELINE_ERA_VERSION = 43;
@@ -211,6 +218,29 @@ class MigrationConventionTest {
         for (String column : List.of(DEATH_CALENDAR_COLUMN, ANNIVERSARY_CALENDAR_COLUMN)) {
             assertEquals(tablesAdded(DIALECT_MYSQL, CALENDAR_COLUMN_VERSION, column),
                     tablesAdded(DIALECT_H2, CALENDAR_COLUMN_VERSION, column),
+                    column + " 的补列表集合在两侧必须等集");
+        }
+    }
+
+    /**
+     * V51 婚姻设置历法批护栏：两条「录入历法」列只补到 {@code family_relation}、两侧集合等值，且该批
+     * <b>只</b>补这两列。本批刻意不建 {@code lunar_marriage_date} / {@code lunar_divorce_date}——农历串恒可由
+     * 阳历真值派生（时间线 MARRIAGE 事件的 {@code lunarDate} 已在读时推导），多出的列同样会被本断言拦下。
+     */
+    @Test
+    void relationCalendarColumnsAlignAcrossBothDialects() throws IOException {
+        for (String dialect : List.of(DIALECT_H2, DIALECT_MYSQL)) {
+            assertEquals(Set.of(MARRIAGE_CALENDAR_COLUMN, DIVORCE_CALENDAR_COLUMN),
+                    columnsAdded(dialect, RELATION_CALENDAR_VERSION),
+                    dialect + " 侧 V" + RELATION_CALENDAR_VERSION + " 只应补这两条录入历法列");
+        }
+
+        for (String column : List.of(MARRIAGE_CALENDAR_COLUMN, DIVORCE_CALENDAR_COLUMN)) {
+            assertEquals(Set.of("family_relation"),
+                    tablesAdded(DIALECT_MYSQL, RELATION_CALENDAR_VERSION, column),
+                    column + " 应且只应补到 family_relation");
+            assertEquals(tablesAdded(DIALECT_MYSQL, RELATION_CALENDAR_VERSION, column),
+                    tablesAdded(DIALECT_H2, RELATION_CALENDAR_VERSION, column),
                     column + " 的补列表集合在两侧必须等集");
         }
     }

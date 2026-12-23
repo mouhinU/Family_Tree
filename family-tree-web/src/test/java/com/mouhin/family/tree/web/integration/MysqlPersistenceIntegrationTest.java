@@ -45,7 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class MysqlPersistenceIntegrationTest {
 
-    private static final String LATEST_MIGRATION_VERSION = "50";
+    private static final String LATEST_MIGRATION_VERSION = "51";
 
     /** V48 存量对齐批覆盖的业务表数（不含 {@code flyway_schema_history}）。 */
     private static final int ALIGNED_TABLE_COUNT = 34;

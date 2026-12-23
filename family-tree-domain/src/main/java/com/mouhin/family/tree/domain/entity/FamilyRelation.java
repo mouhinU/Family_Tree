@@ -26,7 +26,9 @@ public class FamilyRelation {
     private Long toNodeId;
     private Integer relationType;
     private LocalDate marriageDate;
+    private Integer marriageCalendar;
     private LocalDate divorceDate;
+    private Integer divorceCalendar;
     private Boolean divorced;
     private Boolean widowed;
     private Integer marriageOrder;

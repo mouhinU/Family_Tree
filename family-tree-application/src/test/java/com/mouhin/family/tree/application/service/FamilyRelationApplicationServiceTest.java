@@ -2,6 +2,7 @@ package com.mouhin.family.tree.application.service;
 
 import com.mouhin.family.tree.common.constant.FamilyTreeConsts;
 import com.mouhin.family.tree.common.dto.FamilyRelationDTO;
+import com.mouhin.family.tree.common.enums.BirthCalendarEnum;
 import com.mouhin.family.tree.common.enums.RelationTypeEnum;
 import com.mouhin.family.tree.common.exception.BusinessException;
 import com.mouhin.family.tree.common.exception.ConflictException;
@@ -14,6 +15,7 @@ import com.mouhin.family.tree.domain.service.VersionControlDomainService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -22,6 +24,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import java.time.LocalDate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -276,6 +279,85 @@ class FamilyRelationApplicationServiceTest {
         assertEquals("离异日期不能早于结婚日期", error.getMessage());
         verify(familyNodeRepository, never()).update(any(FamilyNode.class));
         verify(familyRelationRepository, never()).save(any(FamilyRelation.class));
+    }
+
+    @Test
+    void createRelation_marriageRecordedByLunar_savesCalendarCodeBesideDate() {
+        when(familyNodeRepository.findById(1L)).thenReturn(node(1L, 3));
+        when(familyNodeRepository.findById(2L)).thenReturn(node(2L, 3));
+        stubSaveAssigningId(79L);
+        FamilyRelationDTO dto = createDto(RelationTypeEnum.SPOUSE.getCode());
+        dto.setMarriageDate(LocalDate.of(1990, 5, 20));
+        dto.setMarriageCalendar(BirthCalendarEnum.LUNAR.getCode());
+        dto.setDivorceDate(LocalDate.of(2001, 3, 4));
+        dto.setDivorceCalendar(BirthCalendarEnum.SOLAR.getCode());
+
+        service.createRelation(FAMILY_ID, USER_ID, "testUser", "127.0.0.1", dto);
+
+        ArgumentCaptor<FamilyRelation> saved = ArgumentCaptor.forClass(FamilyRelation.class);
+        verify(familyRelationRepository).save(saved.capture());
+        assertEquals(BirthCalendarEnum.LUNAR.getCode(), saved.getValue().getMarriageCalendar());
+        assertEquals(BirthCalendarEnum.SOLAR.getCode(), saved.getValue().getDivorceCalendar());
+    }
+
+    @Test
+    void createRelation_calendarWithoutDate_dropsCodeInsteadOfStoringOrphan() {
+        when(familyNodeRepository.findById(1L)).thenReturn(node(1L, 3));
+        when(familyNodeRepository.findById(2L)).thenReturn(node(2L, 3));
+        stubSaveAssigningId(80L);
+        FamilyRelationDTO dto = createDto(RelationTypeEnum.SPOUSE.getCode());
+        dto.setMarriageCalendar(BirthCalendarEnum.LUNAR.getCode());
+
+        service.createRelation(FAMILY_ID, USER_ID, "testUser", "127.0.0.1", dto);
+
+        ArgumentCaptor<FamilyRelation> saved = ArgumentCaptor.forClass(FamilyRelation.class);
+        verify(familyRelationRepository).save(saved.capture());
+        assertNull(saved.getValue().getMarriageCalendar());
+    }
+
+    @Test
+    void updateRelation_invalidCalendarCode_isRejectedBeforeUpdate() {
+        FamilyRelation relation = relation(RelationTypeEnum.SPOUSE.getCode());
+        when(familyRelationRepository.findById(RELATION_ID)).thenReturn(relation);
+        FamilyRelationDTO dto = dto(4);
+        dto.setMarriageDate(LocalDate.of(1990, 5, 20));
+        dto.setMarriageCalendar(3);
+
+        assertThrows(BusinessException.class, () -> service.updateRelation(
+                FAMILY_ID, USER_ID, "testUser", "127.0.0.1", dto));
+
+        verify(familyRelationRepository, never()).update(any(FamilyRelation.class));
+    }
+
+    @Test
+    void updateRelation_calendarWithoutDate_keepsOriginalCode() {
+        FamilyRelation relation = relation(RelationTypeEnum.SPOUSE.getCode());
+        relation.setMarriageCalendar(BirthCalendarEnum.LUNAR.getCode());
+        when(familyRelationRepository.findById(RELATION_ID)).thenReturn(relation);
+        FamilyRelationDTO dto = dto(4);
+        dto.setMarriageCalendar(BirthCalendarEnum.SOLAR.getCode());
+
+        FamilyRelationDTO result = service.updateRelation(
+                FAMILY_ID, USER_ID, "testUser", "127.0.0.1", dto);
+
+        assertEquals(BirthCalendarEnum.LUNAR.getCode(), result.getMarriageCalendar());
+    }
+
+    @Test
+    void updateRelation_dateWithCalendar_overwritesBothTogether() {
+        FamilyRelation relation = relation(RelationTypeEnum.SPOUSE.getCode());
+        relation.setMarriageDate(LocalDate.of(1988, 2, 2));
+        relation.setMarriageCalendar(BirthCalendarEnum.LUNAR.getCode());
+        when(familyRelationRepository.findById(RELATION_ID)).thenReturn(relation);
+        FamilyRelationDTO dto = dto(4);
+        dto.setMarriageDate(LocalDate.of(1990, 5, 20));
+        dto.setMarriageCalendar(BirthCalendarEnum.SOLAR.getCode());
+
+        FamilyRelationDTO result = service.updateRelation(
+                FAMILY_ID, USER_ID, "testUser", "127.0.0.1", dto);
+
+        assertEquals(LocalDate.of(1990, 5, 20), result.getMarriageDate());
+        assertEquals(BirthCalendarEnum.SOLAR.getCode(), result.getMarriageCalendar());
     }
 
     private void stubSaveAssigningId(Long id) {

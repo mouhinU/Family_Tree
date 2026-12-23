@@ -205,7 +205,9 @@ public class FamilyTreeApplicationService {
             vo.setDivorced(row.getDivorced());
             vo.setWidowed(row.getWidowed());
             vo.setMarriageDate(row.getMarriageDate());
+            vo.setMarriageCalendar(row.getMarriageCalendar());
             vo.setDivorceDate(row.getDivorceDate());
+            vo.setDivorceCalendar(row.getDivorceCalendar());
             vo.setBloodRelationLabel(row.getBloodRelationLabel());
             result.add(vo);
         }

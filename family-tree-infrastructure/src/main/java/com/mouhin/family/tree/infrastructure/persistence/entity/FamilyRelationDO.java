@@ -47,7 +47,17 @@ public class FamilyRelationDO {
 
     private LocalDate marriageDate;
 
+    /**
+     * 结婚日期录入历法：1阳历 2阴历，NULL 表示未记录（按阳历回显）
+     */
+    private Integer marriageCalendar;
+
     private LocalDate divorceDate;
+
+    /**
+     * 离异日期录入历法：1阳历 2阴历，NULL 表示未记录（按阳历回显）
+     */
+    private Integer divorceCalendar;
 
     /**
      * 是否离异（独立于离异日期，日期可为空）

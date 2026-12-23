@@ -181,9 +181,19 @@ public class FamilyNodeDetail {
         private String marriageDate;
 
         /**
+         * 结婚日期录入历法（1阳历 2阴历，NULL 未记录）
+         */
+        private Integer marriageCalendar;
+
+        /**
          * 离异日期文本（YYYY-MM-DD）
          */
         private String divorceDate;
+
+        /**
+         * 离异日期录入历法（1阳历 2阴历，NULL 未记录）
+         */
+        private Integer divorceCalendar;
 
         /**
          * 血亲亲缘标签（血亲配偶时填充）

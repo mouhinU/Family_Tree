@@ -36,7 +36,9 @@ public final class FamilyRelationConverter {
         entity.setToNodeId(doObj.getToNodeId());
         entity.setRelationType(doObj.getRelationType());
         entity.setMarriageDate(doObj.getMarriageDate());
+        entity.setMarriageCalendar(doObj.getMarriageCalendar());
         entity.setDivorceDate(doObj.getDivorceDate());
+        entity.setDivorceCalendar(doObj.getDivorceCalendar());
         entity.setDivorced(doObj.getDivorced());
         entity.setWidowed(doObj.getWidowed());
         entity.setMarriageOrder(doObj.getMarriageOrder());
@@ -65,7 +67,9 @@ public final class FamilyRelationConverter {
         doObj.setToNodeId(entity.getToNodeId());
         doObj.setRelationType(entity.getRelationType());
         doObj.setMarriageDate(entity.getMarriageDate());
+        doObj.setMarriageCalendar(entity.getMarriageCalendar());
         doObj.setDivorceDate(entity.getDivorceDate());
+        doObj.setDivorceCalendar(entity.getDivorceCalendar());
         doObj.setDivorced(entity.getDivorced());
         doObj.setWidowed(entity.getWidowed());
         doObj.setMarriageOrder(entity.getMarriageOrder());

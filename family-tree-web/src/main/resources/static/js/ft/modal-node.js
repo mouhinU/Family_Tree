@@ -595,7 +595,9 @@
                     '<button class="btn-sm js-divorce-btn" data-relation-id="' + FT.escapeAttr(sp.relationId) +
                     '" data-version="' + FT.escapeAttr(sp.version) +
                     '" data-marriage="' + FT.escapeAttr(sp.marriageDate || '') +
+                    '" data-marriage-cal="' + FT.escapeAttr(sp.marriageCalendar == null ? '' : sp.marriageCalendar) +
                     '" data-divorce="' + FT.escapeAttr(sp.divorceDate || '') +
+                    '" data-divorce-cal="' + FT.escapeAttr(sp.divorceCalendar == null ? '' : sp.divorceCalendar) +
                     '" data-widowed="' + (sp.widowed ? '1' : '') +
                     '" data-name="' + FT.escapeAttr(sp.name) + '">婚姻设置</button>' +
                     '</div>';
@@ -671,7 +673,9 @@
             btn.addEventListener('click', function () {
                 window._showDivorceModal(parseInt(btn.dataset.relationId, 10),
                     parseInt(btn.dataset.version, 10), btn.dataset.marriage, btn.dataset.divorce,
-                    btn.dataset.widowed, btn.dataset.name);
+                    btn.dataset.widowed, btn.dataset.name,
+                    btn.dataset.marriageCal ? parseInt(btn.dataset.marriageCal, 10) : null,
+                    btn.dataset.divorceCal ? parseInt(btn.dataset.divorceCal, 10) : null);
             });
         });
         var deathBtn = document.querySelector('.js-death-btn');
@@ -1163,13 +1167,14 @@
 
     // 婚姻设置模态框（结婚日期、离异日期均为非必填；支持离异/丧偶状态切换）
     window._showDivorceModal = function (relationId, version, currentMarriageDate, currentDivorceDate,
-                                         currentWidowed, spouseName) {
+                                         currentWidowed, spouseName,
+                                         currentMarriageCalendar, currentDivorceCalendar) {
         FT.showModal(
             '<h3>婚姻设置 - ' + FT.escapeHtml(spouseName) + '</h3>' +
             '<div class="form-group"><label>结婚日期（选填）</label>' +
-            '<input type="date" id="marriage-date" value="' + FT.escapeAttr(currentMarriageDate || '') + '"></div>' +
+            FT.birthCalendar.buildField('marriage-date', null, {label: '结婚'}) + '</div>' +
             '<div class="form-group"><label>离异日期（选填）</label>' +
-            '<input type="date" id="divorce-date" value="' + FT.escapeAttr(currentDivorceDate || '') + '"></div>' +
+            FT.birthCalendar.buildField('divorce-date', null, {label: '离异'}) + '</div>' +
             '<div class="modal-actions" style="position:relative;">' +
             '<button class="btn-cancel" data-close-modal>取消</button>' +
             '<button class="btn-confirm" id="date-only-save" style="background:#4a7c59;border-color:#4a7c59;">保存日期</button>' +
@@ -1181,6 +1186,35 @@
             '<div class="marriage-more-item" id="divorce-save" style="padding:8px 16px;font-size:13px;cursor:pointer;color:#2b2622;">标记离异</div>' +
             '</div></div></div>'
         , 'modal-medium');
+
+        // 回显"当初按哪个历法登记"：录入历法为阴历（2）时打开即在阴历页，阳历真值由组件换算
+        FT.birthCalendar.init('marriage-date', {
+            solar: currentMarriageDate || null,
+            calendar: currentMarriageCalendar == null ? undefined : currentMarriageCalendar
+        });
+        FT.birthCalendar.init('divorce-date', {
+            solar: currentDivorceDate || null,
+            calendar: currentDivorceCalendar == null ? undefined : currentDivorceCalendar
+        });
+
+        // 阳历真值取组件归一化结果（阴历页录入即换算），并把录入历法编码随日期一并提交
+        function buildDatePayload(withDivorce) {
+            var m = FT.birthCalendar.getSolar('marriage-date');
+            if (!m.ok) { FT.toast(m.message, 'warning'); return null; }
+            var payload = {
+                marriageDate: m.solar || null,
+                marriageCalendar: FT.birthCalendar.getCalendarCode('marriage-date')
+            };
+            if (!withDivorce) {
+                payload.divorceDate = null;
+                return payload;
+            }
+            var d = FT.birthCalendar.getSolar('divorce-date');
+            if (!d.ok) { FT.toast(d.message, 'warning'); return null; }
+            payload.divorceDate = d.solar || null;
+            payload.divorceCalendar = FT.birthCalendar.getCalendarCode('divorce-date');
+            return payload;
+        }
 
         // 更多按钮下拉切换
         var btnMoreMarriage = document.getElementById('btn-more-marriage');
@@ -1221,40 +1255,35 @@
 
         // 仅保存日期（不改变离异/丧偶状态）
         document.getElementById('date-only-save').addEventListener('click', async function () {
-            await saveRelation(this, {
-                marriageDate: document.getElementById('marriage-date').value || null,
-                divorceDate: document.getElementById('divorce-date').value || null
-            });
+            var payload = buildDatePayload(true);
+            if (payload) { await saveRelation(this, payload); }
         });
 
         // 标记离异：日期非必填，同时清除丧偶状态
         document.getElementById('divorce-save').addEventListener('click', async function () {
-            await saveRelation(this, {
-                divorced: true,
-                widowed: false,
-                marriageDate: document.getElementById('marriage-date').value || null,
-                divorceDate: document.getElementById('divorce-date').value || null
-            });
+            var payload = buildDatePayload(true);
+            if (!payload) { return; }
+            payload.divorced = true;
+            payload.widowed = false;
+            await saveRelation(this, payload);
         });
 
         // 标记丧偶：配偶一方去世，同时清除离异状态
         document.getElementById('widowed-save').addEventListener('click', async function () {
-            await saveRelation(this, {
-                widowed: true,
-                divorced: false,
-                marriageDate: document.getElementById('marriage-date').value || null,
-                divorceDate: null
-            });
+            var payload = buildDatePayload(false);
+            if (!payload) { return; }
+            payload.widowed = true;
+            payload.divorced = false;
+            await saveRelation(this, payload);
         });
 
         // 恢复在婚：清除离异和丧偶标记，保留结婚日期
         document.getElementById('divorce-clear').addEventListener('click', async function () {
-            await saveRelation(this, {
-                divorced: false,
-                widowed: false,
-                marriageDate: document.getElementById('marriage-date').value || null,
-                divorceDate: null
-            });
+            var payload = buildDatePayload(false);
+            if (!payload) { return; }
+            payload.divorced = false;
+            payload.widowed = false;
+            await saveRelation(this, payload);
         });
     };
 

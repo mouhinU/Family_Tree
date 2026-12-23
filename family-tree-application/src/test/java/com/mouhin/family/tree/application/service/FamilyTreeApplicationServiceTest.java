@@ -152,6 +152,8 @@ class FamilyTreeApplicationServiceTest {
         row.setWidowed(Boolean.FALSE);
         row.setMarriageDate("2000-01-01");
         row.setDivorceDate("2005-06-06");
+        row.setMarriageCalendar(2);
+        row.setDivorceCalendar(1);
         row.setBloodRelationLabel("亲表兄妹");
 
         FamilyNodeDetail detail = new FamilyNodeDetail();
@@ -214,7 +216,9 @@ class FamilyTreeApplicationServiceTest {
         assertEquals(Boolean.TRUE, mapped.getDivorced());
         assertEquals(Boolean.FALSE, mapped.getWidowed());
         assertEquals("2000-01-01", mapped.getMarriageDate());
+        assertEquals(2, mapped.getMarriageCalendar());
         assertEquals("2005-06-06", mapped.getDivorceDate());
+        assertEquals(1, mapped.getDivorceCalendar());
         assertEquals("亲表兄妹", mapped.getBloodRelationLabel());
         assertEquals(1, vo.getBloodSpouses().size());
         assertEquals(1, vo.getFormerSpouses().size());

@@ -22,7 +22,18 @@ public class FamilyRelationDTO {
     private Long toNodeId;
     private Integer relationType;
     private LocalDate marriageDate;
+
+    /**
+     * 结婚日期录入历法（1阳历 2阴历，见 BirthCalendarEnum；随结婚日期提交）
+     */
+    private Integer marriageCalendar;
+
     private LocalDate divorceDate;
+
+    /**
+     * 离异日期录入历法（1阳历 2阴历，见 BirthCalendarEnum；随离异日期提交）
+     */
+    private Integer divorceCalendar;
 
     /**
      * 是否离异（独立于离异日期）
