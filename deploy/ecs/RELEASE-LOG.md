@@ -17,6 +17,22 @@
 
 ---
 
+## 运维变更 2026-12-23 — 生产数据批：生日/忌日录入历法标注（零 jar / 零镜像 / 零迁移 delta）
+
+| 维度 | 内容与证据 |
+|---|---|
+| 触发与授权 | 用户 2026-12-23 提问「为什么家庭时间线和生日提醒两个功能不是阴历排序的」；我只读取证后列出 A（标注名单）／B（重复节点对齐）／C（忌日侧同法）三项待点名，用户裸答「ABC」＝三项全授权。写入时刻 **2026-12-23 11:34:26 CST**（实例时钟），非发版、不动镜像与槽位，在任槽仍蓝槽 8091 `v109-local` |
+| 为何筛不出自动名单 | 现网 `family_node` 246 行中有 birth 或 death 的 **71** 行；已存 `lunar_birth_date` 的 21 行与阳历派生值比对**不符 0 处**、`lunar_death_date` **32 / 32 全空**。根因是 [FamilyNodeApplicationService](../../family-tree-application/src/main/java/com/mouhin/family/tree/application/service/FamilyNodeApplicationService.java) 的 `applyDateFields`：提交阳历出生日期时农历一律重算——故库里的农历串是**派生值**而非"这家人按阴历记生日"的证据，`birth_calendar` 只能人工指认 |
+| 判定规则 | 健在且有出生日的 **39** 行中，排除"日＝1 或年＜1900"的疑似仅知月份/年份占位（如 1964-01-01、1899-12-31），其余一律 `birth_calendar=2`；已故者的忌日按同规则标 `death_calendar=2`。**闰月行纳入而非排除**——[LunarSolarUtil.lunarToSolar](../../family-tree-common/src/main/java/com/mouhin/family/tree/common/util/LunarSolarUtil.java) 对"该农历年无对应闰月"是退到本体月（真码实测 id 58 壬辰年闰四月廿一落 2027-05-26、id 1 乙亥年闰八月初三落 2027-09-03），本段订正前一轮我在会话内口述的"标阴历后提醒会消失"错误结论 |
+| 写入内容 | `birth_calendar` NULL→2 共 **26** 行（id 4,7,8,9,10,12,14,15,16,20,21,38,50,53,54,55,56,58,63,296,297,298,299,304,305,306）；`death_calendar` NULL→2 共 **11** 行（id 1,32,35,39,47,49,67,82,127,141,307）；同批 `gmt_modified=NOW()`、`version=version+1`，`modifier` 维持现值 `sys`（实测 246 行全为 sys）。执行脚本 `/tmp/ft-bc-mark.sh`（sha256 前缀 `0127cd2569e810c3`，`set -euo pipefail`、先备份后 UPDATE） |
+| 备份与前镜像 | 行级前镜像 `/opt/family-tree/backup/family_node-calendar-pre-20261223_113426.sql`（23,572B、**37** 条 `INSERT INTO`、sha256 前缀 `7854d12ebc8373a6`，`mysqldump --defaults-extra-file` 置首＋`--skip-extended-insert --complete-insert --where`）。反向件 `/opt/family-tree/backup/family_node-calendar-reverse-20261223.sql`（650B、sha256 `34eaaf9c231bc599ce854f3ef63f6aa55d947349ba445dd57cbde4a168ccd673`，本机与实例逐字节等值）；反向件成立的前提已实测——这 37 行的 `birth_calendar` 与 `death_calendar` 改前值**均为 NULL**，故回退即置 NULL |
+| 生效链自证 | 提醒为**读时计算**：生日/忌日链路的 `BirthdayReminderApplicationService` / `BirthdayReminderDomainService` / `BirthdayReminderController` 三处 grep `@Cacheable` 与 `redisTemplate` 命中 **0**，全仓 `@Scheduled` 仅 `CrossFamilyLinkProposalApplicationService` 一处（与提醒无关）⇒ 改口径即时生效，不需发版、不需重启、不动切流 |
+| 复测（真码复算） | 复算方式＝`java -cp family-tree-common/target/classes:lunar-1.7.8.jar`（JDK 21.0.11）直接调 `LunarSolarUtil.nextOccurrence`，不用 JS 近似。分布：`birth_calendar` NULL 242→**216** / =2 3→**29** / =1 仍 **1**；`death_calendar` NULL 246→**235** / =2 0→**11**；总行仍 **246**。未来 30 天生日窗口 **12 → 11 条**，位次改变者：罗梦桃 id 12 由 2026-12-23（当天）退到 2027-12-01 出窗、蒙斌 id 21 与 298 由 2027-01-08 提前至 2026-12-31、蒙永华 id 8 由 2026-12-24 移至 2026-12-31；两口径落点不同的健在行 **25 / 26**。未来 30 天忌日窗口 **20 → 20 未变**，因窗口内 20 条忌日的死亡日全是 day=1 占位、按规则未标 |
+| 已知偏差与回退口径 | ① 本批按"该家族整体按阴历过生"推定（依据：用户此前自标的 3 行 `birth_calendar` 全为 2，仅 1 行为 1），**若某位家人实际按阳历过**，须把该 id 回退为 NULL 或 1——最典型是 id 12 罗梦桃（1968-12-23＝戊申年冬月初四）今天起不再出现在提醒里；② 整批回退直接跑上面的反向件；③ 取证暴露的重复节点 **5 组**（蒙亚东 20／367、蒙斌 21／298、蒙子羽 56／304、胡兰 54／296、罗梦桃 12／305）中仅 20／367 已随本批口径对齐，其余同人双记录会**重复触发提醒**，合并属破坏性写、待点名 |
+| 本次执行后仍剩余 | 登录态前端实测（需你在浏览器手登，我无凭据）；时间线"按农历月份分组"新视图（绝对日期列表按农历全序与按阳历同序，单调性所致，见 ADR-009）；7 行占位生日补真实日期；`anniversary_calendar` 侧仍 0 行（`family_anniversary` 表空）；§11.3 第 3 级回滚演练；绿槽缩 0 |
+
+---
+
 ## v109 — V50 农历口径批上线（忌日/纪念日按录入历法重复、时间线与生日提醒按农历序），蓝绿零停机
 
 | 项目 | 内容 |
