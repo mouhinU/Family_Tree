@@ -19,24 +19,30 @@
         if (list.length === 0) {
             html += '<p style="color:#999;padding:20px 0;text-align:center;">未来30天内没有过生日的成员</p>';
         } else {
-            html += '<div style="max-height:300px;overflow-y:auto;">';
+            html += '<div class="birthday-list">' +
+                '<div class="birthday-row birthday-head">' +
+                '<span class="birthday-name">姓名</span>' +
+                '<span class="birthday-lunar">农历生日</span>' +
+                '<span class="birthday-next">下次生日</span>' +
+                '<span class="birthday-age">将满</span>' +
+                '<span class="birthday-days">倒计时</span>' +
+                '</div>';
             list.forEach(function (item) {
-                var urgency = item.daysUntil <= 3 ? 'color:#a63a2b;font-weight:600;' : '';
-                var dayText = item.daysUntil === 0 ? '今天生日 🎂' : (item.daysUntil + '天后');
-                var lunarNote = item.lunarBirthDate
-                    ? ' · 农历' + FT.escapeHtml(item.lunarBirthDate)
-                      + (item.calendarDesc === '阴历' ? '（按阴历重复）' : '') : '';
-                html += '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #f0f0f0;">' +
-                    '<span style="' + urgency + '">' + FT.escapeHtml(item.name) + '</span>' +
-                    '<span style="font-size:12px;color:#999;">生日：' + FT.escapeHtml(item.nextDate || item.birthDate || '') +
-                    (item.age != null ? '（将满 ' + item.age + ' 岁）' : '') + lunarNote + '</span>' +
-                    '<span style="font-size:12px;' + urgency + '">' + dayText + '</span>' +
+                var soon = item.daysUntil <= 3 ? ' birthday-soon' : '';
+                var dayText = item.daysUntil === 0 ? '今天 🎂' : (item.daysUntil + ' 天后');
+                var repeat = item.calendarDesc === '阴历' ? '<span class="birthday-repeat">· 阴历</span>' : '';
+                html += '<div class="birthday-row">' +
+                    '<span class="birthday-name' + soon + '">' + FT.escapeHtml(item.name) + '</span>' +
+                    '<span class="birthday-lunar">' + FT.escapeHtml(item.lunarBirthDate || '') + '</span>' +
+                    '<span class="birthday-next">' + FT.escapeHtml(item.nextDate || item.birthDate || '') + repeat + '</span>' +
+                    '<span class="birthday-age">' + (item.age != null ? item.age + ' 岁' : '—') + '</span>' +
+                    '<span class="birthday-days' + soon + '">' + dayText + '</span>' +
                     '</div>';
             });
             html += '</div>';
         }
         html += '<div class="modal-actions"><button class="btn-cancel" data-close-modal>关闭</button></div>';
-        FT.showModal(html);
+        FT.showModal(html, 'modal-wide');
     }
 
     FT.showBirthdayModal = showBirthdayModal;

@@ -5756,6 +5756,77 @@ body.toolbar-hidden .tree-container {
     flex-shrink: 0;
 }
 
+/* ========== 生日提醒清单 ========== */
+/* 每条数据一行展示完全：行用 display:contents 摊平到同一张表上对齐列宽，
+   姓名列取全表最长内容不截断、末列吸收剩余宽度右对齐，列间距走单元格右内边距以免粘顶表头漏底。 */
+.birthday-list {
+    display: grid;
+    grid-template-columns: max-content 6em 9.4em 3.4em minmax(6em, 1fr);
+    gap: 0;
+    max-height: 320px;
+    overflow: auto;
+    margin-bottom: 10px;
+    font-size: 13px;
+    color: var(--ink-light);
+}
+
+.birthday-row {
+    display: contents;
+}
+
+/* 只选直接子 span：否则嵌套的 .birthday-repeat 会继承单元格内边距与分隔线 */
+.birthday-row > span {
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+    padding: 7px 10px 7px 0;
+    border-bottom: 1px solid #eee4cd;
+    white-space: nowrap;
+}
+
+.birthday-list .birthday-head > span {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 5px 10px 5px 0;
+    background: var(--paper-card);
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    font-weight: normal;
+    color: var(--ink-faint);
+}
+
+.birthday-list .birthday-name {
+    font-weight: 600;
+    color: var(--ink);
+}
+
+.birthday-list .birthday-days {
+    justify-content: flex-end;
+}
+
+.birthday-list .birthday-soon {
+    color: var(--cinnabar);
+    font-weight: 600;
+}
+
+.birthday-list .birthday-repeat {
+    margin-left: 4px;
+    font-size: 11px;
+    color: var(--gold);
+}
+
+@media (max-width: 560px) {
+    .birthday-list {
+        grid-template-columns: max-content 6em 9em minmax(5em, 1fr);
+        font-size: 12px;
+    }
+
+    .birthday-list .birthday-age {
+        display: none;
+    }
+}
+
 /* ========== 缅怀留言（祭堂面板内） ========== */
 .memorial-box {
     margin-top: 14px;
