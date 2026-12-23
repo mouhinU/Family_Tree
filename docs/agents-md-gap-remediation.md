@@ -51,7 +51,7 @@
 | G13 | P1 | Repository 与 Gateway 命名并存，需一次性决策 | A1.7 / 红线 #13 | 30 组 Repository vs 2 个 Gateway | S（决策） | **已闭环（决策）**：ADR-003 定「数据库 `Repository` / 外部服务 `Gateway`」唯一口径 |
 | G14 | P1 | 方法参数 >5、方法体 >50 行 | 红线 #4 | 参数项：≥6 参声明 43 命中（含 record/工厂 20）→ 23 个业务方法 → **0 个**（2026-12-04 整改闭环，余 23 处全为数据载体：record 头 14 + `of()` 工厂 9；同日 G28 新增 `AiEntryDraft.AiDraftNode` 后为 **24 处 = record 头 15 + `of()` 工厂 9**，业务方法仍 0）；≥5 参 89→67→**45**→**56**（体量批把长方法拆成私有步骤，5 参辅助方法增多；`参数 ≤5` 只判 ≥6，故不在红线射程）；体量项 **>50 行 23 个**（application 14 / domain 7 / web 2，2026-12-04 参数项复跑不变）→ **21 个**（web 批抽私有方法 −2）→ **15 个**（domain 批 6 个方法抽私有步骤 −6）→ **1 个**（application 批 14 个方法逐个抽私有步骤 −14；分布 domain 1 / application 0 / web 0）→ **0 个**（2026-12-05 经用户点名授权把唯一残余 `RelationPathDomainService.findShortestPath` 整类删除，175 行源码、JaCoCo 画像 `1/74`） | M | **已闭环（2026-12-05 余项删除后）**：参数项（Wave 3）已全部封装归零，命令与排除口径见 §8；体量项三批把 22 个可执行方法拆到 ≤50 行（web 2 + domain 6 + application 14），余下的 1 个死代码方法经取证确认**全仓零调用方**后由用户点名授权整类删除（取证链、守卫测试改动与覆盖率影响见 §4 G14 余项删除记录）。**「防复发」那一半亦已于 2026-12-05 闭合**：Checkstyle 的 `MethodLength(max=50)` + `ParameterNumber(max=5)` 随 `validate` 硬拦截（`domain.event` 的 9 个 `of(...)` 工厂按 A3 由 `suppressions.xml` 单点豁免），见 §4 G17 门禁落地；§9 Wave 4 本项的「转门禁验收」子句随之划掉 |
 | G15 | P1 | 值对象未带 `ValueObject` 后缀、聚合根未显式标识 | D3 / A1.7 / 清单 32 | `*ValueObject.java` 后缀文件 **0**（后缀已非强制）；按值语义的独立值对象文件 **0 → 1**（2026-12-04 随 G28 新增 `domain.entity.AiEntryDraft`，另 2 个嵌套 `record`），`AffinityFamilyDomainService` 内嵌 `record` 仍 2；聚合根 4 标于 36 实体 | M | **已闭环（2026-12-04）**：D3 已取消后缀强制；「聚合根待补齐 36」的分母经端口签名核查判为**错**——真实聚合根只有 4 个，其余是独立顶层实体或子实体可按自身 ID 绕父读写的从属实体（不该标注）；4 处标注补齐证据、gedcom 三类由「实为值对象」纠正为「解析中间结构」，未新增标注。**D3 的「本仓库无独立值对象文件」表述随 G28 改写**，并新增「领域视图对象」条区分可变视图结构与不可变值对象（`FamilyTreeNode` / `FamilyNodeDetail` 按实体形态书写，不适用不可变要求） |
-| G16 | P1 | 表必备六字段缺 `creator` / `modifier` / `is_deleted`；新表未用 `gmt_*`；**新表六字段无任何机制拦截** | C1 / 附录 A | **迁移集建表口径 34 张（≠ 改造范围，见 §4）/ 100 个迁移文件**（50 支 × 双方言，两侧各 34 个 `CREATE TABLE`、去重名 34；**V48 为纯 `ALTER` 批，故建表数与 0 命中基线不因它改变，该 0 命中指 V47 及以前**）；⚠ **2026-12-06 现网只读枚举核验**：生产 ECS `family_tree` 库实测 **35** 张 = **34 业务表 + `flyway_schema_history`**，与迁移集**逐名等集**（唯一差异 V39 把 `sys_user` 改名 `account`）、顶版 47/success=1，**无遗留表**（**2026-12-09 分叉登记 → 同日闭合**：仓库顶版先推进至 V48 造成临时分叉，该批已于同日 15:39:27 CST 随 v105 停机发版在生产执行，现网复测 `schema_top=48` / `rows=48` / `success=48`、`create_time` 与 `update_time` 命中 0、`gmt_create` / `gmt_modified` / `creator` / `modifier` 各 34、`is_deleted` 0）；**2026-12-09 同日仓库再推进 V49（9 张内容表补 `is_deleted`）并随 v106 停机发版在生产执行（`installed_on=2026-12-09 20:21:46`）⇒ 两侧顶版同为 49、`is_deleted` 现网命中 9 张**；**2026-12-22 仓库再推进 V50（农历口径批，纯追加两列），同日 20:58:31 CST 由 v109 蓝绿零停机发版的起槽（蓝槽 8091）自动执行，复测 `schema_top=50 / rows=50 / success=50`、两列均 `int NULL`，分叉当日闭合**；**"生产库 64 张含仓库无脚本的遗留活动表"一说证伪**（口径与复核命令见 [AGENTS.md](../AGENTS.md) §0.1"存量表计数的现网核验"）；索引命名 160 条定义全合规 | 机制批 **S**（已完成）/ 存量改造 XL（含破坏性迁移） | **部分闭环 → 存量批已执行（2026-12-05 机制批 + 2026-12-09 授权执行批）**：`MigrationConventionTest` 随 `./mvnw verify` 硬拦截「版本号 > 47 的新表六列齐备 + 双方言脚本名等集 + 版本号不重复」，DDL 模板与 DO 映射片段落三份分册；**34 张存量表的四列对齐已于 2026-12-09 经用户点名授权随 V48 执行**（`gmt_create` / `gmt_modified` 更名 + `creator` / `modifier` 补列 + 11 张补 `gmt_modified`，mysql 160 / h2 171 条语句），`is_deleted` 该批未纳入；**同日第二批（V49）经用户点名授权「删除标识开始处理，默认值 0」按逐表判定启用 9 张内容表**（`family_photo` / `family_photo_tag` / `family_forum_topic` / `family_forum_reply` / `family_message` / `notification` / `family_anniversary` / `family_event` / `family_memorial_message`，双侧各 9 条 `ALTER` + 9 个 DO 字段 + 白名单护栏 + 裸 SQL 旁路补谓词，见 §4「G16 逻辑删除启用批」）；**V48 生产侧已于 2026-12-09 随 v105 停机发版执行**（经点名授权 + mysqldump 备份，停机 2m01s、`installed_on=2026-12-09 15:39:27`，复测与验收见 §4 G16「存量审计列对齐批（2026-12-09）」的**生产执行条**与 [deploy/ecs/RELEASE-LOG.md](../deploy/ecs/RELEASE-LOG.md)；**V49 已于同日随 v106 停机发版在生产执行**（停机 20:20:53–20:22:41 CST＝1m48s，见 [deploy/ecs/RELEASE-LOG.md](../deploy/ecs/RELEASE-LOG.md) v106 条），G16 的迁移残余至此闭合；§8「G16 逻辑删除启用批复跑口径」的现网条目同步为 `schema_top=49`） |
+| G16 | P1 | 表必备六字段缺 `creator` / `modifier` / `is_deleted`；新表未用 `gmt_*`；**新表六字段无任何机制拦截** | C1 / 附录 A | **迁移集建表口径 34 张（≠ 改造范围，见 §4）/ 102 个迁移文件**（51 支 × 双方言，两侧各 34 个 `CREATE TABLE`、去重名 34；**V48 为纯 `ALTER` 批，故建表数与 0 命中基线不因它改变，该 0 命中指 V47 及以前**）；⚠ **2026-12-06 现网只读枚举核验**：生产 ECS `family_tree` 库实测 **35** 张 = **34 业务表 + `flyway_schema_history`**，与迁移集**逐名等集**（唯一差异 V39 把 `sys_user` 改名 `account`）、顶版 47/success=1，**无遗留表**（**2026-12-09 分叉登记 → 同日闭合**：仓库顶版先推进至 V48 造成临时分叉，该批已于同日 15:39:27 CST 随 v105 停机发版在生产执行，现网复测 `schema_top=48` / `rows=48` / `success=48`、`create_time` 与 `update_time` 命中 0、`gmt_create` / `gmt_modified` / `creator` / `modifier` 各 34、`is_deleted` 0）；**2026-12-09 同日仓库再推进 V49（9 张内容表补 `is_deleted`）并随 v106 停机发版在生产执行（`installed_on=2026-12-09 20:21:46`）⇒ 两侧顶版同为 49、`is_deleted` 现网命中 9 张**；**2026-12-22 仓库再推进 V50（农历口径批，纯追加两列），同日 20:58:31 CST 由 v109 蓝绿零停机发版的起槽（蓝槽 8091）自动执行，复测 `schema_top=50 / rows=50 / success=50`、两列均 `int NULL`，分叉当日闭合**；**2026-12-23 仓库再推进 V51（婚姻双历法批，`family_relation` 纯追加两列），同日 21:40:54 CST 由 v110 蓝绿零停机发版的起槽（绿槽 8092）自动执行，复测 `schema_top=51 / rows=51 / success=51`、两列均 `int NULL`，分叉当日闭合**；**"生产库 64 张含仓库无脚本的遗留活动表"一说证伪**（口径与复核命令见 [AGENTS.md](../AGENTS.md) §0.1"存量表计数的现网核验"）；索引命名 160 条定义全合规 | 机制批 **S**（已完成）/ 存量改造 XL（含破坏性迁移） | **部分闭环 → 存量批已执行（2026-12-05 机制批 + 2026-12-09 授权执行批）**：`MigrationConventionTest` 随 `./mvnw verify` 硬拦截「版本号 > 47 的新表六列齐备 + 双方言脚本名等集 + 版本号不重复」，DDL 模板与 DO 映射片段落三份分册；**34 张存量表的四列对齐已于 2026-12-09 经用户点名授权随 V48 执行**（`gmt_create` / `gmt_modified` 更名 + `creator` / `modifier` 补列 + 11 张补 `gmt_modified`，mysql 160 / h2 171 条语句），`is_deleted` 该批未纳入；**同日第二批（V49）经用户点名授权「删除标识开始处理，默认值 0」按逐表判定启用 9 张内容表**（`family_photo` / `family_photo_tag` / `family_forum_topic` / `family_forum_reply` / `family_message` / `notification` / `family_anniversary` / `family_event` / `family_memorial_message`，双侧各 9 条 `ALTER` + 9 个 DO 字段 + 白名单护栏 + 裸 SQL 旁路补谓词，见 §4「G16 逻辑删除启用批」）；**V48 生产侧已于 2026-12-09 随 v105 停机发版执行**（经点名授权 + mysqldump 备份，停机 2m01s、`installed_on=2026-12-09 15:39:27`，复测与验收见 §4 G16「存量审计列对齐批（2026-12-09）」的**生产执行条**与 [deploy/ecs/RELEASE-LOG.md](../deploy/ecs/RELEASE-LOG.md)；**V49 已于同日随 v106 停机发版在生产执行**（停机 20:20:53–20:22:41 CST＝1m48s，见 [deploy/ecs/RELEASE-LOG.md](../deploy/ecs/RELEASE-LOG.md) v106 条），G16 的迁移残余至此闭合；§8「G16 逻辑删除启用批复跑口径」的现网条目同步为 `schema_top=49`） |
 | G17 | P1 | CI 缺红线机判门禁（原记「覆盖率门禁形同虚设」，2026-12-04 更正为四模块硬阻断） | G2 / A11 | 3 个 job、`checkstyle` / `spotless` / `pmd` 曾 0 命中、四模块阈值 `0.7574`/`0.4406`/`0.1167`/`0.0612`（web 继承根 `0.00`） | S | **Checkstyle 半边 2026-12-05 闭环**（[§4 G17 门禁落地](#g17-红线机判门禁落地2026-12-05构建配置项)）：`checkstyle:check@red-line-check` 绑 `validate`、当批 17 检查全量 `src/main`、逐一探针反证非空转（2026-12-06 扩为 **18**，见 [§4 G17 残余收敛](#g17-残余收敛2026-12-06unusedimports-入表)）；**Spotless + google-java-format 经完整落地实测后否决撤回**（GJF 新增 7 行 >120 与 8 个方法 >50、全仓需 churn 623 文件）；`mysql-integration` + `image-smoke` 已上线（#514）、覆盖率四模块硬阻断、AGENTS.md G2 / A11 已按真值改写；残余 = ~~阈值上调（common / web）+ PMD 未配置~~（**2026-12-09 两项收口**：阈值上抬已落地，见 §4「G27 残余：覆盖率阈值上抬」；PMD 决策为「经评估不排期」并写清再议触发条件，见 §4 G17 残余 ③ 决策条。web 仍无覆盖项，属该决策的显式保留而非遗漏）（原列的 `UnusedImports` 7 处已于 2026-12-06 清理归零并入表） |
 | G18 | P1 | WebSocket 通道缺选型说明（理由/退化/超时重连） | 红线 #15 | 1 个通道目录（`/ws/family`） | S | **已闭环**：理由/风险/触发条件在 ADR-007，超时与重连四项指到代码行；曾转 Wave 4 的实现缺陷（固定间隔、静默放弃、无心跳）**已于 2026-12-04 同日修毕**，见 §4 G18 闭环条 |
 | G19 | P1 | domain 层引入 `spring-boot-starter` 与 `jackson-databind` | 红线 #13 / D3 | domain pom 现 6 项依赖（common / spring-context / slf4j-api / jackson-databind / lombok provided / starter-test），其中 `jackson-databind` 经评估**保留**；`common.dto` 引用 **1 个文件 → 0**（main 与 test 双口径） | M | **已闭环（2026-12-04）**：`spring-boot-starter` 收窄为 `spring-context` + `slf4j-api`（compile 面 `spring-boot*` / logback 归零，Boot 仅经 test scope 进入）；`FamilyTreeDomainService` 的树形 / 详情返回改用领域视图对象 `domain.entity.FamilyTreeNode` / `FamilyNodeDetail`，VO 组装下沉 `FamilyTreeApplicationService`（4 个私有转换器 + 2 个字段对齐用例）；Jackson 保留决策与 ADR-004 口径修正见 §4 G19 |
@@ -83,7 +83,7 @@
 - **影响**：AI 生成代码时无法从规范获知真实包前缀与模块名，只能靠猜测或额外探索；跨层调用与命名规则失去落点。
 - **处置动作**：按仓库现状填写六行——
   - 项目名称：`Family_Tree`；
-  - 技术栈：Spring Boot 4.0.8 / Java 21 / MyBatis-Plus 3.5.17 / Spring AI 2.0.0 / Flyway（**仓库两侧与生产顶版同为 V50**；2026-12-09 存量审计列对齐批 V48 随 v105、逻辑删除启用批 V49 随 v106 先后落生产，2026-12-22 农历口径批 V50 已于同日 20:58:31 CST 随 v109 落生产）/ H2 2.3.232 + MySQL 8 / Redis；
+  - 技术栈：Spring Boot 4.0.8 / Java 21 / MyBatis-Plus 3.5.17 / Spring AI 2.0.0 / Flyway（**仓库两侧与生产顶版同为 V51**；2026-12-09 存量审计列对齐批 V48 随 v105、逻辑删除启用批 V49 随 v106 先后落生产，2026-12-22 农历口径批 V50 已于同日 20:58:31 CST 随 v109 落生产，2026-12-23 婚姻双历法批 V51 已于同日 21:40:54 CST 随 v110 落生产）/ H2 2.3.232 + MySQL 8 / Redis；
   - 包名前缀：`com.mouhin.family.tree`；
   - 模块清单：`family-tree-common / -domain / -application / -infrastructure / -web`；
   - 分册索引：见本文件首行链接（待 G02–G05 重写完成后引用）。
@@ -101,7 +101,7 @@
 | H2 **2.2.224** | **2.3.232**（pom 注明 2.4 移除 `DATETIME`，故固定） |
 | Lombok **1.18.36** | **1.18.3** |
 | MapStruct **1.6.3** + `lombok-mapstruct-binding` | **全部 pom 0 命中**（见 G08） |
-| Flyway「由 BOM 统一管理」 | 实际随 Boot 4 传递（仓库两侧顶版同为 V50，生产侧 V48 随 v105、V49 随 v106、V50 随 v109） |
+| Flyway「由 BOM 统一管理」 | 实际随 Boot 4 传递（仓库两侧顶版同为 V51，生产侧 V48 随 v105、V49 随 v106、V50 随 v109、V51 随 v110） |
 | LangChain4j 1.0.1 / Milvus SDK 2.5.4 / PDFBox 3.0.4 / Tika 3.1.0 / POI 5.3.0 / MinIO 8.5.17 / Resilience4j 2.2.0 / Testcontainers | 仓库 **0 处引用**（`grep -rliE "milvus|langchain|embedding"` 空） |
 | 模块 `knowledge-web` / `knowledge-client` | `family-tree-web` 等 5 个，**无 client** |
 
@@ -821,7 +821,7 @@ D5 明文推荐「分页查询使用 `selectCount` + `selectList` + `LAST "LIMIT
 本文所有计数在仓库根目录执行，且**已排除 `target/` 与 `backup/` 副本**；zsh 下 `--include=*.java` 必须加引号，否则 glob 中断会产生假阴性 0。
 
 ```bash
-# 结构与命名（期望：507 / 30 / 0，507 为 2026-12-04 随 G26 第二批复跑值；**2026-12-22 随 V50 批复跑为 543 / 30 / 0**，AGENTS.md §0.1 计数段同值）
+# 结构与命名（期望：507 / 30 / 0，507 为 2026-12-04 随 G26 第二批复跑值；**2026-12-22 随 V50 批复跑为 543 / 30 / 0、2026-12-23 随 V51 批复跑仍为 543 / 30 / 0**——V51 批只在既有类内增删字段与方法、无新增或删除 `src/main` 类，AGENTS.md §0.1 计数段同值）
 find family-tree-*/src/main -name '*.java' | wc -l
 find family-tree-domain/src/main -name '*Repository.java' | wc -l
 find . -name '*CmdExe.java' -o -name '*QryExe.java' | wc -l
@@ -925,7 +925,7 @@ done | sort -t: -k1,1 -k2,2n
 S=family-tree-web/src/main/resources/db/migration
 # 审计列：必须锚定「列定义」而非裸词根，否则 creator_id / creator_name 会假命中 22 处（期望 0）
 grep -rnE "^[[:space:]]*(gmt_create|gmt_modified|creator|modifier|is_deleted)[[:space:]]+(datetime|varchar|unsigned|tinyint)" $S | wc -l
-# 六字段与双方言对偶的硬门禁（2026-12-05 随 G16 机制批新增；2026-12-09 随 V48 补第 4 例；**2026-12-22 随 V50 补第 5 例**，期望 Tests run: 5, Failures: 0）
+# 六字段与双方言对偶的硬门禁（2026-12-05 随 G16 机制批新增；2026-12-09 随 V48 补第 4 例、**2026-12-22 随 V50 补第 5 例**、**2026-12-23 随 V51 补第 6 例**，期望 Tests run: 6, Failures: 0）
 # -am 不可省，否则上游模块取 ~/.m2 陈旧 jar 而编译失败（同本节 V49 条的踩坑）
 ./mvnw -o -B -pl family-tree-web -am test -Dtest=MigrationConventionTest -Dsurefire.failIfNoSpecifiedTests=false | grep -E "Tests run|BUILD"
 # 建表块规模（期望两侧各 34、合计 68；只作对照，测试内部用 >= 下限而非写死）
@@ -1060,7 +1060,7 @@ workbench exec -i i-uf62f6628at8ehgwonbg -r cn-shanghai --timeout 90 --command "
 本节是 §4「存量审计列对齐批（V48）」取证数字的唯一真源；数字变更须先在此复跑，再改 §4 / §2 索引行 / AGENTS.md §0.1 与 C1 与 §0.3 / ADR-006 / [data-and-migration-guideline.md](data-and-migration-guideline.md) §一 §三 §四 / [known-version-pitfalls.md](known-version-pitfalls.md) §2 §4 / [tech-stack.md](tech-stack.md) / `deploy/ecs/README.md`。
 
 ```bash
-# 两侧脚本数与顶版（V48 批当次期望各 48、末支 V48__legacy_audit_field_alignment.sql；2026-12-09 同日 V49 起为各 49、末支 V49__enable_logic_delete_on_content_tables.sql；**2026-12-22 V50 起现值为各 50、末支 V50__add_death_and_anniversary_calendar.sql**，见下一节）
+# 两侧脚本数与顶版（V48 批当次期望各 48、末支 V48__legacy_audit_field_alignment.sql；2026-12-09 同日 V49 起为各 49、末支 V49__enable_logic_delete_on_content_tables.sql；2026-12-22 V50 起为各 50、末支 V50__add_death_and_anniversary_calendar.sql；**2026-12-23 V51 起现值为各 51、末支 V51__add_relation_calendar.sql**，见下一节）
 ls family-tree-web/src/main/resources/db/migration/h2 | wc -l
 ls family-tree-web/src/main/resources/db/migration/mysql | wc -l
 
@@ -1212,6 +1212,38 @@ grep -rn --include='*.java' 'anniversaryCalendar' family-tree-domain/src/main fa
 - **验证批查得的前端缺陷（已修，属批1 口径的收口）**：`FT.birthCalendar.init` 现按 `opts.calendar` 回显录入历法，但两个既有调用点未传该参数——`modal-node.js` 的 `editNode`（数据源 `GET /api/node/{id}` → `NodeDetailVO.birthCalendar`）与 `modal-family.js` 的 `showProfileModal`（`FT.state.currentUser` → `CurrentUserVO.birthCalendar`，由 `AuthController` 从 `UserProfileDTO` 装配）。后果是**阴历录入者一被编辑并保存即把 `birth_calendar` 由 2 静默改回 1**（保存走 `getCalendarCode` 读当前页签），忌日侧因本批新增 `data-calendar` 回显不受影响。两处已补 `calendar` 入参并把 `index.html` 的 `modal-family.js?v=` 由 `20261127a` 升到 `20261222a`（`modal-node.js` 本批已升）；该缺陷无 JS 单测射程（新建 JS 测试文件属 Part F 的 CI 变更），故以 `node --check` + 调用点逐处核对为证据。
 - **未纳入机判的射程（已登记于 pitfalls §4）**：`MysqlPersistenceIntegrationTest.LATEST_MIGRATION_VERSION` 已随本批改 `"50"`，但该类受 `MYSQL_IT_ENABLED` 门控、本机 `clean verify` **整类跳过**，故「本地全绿」不构成该常量已改的证据——复核须直接读该行或跑 CI 的 mysql-integration job。
 - **生产侧现状（2026-12-22 登记，同日随 v109 闭合）**：**V50 已于 20:58:31 CST 由 v109 的起槽（蓝槽 8091）在生产自动执行**——预检读到的是执行前的 `schema_top=49`（属预期分叉而非漂移），切流后复测 `schema_top=50 / rows=50 / success=50`、V50 行 `success=1` / `description=add death and anniversary calendar`、两列均 `int NULL`、表数仍 **35**。该批为纯追加列、不改既有写入语义、不触索引与约束，按 [RELEASE-SOP.md](../deploy/ecs/RELEASE-SOP.md) §11.3 不属破坏性迁移（走蓝绿零停机、不需 mysqldump 停机窗口、不产出反向件）；发版台账见 [RELEASE-LOG.md](../deploy/ecs/RELEASE-LOG.md) v109 段。
+
+### V51 婚姻双历法批复跑口径（2026-12-23）
+
+本节续 V50 节体例，是「婚姻设置保留录入历法」批的迁移侧数字真源；同属产品口径变更、不占 G01~G34 任一既有项。分册落点见 [data-and-migration-guideline.md](data-and-migration-guideline.md) §一 §三 §四、[architecture-decisions.md](architecture-decisions.md) ADR-009、[known-version-pitfalls.md](known-version-pitfalls.md) §4、[tech-stack.md](tech-stack.md)、[testing-guideline.md](testing-guideline.md) §1 §7、AGENTS.md §0.1 / C1 / 附录 A 与 `deploy/ecs/{README,RELEASE-SOP,RELEASE-LOG}.md`。
+
+```bash
+S=family-tree-web/src/main/resources/db/migration
+
+# 双侧对偶（期望各 51 支、文件名集合等集、V51 各 2 条 ADD COLUMN）
+ls $S/h2 | wc -l; ls $S/mysql | wc -l
+diff <(ls $S/h2) <(ls $S/mysql) && echo "filename-set-equal"
+for d in h2 mysql; do printf '%s add=%s\n' "$d" \
+  "$(grep -c 'ADD COLUMN' $S/$d/V51__add_relation_calendar.sql)"; done
+
+# 该批列名不靠 @TableField 显式映射（期望 0）——依赖 map-underscore-to-camel-case
+grep -rn --include='*.java' 'marriage_calendar\|divorce_calendar' family-tree-infrastructure/src/main | wc -l
+
+# 字段规模（期望 marriageCalendar / divorceCalendar 在 domain + infrastructure 各 3 处：FamilyRelation 字段 + FamilyNodeDetail.SpouseRelation 视图字段 + FamilyRelationDO；跨模块全量各 5 处，另 2 处在 common 的 FamilyRelationDTO 与 NodeDetailVO.SpouseRelation）
+grep -rn --include='*.java' 'marriageCalendar' family-tree-domain/src/main family-tree-infrastructure/src/main | wc -l
+grep -rn --include='*.java' 'divorceCalendar' family-tree-domain/src/main family-tree-infrastructure/src/main | wc -l
+
+# 批次护栏单跑（期望 MigrationConventionTest Tests run: 6、另两个行为护栏各 4，合计 14；-am 不可省）
+./mvnw -o -B -pl family-tree-web -am test \
+  -Dtest='MigrationConventionTest,LegacyLogicDeleteGuardTest,LogicDeletePersistenceTest' -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+- **2026-12-23 实测**：`ls` 读数为 **51 / 51** 且 `filename-set-equal`、V51 两侧各 **2** 条 `ADD COLUMN`、infrastructure 侧列名字面量命中 **0**（该批靠 `map-underscore-to-camel-case`）、`marriageCalendar` 与 `divorceCalendar` 在 domain + infrastructure 各 **3** 处。三类的单跑读数为 **`Tests run: 6 / 4 / 4`、合计 14, Failures: 0, Errors: 0**（`/tmp/ft-e2e/verify-v110.log`），surefire 报告 mtime 与本轮同刻、非旧报告。同轮全量 `./mvnw -B clean verify` **BUILD SUCCESS**（Finished 2026-12-23T21:34:04+08:00、Total 03:03）为用例 **1215 → 1221**＝common 38 / domain 159 / infrastructure 126 / application **598**（+5 全在 `FamilyRelationApplicationServiceTest`）/ web **300**（+1＝`MigrationConventionTest` 第 6 例落在只报告的 web 模块；6 跳过为默认关闭的 MySQL IT），测试文件仍 **128**、`src/main` Java 仍 **543**、`@author` 仍 **543/543**；覆盖率 common `203/729 = 0.2785` **分毫未动**（本批 common 只加 DTO / VO 字段，属该分册 §7「只读 POJO 中性」口径）、domain `1139/1940 → 1141/1942 = 0.5875`、infrastructure `1196/2487 → 1200/2491 = 0.4817`、application `4518/5509 → 4535/5527 = 0.8205`、web 报告值 `1155/1863` 未动，`jacoco.csv` mtime 21:31–21:34 属本轮，四个门禁阈值全程未动。
+- **infra 分子 +4 是逐行归因而非模块总数推断**：`family-tree-infrastructure/target/site/jacoco/jacoco.xml` 的 `FamilyRelationConverter.java` 段内新增四处赋值（源码 `:39 / :41 / :70 / :72`）均为 `mi="0" ci="4"`，即 `toDomain` / `toDO` 各 2 行、全部被 `ConverterRoundTripTest` 的反射矩阵执行；该矩阵的字段数由此前的单向 332 项升为**单向各 336 项、双向合计 672 项**（33 组成对形态不变）。旧值 332 的登记点已同日订正为 336：[AGENTS.md](../AGENTS.md) 的 C 转换器段与机判表 EX-001 行、[testing-guideline.md](testing-guideline.md) §1 的表矩阵行；本台账 §摘要 / §2 / §4 的 332 属 2026-12-08 当日取证记录，按日期口径保留不改。
+- **第 6 例的「非空跑」自证与一条注入纪律**：该例断言 V51 两侧 `ADD COLUMN` 的列集合**恰为** `marriage_calendar` 与 `divorce_calendar` 且均只落 `family_relation`（集合等值，非下限比较），故多补任何一列即转红。**转红证据取真实注入**：向 mysql 侧 V51 追加第三条 `ALTER TABLE family_relation ADD COLUMN bogus_calendar INT DEFAULT NULL` 后 `Tests run: 6, Failures: 1` / BUILD FAILURE，`git checkout --` 复原并 `cmp` = BYTE_EQUAL（sha256 `7765e9f6…592db4c`）后复跑回 6 例全绿。**首轮注入作废**：反引号写在 zsh 双引号内被命令替换吃掉，落盘 SQL 无列名，测试照常 6 例通过——该轮 RC=0 不是护栏失效而是注入未落地，改引号 heredoc 并**回读落盘内容**才拿到真实转红（同纪律亦见本节上方 V50 条的变异还原记录）。
+- **h2 侧裸写口径的复测（V50 节该条数字已随本轮更新）**：h2 目录 `ADD COLUMN` 现 **142** 条（V50 批登记时为 140），其中带 `IF NOT EXISTS` 仍 **27** 条（全落 V2…V47 的 19 个文件），V48 / V49 / V50 / V51 四批分别 79 / 10 / 2 / 2 条且 `IF NOT EXISTS` 命中 **0**——`MigrationConventionTest` 的补列正则取 `ADD COLUMN` 后第一个标识符作列名，故新批仍须裸写。
+- **未纳入机判的射程**：`MysqlPersistenceIntegrationTest.LATEST_MIGRATION_VERSION` 已随代码 commit `5ab120c` 同批由 `"50"` 改为 `"51"`（**该常量只在 `MYSQL_IT_ENABLED=true` 的 CI job 生效，本机 `clean verify` 整类跳过**，故本轮无该断言的当次执行证据，复核须直接读该行或看 CI 的 mysql-integration job）；V50 批的 `acb0485` 亦已同步为 50，两侧无欠账。
+- **生产侧现状（2026-12-23 登记，同日随 v110 闭合）**：**V51 已于 21:40:54 CST 由 v110 的起槽（绿槽 8092）在生产自动执行**——预检读到的是执行前的 `schema_top=50`（属预期分叉而非漂移），切流后复测 `schema_top=51 / rows=51 / success=51`、V51 行 `success=1` / `description=add relation calendar`、两列均 `int NULL`、表数仍 **35**。该批为纯追加列、不改既有写入语义、不触索引与约束，按 [RELEASE-SOP.md](../deploy/ecs/RELEASE-SOP.md) §11.3 不属破坏性迁移（走蓝绿零停机、不需停机窗口、不产出反向件）；发版台账见 [RELEASE-LOG.md](../deploy/ecs/RELEASE-LOG.md) v110 段。
 
 ---
 
